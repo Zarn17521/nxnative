@@ -2,6 +2,23 @@ name: BOTW No-BC Full IPA
 
 on:
   workflow_dispatch:
+    inputs:
+      profile:
+        description: BOTW iPhone 15 A16 fixed 1x profile (FG needs ZN 2x enabled)
+        type: choice
+        required: true
+        default: native30-1x
+        options:
+          - native30-1x
+          - fg30-1x
+          - native60-1x
+          - native30-1x-clear16
+          - fg30-1x-clear16
+      pso_gpu:
+        description: Exact device GPU architecture from boot log; none builds on device
+        type: string
+        required: false
+        default: none
 
 permissions:
   contents: read
@@ -9,21 +26,24 @@ permissions:
 jobs:
   build-botw-ipa:
     name: Build BOTW 1.9.0 all-in-one IPA
+    if: github.ref == 'refs/heads/no-bc'
     runs-on: xcode-27
     timeout-minutes: 360
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
       GAME: "01007EF00011E000"
+      ZN_BOTW_PROFILE: ${{ inputs.profile }}
+      ZN_BOTW_PSO_GPU: ${{ inputs.pso_gpu }}
       BASE_URL: ${{ secrets.BOTW_BASE_URL }}
       UPDATE_URL: ${{ secrets.BOTW_UPDATE_URL }}
       KEYS_URL: ${{ secrets.BOTW_KEYS_URL }}
       GDRIVE_SERVICE_ACCOUNT_JSON: ${{ secrets.GDRIVE_SERVICE_ACCOUNT_JSON }}
     steps:
-      - name: Checkout original No-BC fork
+      - name: Checkout exact ZN No-BC workflow revision
         uses: actions/checkout@v4
         with:
-          repository: mianmuhammadse/nxnative
-          ref: no-bc
+          repository: ${{ github.repository }}
+          ref: ${{ github.sha }}
           submodules: recursive
           persist-credentials: false
 
@@ -53,6 +73,36 @@ jobs:
           test -n "$GDRIVE_SERVICE_ACCOUNT_JSON" || { echo "::error::Missing GDRIVE_SERVICE_ACCOUNT_JSON"; exit 1; }
           test -f "dm/games/$GAME/game.tsv"
           grep -q $'package\tv1114112' "dm/games/$GAME/game.tsv"
+
+      - name: Verify local Metal 4 bridge and A16 profile
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          case "$ZN_BOTW_PROFILE" in
+            native30-1x|fg30-1x|native60-1x|native30-1x-clear16|fg30-1x-clear16) ;;
+            *) echo "::error::Unknown BOTW profile"; exit 1 ;;
+          esac
+          PROFILE="dm/games/$GAME/zn-a16-profiles/$ZN_BOTW_PROFILE.env"
+          test -s "$PROFILE"
+          test "$(grep -c '^DM_RENDER_SCALE=1.0$' "$PROFILE")" -eq 1
+          grep -q 'ZN fixed scale: 1.0 is a real override' "dm/games/$GAME/patches.py"
+          if [[ "$ZN_BOTW_PSO_GPU" != none && ! "$ZN_BOTW_PSO_GPU" =~ ^(applegpu_)?g[0-9]+[a-z]+$ ]]; then
+            echo "::error::Use none or the exact GPU architecture from the device log"; exit 1
+          fi
+          grep -q '^ZN_BOTW_MEMORY_V2=1$' "$PROFILE"
+          grep -q 'zn_botw_memory_v2' dm/gfx/nvn/nvn_mtl.m
+          grep -q 'StrataFrameGenMetal4Reserve' dm/gfx/nvn/nvn_mtl.m
+          grep -q 'StrataFrameGenMetal4Complete' dm/gfx/nvn/nvn_mtl.m
+          grep -q 'zn_present_sharpness' dm/gfx/nvn/nvn_mtl.m
+          grep -q 'ZN Crystal Clear' dm/gfx/msl/present.metal
+          case "$ZN_BOTW_PROFILE" in
+            *-clear16) grep -q '^DM_NVN_ANISO=16$' "$PROFILE" ;;
+            *) grep -q '^DM_NVN_ANISO=8$' "$PROFILE" ;;
+          esac
+          grep -q '^ZN_PRESENT_SHARPEN=0.12$' "$PROFILE"
+          echo "Source: $(git rev-parse HEAD)"
+          cat "$PROFILE"
 
       - name: Install original build dependencies
         shell: bash
@@ -123,21 +173,24 @@ jobs:
           key_file.chmod(0o600)
           PY
 
-      - name: Build with untouched upstream No-BC defaults
+      - name: Build BOTW with selected ZN A16 profile
         id: build
         shell: bash
         run: |
           set -euo pipefail
           git rev-parse HEAD
           python3 scripts/build_ipa_from_nsp.py "$RUNNER_TEMP/botw-input" \
-            -k "$RUNNER_TEMP/botw-keys/prod.keys"
+            -k "$RUNNER_TEMP/botw-keys/prod.keys" \
+            --package v1114112 \
+            --gpu "$ZN_BOTW_PSO_GPU" \
+            --env-file "$PWD/dm/games/$GAME/zn-a16-profiles/$ZN_BOTW_PROFILE.env"
           git diff --exit-code
 
       - name: Upload full IPA (even if verification fails)
         if: ${{ always() && steps.build.outcome == 'success' }}
         uses: actions/upload-artifact@v4
         with:
-          name: ZeldaBreathOfTheWild-NoBC-FullIPA
+          name: ZeldaBreathOfTheWild-NoBC-${{ inputs.profile }}-FullIPA
           path: ${{ runner.temp }}/botw-input/*.ipa
           if-no-files-found: error
           retention-days: 3
@@ -153,15 +206,21 @@ jobs:
           test "${#ipas[@]}" -eq 1
           IPA="${ipas[0]}"
           test -s "$IPA"
-          python3 - "$IPA" <<'PY'
+          python3 - "$IPA" "dm/games/$GAME/zn-a16-profiles/$ZN_BOTW_PROFILE.env" <<'PY'
           import sys, zipfile
+          from pathlib import Path
           ipa = sys.argv[1]
+          expected_env = Path(sys.argv[2]).read_bytes()
           with zipfile.ZipFile(ipa) as archive:
               names = archive.namelist()
               apps = {name.split("/")[1] for name in names if name.startswith("Payload/") and ".app/" in name}
               game_data = [name for name in names if name.startswith("Payload/") and ("/romfs/" in name or name.endswith("/romfs.img"))]
               if not apps:
                   raise SystemExit("IPA verification failed: no Payload app")
+              envs = [name for name in names if name.startswith("Payload/") and name.endswith(".app/dm/env.txt")]
+              if len(envs) != 1 or archive.read(envs[0]) != expected_env:
+                  raise SystemExit("IPA verification failed: missing or mismatched bundled profile")
+              print("Bundled A16 profile verified")
               if not game_data:
                   raise SystemExit("IPA verification failed: no RomFS files or image")
               print(f"IPA verified: {len(names)} entries, {len(game_data)} RomFS entries")

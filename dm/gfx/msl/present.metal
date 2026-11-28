@@ -70,7 +70,32 @@ static float4 src_sample(V in, texture2d<float> t, sampler s, constant Crop& c) 
     if (wy.z > 0.0) sum += wy.z * sample_row(t, s, px, wx, py.z);
     return float4(sum.rgb, 1.0);
 }
-fragment float4 fs(V in [[stage_in]], texture2d<float> t [[texture(0)]], sampler s [[sampler(0)]], constant Crop& c [[buffer(0)]]) { return src_sample(in, t, s, c); }
+// ZN Crystal Clear: bounded SDR luma detail, in the existing final pass.
+fragment float4 fs(V in [[stage_in]], texture2d<float> t [[texture(0)]], sampler s [[sampler(0)]], constant Crop& c [[buffer(0)]]) {
+    float4 base = src_sample(in, t, s, c);
+    float2 uv = in.uv * c.rect.zw + c.rect.xy;
+    float2 size = float2(t.get_width(), t.get_height());
+    float2 step = abs(float2(dfdx(uv.x), dfdy(uv.y))) * size;
+    float strength = c.pq.y;
+    if (!(strength > 0.0) || step.x >= 1.001 || step.y >= 1.001) return base;
+    float2 lo = min(c.edge.xy, c.edge.zw), hi = max(c.edge.xy, c.edge.zw);
+    float2 dx = float2(1.0 / size.x, 0.0), dy = float2(0.0, 1.0 / size.y);
+    const float3 luma = float3(0.2126, 0.7152, 0.0722);
+    float m = dot(base.rgb, luma);
+    float a = dot(t.sample(s, clamp(uv - dx, lo, hi)).rgb, luma);
+    float b = dot(t.sample(s, clamp(uv + dx, lo, hi)).rgb, luma);
+    float d = dot(t.sample(s, clamp(uv - dy, lo, hi)).rgb, luma);
+    float e = dot(t.sample(s, clamp(uv + dy, lo, hi)).rgb, luma);
+    float low = min(m, min(min(a,b), min(d,e)));
+    float high = max(m, max(max(a,b), max(d,e)));
+    float detail = m - 0.25 * (a+b+d+e);
+    float gain = strength * smoothstep(0.005, 0.035, high-low) * (1.0 - 0.75*smoothstep(0.20, 0.65, high-low));
+    float delta = clamp(detail * gain, max(-0.025, low-m), min(0.025, high-m));
+    float floorRGB = min(base.r, min(base.g, base.b));
+    float ceilRGB = max(base.r, max(base.g, base.b));
+    delta = clamp(delta, -floorRGB, 1.0-ceilRGB);
+    return float4(saturate(base.rgb + delta), 1.0);
+}
 
 // BT.2446-A's SDR white is L_SDR = 100 nits (input 1.0)
 constant float P_SDR = 5.6969577f;   // 1 + 32 * (L_SDR / 10000)^(1/2.4)

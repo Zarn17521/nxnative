@@ -87,28 +87,24 @@ def frame_step(ctx):
     # shader ratio uking_dynamic_resolution_ratio and the other readers (main+0xc3c3f4, an LOD check at main+0x14126b4). Setting s8 there keeps them all consistent (a multiply in the
     # size function, TOTK's way, would leave the ratio and those readers at the old scale). The apply block runs only when the dynamic path has just recomputed the scale (+0x280 bit 4,
     # set at main+0x1266830) or in a forced mode, else main+0x126686c skips it; with a factor it is taken every frame, as in the dynamic mode, so the factor holds with dynamic
-    # resolution off too. Factors above 1.0 are refused by the loader: the per-frame texture pool's size is unknown. x8, s0, s1 and the flags are dead at both sites
+    # resolution off too (including 1.0). Factors above 1.0 are refused by the loader: the per-frame texture pool's size is unknown. x8, s0, s1 and the flags are dead at both sites
     fs_site(0x1266880, '88ae40f9'); fs_site(0x126686c, struct.pack('<I', B(0x126686c, 0x1266950)).hex())
     apply = here(); emit(ADRP(8, here(), FS_STATE_OFF))
     for w in (0xbd401100,   # ldr s0,[x8,#0x10]      render scale
               0x1e202008,   # fcmp s0,#0.0
-              0x540000ad,   # b.le orig (+5)         not set
-              0x1e2e1001,   # fmov s1,#1.0
-              0x1e212000,   # fcmp s0,s1
-              0x54000040,   # b.eq orig (+2)         1.0: the game's own scale
+              0x5400004d,   # b.le orig (+2)         not set
+              # ZN fixed scale: 1.0 is a real override, not the dynamic sentinel.
               0x1e204008,   # fmov s8,s0             the host's scale
               0xf940ae88):  # orig: ldr x8,[x20,#0x158]
         emit(w)
     emit(B(here(), 0x1266884))
-    fs_put(0x1266880, [B(0x1266880, apply)], '3D view scale = the host render scale (1.0 = the game\'s dynamic resolution)'); ctx.render_scale = 1
+    fs_put(0x1266880, [B(0x1266880, apply)], '3D view scale = the host render scale (1.0 = fixed full base resolution)'); ctx.render_scale = 1
     start = here(); emit(ADRP(8, here(), FS_STATE_OFF))
     for w in (0xb9401108,   # ldr w8,[x8,#0x10]      render scale (float bits)
-              0x34000088,   # cbz w8,skip (+4)       not set
-              0x52091908,   # eor w8,w8,#0x3f800000
-              0x34000048):  # cbz w8,skip (+2)       1.0
+              0x34000048):  # cbz w8,skip (+2)       not set; 1.0 takes apply
         emit(w)
     emit(B(here(), 0x1266880)); emit(B(here(), 0x1266950))   # apply the host's scale; skip: the original branch
-    fs_put(0x126686c, [B(0x126686c, start)], 'scale apply block taken every frame when the host render scale is not 1.0')
+    fs_put(0x126686c, [B(0x126686c, start)], 'scale apply block taken every frame for a nonzero host scale')
     # Screen shape: a screen taller than 16:9 (the iPhone Duo's, about 1.43:1) gets a picture of its own shape instead of a stretched
     # or cut one. The game's sizes are constants: the output size static [main+0x1e43dc0] (1920x1080; set in nnMain and by its getter main+0x1261880) that sizes the
     # framework's window textures, the layout size static [main+0x1e43dd0] (1280x720; nnMain, getter main+0x12618dc), and the display mode switch main+0x1266074, which

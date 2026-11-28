@@ -16236,10 +16236,26 @@ static void seen_stamp_used(uint32_t now, int clear) {
 // walk either (used_tu), when it is not sparse, placed or bound as a view, the GPU never wrote its storage (gws_owned) nor stored writes into it (stored), and no pin, sharing-table entry or
 // serial that took its texture over holds it. Everything naming the copy lets go together: its serials' entries (live and ghost via own_drop_where_locked), its g_pkg_share entry, each texture
 // ID's views, the view cache, and the pool-table entries (marked evicted so a pool walk leaves the ID its stand-in or dummy until a shader reads it; a bind makes it again at once). Submit thread
-enum { PKG_IDLE_DS = 300, PKG_SWEEP_DS = 100 };   // deciseconds: 30 s idle threshold, 10 s periodic sweep on small devices
+enum { PKG_IDLE_DS = 300, PKG_SWEEP_DS = 100 };
+static int zn_botw_memory_v2(void) {
+#if TARGET_OS_IPHONE
+    const char *e = getenv("ZN_BOTW_MEMORY_V2");
+    return e && !strcmp(e, "1");
+#else
+    return 0;
+#endif
+}
+static int zn_botw_low_headroom(void) {
+#if TARGET_OS_IPHONE
+    return zn_botw_memory_v2() && os_proc_available_memory() < (512ull << 20);
+#else
+    return 0;
+#endif
+}   // deciseconds: 30 s idle threshold, 10 s periodic sweep on small devices
 static _Atomic uint64_t g_evict_n, g_evict_bytes;
 static uint64_t pkg_evict_idle(unsigned *n_out) { @autoreleasepool {
     unsigned n = 0; uint64_t bytes = 0; uint32_t now = g_tu_now;
+    const uint32_t idle_ds = zn_botw_low_headroom() ? 200 : PKG_IDLE_DS;
     if (n_out) *n_out = 0;
     NSMutableArray<NvPkg *> *pkgs = [NSMutableArray array]; NSHashTable *seen = [NSHashTable hashTableWithOptions:NSPointerFunctionsOpaqueMemory | NSPointerFunctionsOpaquePersonality];
     nvn_hmap last = {.klen = sizeof(uintptr_t)};   // package address → newest use + 1
@@ -16262,7 +16278,7 @@ static uint64_t pkg_evict_idle(unsigned *n_out) { @autoreleasepool {
     memset(g_evict_why, 0, sizeof g_evict_why); g_evict_why[0] = (unsigned)pkgs.count;
     for (NvPkg *pk in pkgs) { uintptr_t k = (uintptr_t)(__bridge void *)pk, u = (uintptr_t)nvn_hm_get(&last, &k);
         uint32_t last_use = u ? (uint32_t)(u - 1) : 0;
-        if (!u || now < last_use || now - last_use < PKG_IDLE_DS) { g_evict_why[1]++; continue; }
+        if (!u || now < last_use || now - last_use < idle_ds) { g_evict_why[1]++; continue; }
         if (pk->sparse || pk->ps || pk->view || !pk->tex || pk->tex.heap || !pk->mem || !pk->size) { g_evict_why[2]++; continue; }
         if (pk->stored || pk->movie_gen || gws_owned(pk->mem, pk->mem + pk->size)) { g_evict_why[3]++; continue; }
         [victims addObject:pk]; }
@@ -16309,7 +16325,22 @@ static void pkg_sweep(void) {
         const char *e = getenv("DM_NVN_TEX_EVICT_IDLE"); g_sweep_on = e && *e ? atoi(e) > 0 : small_working_set(g_dev ? g_dev.recommendedMaxWorkingSetSize : 0);
         if (g_sweep_on) MLOG("uploaded textures nothing used for %d s are freed every %d s, not only at memory pressure (%s)", PKG_IDLE_DS / 10, PKG_SWEEP_DS / 10, e && *e ? "DM_NVN_TEX_EVICT_IDLE" : "Metal's working set under 6 GB");
     }
-    if (!g_sweep_on || (g_sweep_last && g_tu_now >= g_sweep_last && g_tu_now - g_sweep_last < PKG_SWEEP_DS)) return;
+    if (!g_sweep_on) return;
+    if (g_sweep_last && g_tu_now >= g_sweep_last) {
+        uint32_t elapsed = g_tu_now - g_sweep_last;
+        if (elapsed < (zn_botw_memory_v2() ? 50u : (uint32_t)PKG_SWEEP_DS)) return;
+        if (elapsed < PKG_SWEEP_DS) {
+            static uint32_t last_probe;
+            if (last_probe && g_tu_now >= last_probe && g_tu_now - last_probe < 10) return;
+            last_probe = g_tu_now;
+            if (!zn_botw_low_headroom()) return;
+        }
+    }
+    static int zn_v2_logged;
+    if (zn_botw_memory_v2() && !zn_v2_logged) {
+        zn_v2_logged = 1;
+        MLOG("ZN BOTW memory V2: under 512 MiB: 20 s idle, 5 s sweep; trim tiers 512/256 MiB, recovery 640 MiB");
+    }
     g_sweep_last = g_tu_now;
     uint64_t t0 = clock_gettime_nsec_np(CLOCK_UPTIME_RAW); unsigned n = 0; uint64_t b = pkg_evict_idle(&n);
     if (!n) return;
@@ -24622,10 +24653,15 @@ void mtl_mem_pressure_tick(uint64_t frame) {   // the present thread, every fram
     if (frame % 30) return;
     long h = mp_headroom_mb();
     if (h >= 0) {
-        int tier = h < 150 ? 2 : h < 300 ? 1 : 0;
+        const int zn_v2 = zn_botw_memory_v2();
+        const long warn_mb = zn_v2 ? 512 : 300;
+        const long critical_mb = zn_v2 ? 256 : 150;
+        const long hold_mb = zn_v2 ? 512 : 450;
+        const long resume_mb = zn_v2 ? 640 : 600;
+        int tier = h < critical_mb ? 2 : h < warn_mb ? 1 : 0;
         if (tier && (tier > g_mp_last_tier || frame - g_mp_last_frame >= 300)) mtl_mem_pressure_request(tier, MP_WATER);
-        if (h < 450) g_mp_hold_until = frame + 900;   // still short: keep the ghost table small
-        if (!tier && g_mp_pressured && h >= 600 && frame >= g_mp_hold_until) { pthread_mutex_lock(&g_smu); own_ghost_limit_set_locked(NGHOST); pthread_mutex_unlock(&g_smu); g_mp_pressured = 0; g_mp_last_tier = 0; MLOG("memory pressure over: headroom %ld MB, the ghost table is back to %d entries (frame %llu)", h, (int)NGHOST, (unsigned long long)frame); }
+        if (h < hold_mb) g_mp_hold_until = frame + 900;   // still short: keep the ghost table small
+        if (!tier && g_mp_pressured && h >= resume_mb && frame >= g_mp_hold_until) { pthread_mutex_lock(&g_smu); own_ghost_limit_set_locked(NGHOST); pthread_mutex_unlock(&g_smu); g_mp_pressured = 0; g_mp_last_tier = 0; MLOG("memory pressure over: headroom %ld MB, the ghost table is back to %d entries (frame %llu)", h, (int)NGHOST, (unsigned long long)frame); }
     }
     if (atomic_load(&g_mp_req)) g_mp_hold_until = frame + 900;
 }
@@ -25441,6 +25477,15 @@ static double hdr_itm_lhdr(void) {
 }
 // The present pass's 16 constants (present.metal Crop): the crop rectangle of tex and its edges clamped to texel centres (r: x, y, w, h), flipped for the lower-left origin; for
 // ROUTE_ITM the BT.2446 terms of L_HDR (mtld3d hdr_uniforms: L_HDR, p_hdr = 1 + 32 (L_HDR / 10000)^(1/2.4), log2 p_hdr, 1 / (p_hdr - 1)); the paper white
+// Opt-in SDR sharpness: bounded, zero by default. Reuses a spare uniform.
+static float zn_present_sharpness(void) {
+    const char *e = getenv("ZN_PRESENT_SHARPEN");
+    if (!e || !*e) return 0.0f;
+    char *end = NULL;
+    float v = strtof(e, &end);
+    if (end == e || *end || !(v >= 0.0f && v <= 0.25f)) return 0.0f;
+    return v;
+}
 static void present_uniforms(float u[PRESENT_UNIFORMS], id<MTLTexture> tex, const NSUInteger r[4], int flipped, int route) {
     NSUInteger tw = tex.width, th = tex.height, cx = r[0], cy = r[1], cw = r[2], ch = r[3];
     memset(u, 0, sizeof(float) * PRESENT_UNIFORMS);
@@ -25457,6 +25502,7 @@ static void present_uniforms(float u[PRESENT_UNIFORMS], id<MTLTexture> tex, cons
         u[8] = (float)l; u[9] = (float)p; u[10] = (float)log2(p); u[11] = (float)(1 / (p - 1));
     }
     u[12] = MTL_HDR_PAPER_WHITE;
+    if (route == ROUTE_COPY) u[13] = zn_present_sharpness();
 }
 // The layer the present wants (front_layer_hdr): HDR with DM_HDR=1 or 2 on a screen with EDR headroom, one layer for both HDR routes
 static int hdr_layer_want(void) { return !hdr_mode() || !hdr_capable() ? HDR_LAYER_SDR : HDR_LAYER_HDR; }
@@ -26008,7 +26054,7 @@ static int present_encode_m4(id<MTL4CommandBuffer> cb, id<MTLTexture> src, id<MT
     // The picture fills dst unflipped: MetalFX may write dst itself, as the pass would only copy its output 1:1 (fx_encode). Not on another route: MetalFX scales the window's
     // own (perceptual) values, which the route's pass then decodes, from a scaler output of half floats (an 8-bit one would band the PQ values)
     MTLPixelFormat fx_pf = route == ROUTE_COPY ? dst.pixelFormat : MTLPixelFormatRGBA16Float;
-    id<MTLTexture> tex = present_raw_src(src), up = fx ? fx_encode(fx, cb, tex, r, vp, fx_pf, fx == &g_fx_present, direct_ok && full && !flipped && route == ROUTE_COPY ? dst : nil, &wrote) : nil;
+    id<MTLTexture> tex = present_raw_src(src), up = fx ? fx_encode(fx, cb, tex, r, vp, fx_pf, fx == &g_fx_present, direct_ok && full && !flipped && route == ROUTE_COPY && zn_present_sharpness() == 0.0f ? dst : nil, &wrote) : nil;
     if (wrote) return PRESENT_METALFX;
     if (up && fx == &g_fx_present) { static int once; if (!once++)
         MLOG("present upscaling: the present pass draws MetalFX's output into the drawable: %s (drawable %lux%lu format %lu usage %#lx, picture %lux%lu)",
