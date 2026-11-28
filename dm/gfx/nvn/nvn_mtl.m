@@ -26176,8 +26176,35 @@ static int present_now(const tex_t *t, double period, uint64_t frame, uint64_t t
     if (!kind) { cb_end(cb, drs); [g_q4 signalDrawable:dr]; return 0; }
     int fx_kind = kind == PRESENT_METALFX;
     cb_end(cb, drs);
+    // Optional ZN integration: only take over self-acquired iOS drawables.
+    // CAMetalDisplayLink owns its supplied drawables and cannot be mixed with nextDrawable.
+    BOOL znOwned=NO;
+    dispatch_group_t znHandoff=NULL;
+    void (*znComplete)(id<CAMetalDrawable>,BOOL)=NULL;
+    void (*znNative)(BOOL)=NULL;
+#if TARGET_OS_IOS && !TARGET_OS_SIMULATOR
+    if (!supplied && target_ts<=0 && g_dm_present_link==0) {
+        // LCBootstrap loads this opt-in library RTLD_LOCAL. Resolve only an
+        // already-loaded handle; never inject or load a second library.
+        static void *znHandle;
+        const char *znPath=getenv("ZN_FRAMEGEN_DYLIB_PATH");
+        if(!znHandle && znPath && *znPath) znHandle=dlopen(znPath,RTLD_NOLOAD|RTLD_NOW|RTLD_LOCAL);
+        BOOL (*reserve)(id<CAMetalDrawable>)=znHandle ? (void *)dlsym(znHandle,"StrataFrameGenMetal4Reserve") : NULL;
+        znComplete=znHandle ? (void *)dlsym(znHandle,"StrataFrameGenMetal4Complete") : NULL;
+        znNative=znHandle ? (void *)dlsym(znHandle,"StrataFrameGenMetal4NativeCompleted") : NULL;
+        if(reserve && znComplete && reserve(dr)) {
+            znOwned=YES; znHandoff=dispatch_group_create(); dispatch_group_enter(znHandoff);
+        }
+    }
+#endif
     MTL4CommitOptions *o = [MTL4CommitOptions new];
     [o addFeedbackHandler:^(id<MTL4CommitFeedback> f) {
+        if (znOwned) {
+            BOOL ok=f.error==nil;
+            // The feedback identifies this exact command buffer. Wait for the
+            // producer's signalDrawable and its presented callback registration.
+            dispatch_group_notify(znHandoff,dispatch_get_global_queue(QOS_CLASS_USER_INTERACTIVE,0),^{ znComplete(dr,ok); });
+        } else if(znNative) znNative(f.error==nil);
         if (f.error) { MLOG("[RED] display command buffer error: %s", f.error.description.UTF8String); gpu_lost_check(f.error, "display"); }
         if (latch_ts > 0 && f.GPUEndTime > latch_ts) atomic_fetch_add(&g_link_latch_late_gpu, 1);
         pthread_mutex_lock(&g_pq_mu); if (ticket > g_pq_done) g_pq_done = ticket; if (ticket > g_present_alloc_done[alloc_i]) g_present_alloc_done[alloc_i] = ticket; g_pq_inflight--; pthread_cond_broadcast(&g_pq_cv);
@@ -26219,7 +26246,8 @@ static int present_now(const tex_t *t, double period, uint64_t frame, uint64_t t
         pres_seen(pn, tt);
     }];
     // Each frame is displayed for at least one present period: when the GPU completion time jitters around a 120 Hz refresh boundary, the paired "25 ms + 8.33 ms" stutter no longer appears
-    if (target_ts > 0) [dr present];
+    if (znOwned) dispatch_group_leave(znHandoff);
+    else if (target_ts > 0) [dr present];
     else if (period > 0) [dr presentAfterMinimumDuration:period]; else [dr present];
 #endif
     (void)frame;
