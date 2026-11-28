@@ -36,7 +36,6 @@ jobs:
       ZN_BOTW_PSO_GPU: ${{ inputs.pso_gpu }}
       BASE_URL: ${{ secrets.BOTW_BASE_URL }}
       UPDATE_URL: ${{ secrets.BOTW_UPDATE_URL }}
-      KEYS_URL: ${{ secrets.BOTW_KEYS_URL }}
       GDRIVE_SERVICE_ACCOUNT_JSON: ${{ secrets.GDRIVE_SERVICE_ACCOUNT_JSON }}
     steps:
       - name: Checkout exact ZN No-BC workflow revision
@@ -69,7 +68,6 @@ jobs:
           set -euo pipefail
           test -n "$BASE_URL" || { echo "::error::Missing BOTW_BASE_URL"; exit 1; }
           test -n "$UPDATE_URL" || { echo "::error::Missing BOTW_UPDATE_URL"; exit 1; }
-          test -n "$KEYS_URL" || { echo "::error::Missing BOTW_KEYS_URL"; exit 1; }
           test -n "$GDRIVE_SERVICE_ACCOUNT_JSON" || { echo "::error::Missing GDRIVE_SERVICE_ACCOUNT_JSON"; exit 1; }
           test -f "dm/games/$GAME/game.tsv"
           grep -q $'package\tv1114112' "dm/games/$GAME/game.tsv"
@@ -109,6 +107,35 @@ jobs:
         with:
           python-version: '3.13'
 
+      - name: Prepare owned keys from repository secret
+        shell: bash
+        env:
+          PROD_KEYS_B64: ${{ secrets.PROD_KEYS_B64 }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import base64, binascii, os
+          from pathlib import Path
+
+          encoded = "".join(os.environ.get("PROD_KEYS_B64", "").split())
+          if not encoded:
+              raise SystemExit("::error::Missing PROD_KEYS_B64")
+          try:
+              data = base64.b64decode(encoded, validate=True)
+          except (ValueError, binascii.Error):
+              raise SystemExit("::error::Invalid Base64 in PROD_KEYS_B64") from None
+          if not data.strip():
+              raise SystemExit("::error::Decoded key file is empty")
+          directory = Path(os.environ["RUNNER_TEMP"]) / "botw-keys"
+          directory.mkdir(mode=0o700, exist_ok=True)
+          directory.chmod(0o700)
+          os.umask(0o077)
+          key_file = directory / "prod.keys"
+          key_file.write_bytes(data)
+          key_file.chmod(0o600)
+          print("Owned key file prepared from repository secret")
+          PY
+
       - name: Install original build dependencies
         shell: bash
         run: |
@@ -123,14 +150,13 @@ jobs:
           "$RUNNER_TEMP/botw-venv/bin/python" -m pip install lz4 "capstone>=5,<6" fonttools nsz zbic backports.zstd gdown google-auth requests
           echo "$RUNNER_TEMP/botw-venv/bin" >> "$GITHUB_PATH"
 
-      - name: Download owned NSPs and keys
+      - name: Download owned NSPs
         shell: bash
         run: |
           set -euo pipefail
-          mkdir -p "$RUNNER_TEMP/botw-input" "$RUNNER_TEMP/botw-keys"
-          chmod 700 "$RUNNER_TEMP/botw-keys"
+          mkdir -p "$RUNNER_TEMP/botw-input"
           python3 - <<'PY'
-          import os, re, subprocess, json, time
+          import os, re, json
           from pathlib import Path
           import requests
           from google.oauth2 import service_account
@@ -173,11 +199,6 @@ jobs:
 
           download_drive("BASE_URL", root / "botw-input" / "BOTW [01007EF00011E000][v0].nsp")
           download_drive("UPDATE_URL", root / "botw-input" / "BOTW [01007EF00011E800][v1114112].nsp")
-          key_file = root / "botw-keys" / "prod.keys"
-          subprocess.run(["gdown", "--output", str(key_file), os.environ["KEYS_URL"]], check=True)
-          if not key_file.is_file() or key_file.stat().st_size == 0:
-              raise RuntimeError("KEYS_URL: empty download")
-          key_file.chmod(0o600)
           PY
 
       - name: Build BOTW with selected ZN A16 profile
@@ -234,3 +255,7 @@ jobs:
           PY
           ls -lh "$IPA"
 
+      - name: Remove temporary key file
+        if: ${{ always() }}
+        shell: bash
+        run: rm -f "$RUNNER_TEMP/botw-keys/prod.keys"
