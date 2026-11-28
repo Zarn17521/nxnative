@@ -104,6 +104,11 @@ jobs:
           echo "Source: $(git rev-parse HEAD)"
           cat "$PROFILE"
 
+      - name: Setup Python 3.13
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+
       - name: Install original build dependencies
         shell: bash
         run: |
@@ -112,7 +117,9 @@ jobs:
           command -v xcodegen || brew install xcodegen
           brew list zstd >/dev/null 2>&1 || brew install zstd
           brew list glslang >/dev/null 2>&1 || brew install glslang
-          python3 -m venv "$RUNNER_TEMP/botw-venv"
+          python --version
+          python -m venv "$RUNNER_TEMP/botw-venv"
+          "$RUNNER_TEMP/botw-venv/bin/python" -c 'import sys; assert sys.version_info[:2] == (3, 13), sys.version'
           "$RUNNER_TEMP/botw-venv/bin/python" -m pip install lz4 "capstone>=5,<6" fonttools nsz zbic backports.zstd gdown google-auth requests
           echo "$RUNNER_TEMP/botw-venv/bin" >> "$GITHUB_PATH"
 
