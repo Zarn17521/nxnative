@@ -3798,7 +3798,7 @@ static BOOL obj_is_tex(id object) {
     return is_texture;
 }
 
-static int g_red_once[183];   // one past the highest key: a new key raises this, and the macro refuses to compile otherwise
+static int g_red_once[184];   // one past the highest key: a new key raises this, and the macro refuses to compile otherwise
 #define RED_ONCE(k, ...) do { _Static_assert((k) < sizeof g_red_once / sizeof *g_red_once, "a RED_ONCE key past g_red_once: raise its size"); if (!g_red_once[k]++) MLOG("[RED] " __VA_ARGS__); } while (0)
 // NVN vertex streams 0–15 → Metal vertex buffer slots: 0–13 go to 16–29 (30 is the constant fallback buffer), 14 and 15 to 14 and 15. Metal has only the 31 slots 0–30; translated shaders use only buffer(0) (the argument buffer),
 // and the host's own vertex functions read no vertex buffers. 13 Sentinels uses stream 15, and the old 16 + stream went out of range (Metal assertion: buffer index (31) must be < 31)
@@ -5500,6 +5500,7 @@ void mtl_sp_phys_gone(const void *mem, uint64_t size) {
     __weak id<MTLTexture> tex; uint32_t tw, th, td, ntiled, levels, layers, per_layer, tail_at;   // tiles of each layer: those of the tiled levels from loff_t[l], then its tail (at tail_at)
     uint32_t tiles_x[16], tiles_y[16], tiles_z[16], loff_t[16]; uint64_t loff[16], tail_off, layer_size;
     uint32_t *slot;                    // 2D per tile: heap slot + 1, 0 = not mapped
+    uint8_t bcastc;                    // no BC, BC2 / BC3 stored as ASTC 4x4 with the guest's own 64 KB tile: each tile's blocks are converted (nvn_bc2astc) before the blit (sp_bc_to_astc)
     uint32_t mtw, mth, rx, ry, mtiles_x[16], mtiles_y[16], mloff[16], ncols, col_units;   // 3D: Metal 16 KB tile geometry and slab-column mapping
     uint8_t *mapped3d;                 // 3D per NVN tile: 1 = mapped
     uint32_t *col_slot;                // 3D per Metal slab-column (ncols * col_units): 16 KB heap unit + 1, 0 = unmapped
@@ -5522,13 +5523,19 @@ void mtl_sp_phys_gone(const void *mem, uint64_t size) {
 @end
 
 static id<MTLBuffer> zero_buf(size_t need);
+// BC2 / BC3 without BC, a 2D texture the game writes: stored as ASTC 4x4, whose Metal tile at 64 KB (256x256 texels of 16-byte blocks, probe_sparse_tiles: M1 Pro and A16) is NVN's, a block for a block
+// (16 bytes, 4x4 texels): so it can be a placement sparse texture with each tile converted on upload (sp_bc_to_astc). The other BC formats and shapes stay whole (below)
+static int sp_bc_astc_1to1(const tex_t *t, int gpu) {
+    uint32_t pf; int kind;
+    return !gpu && t->d.target == NVN_TEXTURE_TARGET_2D && bc_astc(t, &pf) && nvn_bc_astc_fmt((uint32_t)t->d.format, &pf, &kind) && (kind == 2 || kind == 3);
+}
 // A placement sparse texture for t, or nil when it does not qualify: a 2D texture, 2D array or 3D texture in a sparse pool, laid out in tiles compatible with Metal's, each tiled level
 // whole tiles, its tail fitting Metal's tail, and at least SP_MIN made whole. gpu: one the GPU writes (tex_mtl_'s GPU texture path, tex_desc(t, 0)), whose tiles get no upload
 static NvSparse *sparse_make(const tex_t *t, int gpu, __strong id<MTLTexture> *made) {
     static int on = -1; if (on < 0) { const char *e = getenv("DM_NVN_SPARSE_TILES"); on = !e || atoi(e); }
     int is3d = t->d.target == NVN_TEXTURE_TARGET_3D;
     if (!on || !t->pool || !nvn_sparse_pool(t->pool) || !t->mem || (!is3d && t->d.target != NVN_TEXTURE_TARGET_2D && t->d.target != 4) || t->d.samples > 1 || rb_packed_shift(t->d.format)) return nil;
-    if (no_bc() && nvn_fmt_bc(t->d.format)) {   // sparse_sync blits the guest's BC blocks as they are, which the stand-in format (ASTC 4x4, RGBA8, ...) does not read: made whole, where pkg_upload_ converts them, and counted (whole_admit)
+    if (no_bc() && nvn_fmt_bc(t->d.format) && !sp_bc_astc_1to1(t, gpu)) {   // sparse_sync blits the guest's BC blocks as they are, which the stand-in format (ASTC 4x4, RGBA8, ...) does not read: made whole, where pkg_upload_ converts them, and counted (whole_admit)
         static _Atomic unsigned seen; unsigned bit = t->d.format >= 0x41 && t->d.format <= 0x50 ? 1u << (t->d.format - 0x41) : 0x10000u;
         if (!(atomic_fetch_or(&seen, bit) & bit)) MLOG("[RED] no-BC: BC sparse texture made whole until its tiles are converted (format %#x target %d, first case ser=%llu %ux%ux%u)", t->d.format, t->d.target, (unsigned long long)t->serial, t->d.width, t->d.height, t->d.depth ? t->d.depth : 1);
         return nil;
@@ -5584,6 +5591,9 @@ static NvSparse *sparse_make(const tex_t *t, int gpu, __strong id<MTLTexture> *m
         }
     }
     s->tex = mt; *made = mt; tex_meta_set(mt, t, TEX_META_SPARSE_PLACED, gpu); res_add(mt);
+    s->bcastc = (uint8_t)(no_bc() && nvn_fmt_bc(t->d.format));
+    if (s->bcastc) { static _Atomic unsigned seen; unsigned bit = t->d.format == 0x43 || t->d.format == 0x47 ? 1u : 2u;   // BC2 / BC3
+        if (!(atomic_fetch_or(&seen, bit) & bit)) MLOG("no-BC: a BC%d sparse texture takes the 1:1 path: ASTC 4x4 at 64 KB, each tile converted with nvn_bc2astc (format %#x, first case ser=%llu %ux%u, %u levels)", bit == 1 ? 2 : 3, t->d.format, (unsigned long long)t->serial, t->d.width, t->d.height, s->levels); }
     if (is3d) {
         s->mapped3d = calloc(s->per_layer, sizeof *s->mapped3d);
         s->col_slot = calloc((size_t)s->ncols * s->col_units, sizeof *s->col_slot);
@@ -5602,9 +5612,9 @@ static NvSparse *sparse_make(const tex_t *t, int gpu, __strong id<MTLTexture> *m
 
 // Sparse textures made whole without BC, under a budget. A sparse texture that cannot be a placement sparse texture with tiles (sparse_make: the stand-in format's tile is not NVN's, the tail
 // does not match) is made whole, in the stand-in format: 4 GB for a 1664x448x1344 BC1 volume (3D stays RGBA8), 8 GB for the BC6H one as RGBA16F (Metroid Prime 4's six volumes), tens of GB for Mario
-// Kart World's terrain arrays. Without BC every BC sparse texture takes this way (sparse_make returns nil for it): the tile shapes of some stand-ins equal NVN's (probe_sparse_tiles; 3D BC3 as RGBA8, which
-// the cap test found made a placement sparse texture), but sparse_sync uploads the guest's BC blocks into the tiles unconverted, so their content would be wrong until the tiles are converted (the
-// next step, with the stand-in's own tiles). On a phone iOS ends the process for memory long before Metal reports an error (the log of such a run just stops), and on a Mac with BC forced off (DM_TEST_NO_BC) the GPU driver has
+// Kart World's terrain arrays. Without BC a BC sparse texture takes this way (sparse_make returns nil for it) unless it is a 2D BC2 / BC3 one stored as ASTC 4x4, whose tile equals NVN's and whose tiles
+// are converted on upload (sp_bc_astc_1to1): the tile shapes of other stand-ins equal NVN's too (probe_sparse_tiles; 3D BC3 as RGBA8, which the cap test found made a placement sparse texture), but sparse_sync
+// would upload the guest's BC blocks into them unconverted, so their content would be wrong until their tiles are converted (the next steps: BC1 / BC4 / BC5 at 1:2, BC7 and BC6H at 256 KB). On a phone iOS ends the process for memory long before Metal reports an error (the log of such a run just stops), and on a Mac with BC forced off (DM_TEST_NO_BC) the GPU driver has
 // panicked the kernel. So the textures made whole are counted, as a running total in the stand-in format's bytes, and one that would pass the budget (DM_NVN_SPARSE_WHOLE_MB; a quarter of the working set
 // by default; 0 = no cap) or half of what this process may still allocate (os_proc_available_memory, read at each texture; iOS only) is refused: an UNMAPPED placement sparse texture of the same size,
 // levels and layers stands in (sparse_placeholder). It reads 0, takes the page table and no tiles, and every view, copy and clear of the guest's still finds the levels and layers it names; the
@@ -5780,6 +5790,13 @@ static void sp_tile_3d(sp_look *c, uint32_t i) {
     c->stg_off += SP_TILE;
     c->up++;
 }
+// A BC2 / BC3 tile or tail level, deswizzled to its linear blocks at `blocks` (pitch bytes a block row), becomes ASTC 4x4 blocks in the same place: a block for a block, the same 16 bytes, so the blit that follows is
+// unchanged. c->tile (a tile's worth, free once the tile is deswizzled) holds the result on its way back
+static void sp_bc_to_astc(sp_look *c, uint8_t *blocks, size_t pitch, uint32_t w, uint32_t h) {
+    size_t n = pitch * ((h + 3) / 4);
+    if (n > SP_TILE || nvn_bc2astc((uint32_t)c->t->d.format, blocks, pitch, w, h, c->tile, pitch)) { RED_ONCE(183, "sparse tile of format %#x not converted to ASTC (%ux%u texels, %zu bytes): left as it is", c->t->d.format, w, h, n); return; }
+    memcpy(blocks, c->tile, n);
+}
 // Tile i of layer y (the tail at s->tail_at): the game has mapped all its pages or not, and the Metal tile follows; its content is uploaded when it is newly mapped or its pages were written. Caller holds g_sp_mu
 static void sp_tile(sp_look *c, uint32_t y, uint32_t i) {
     NvSparse *s = c->s; const tex_t *t = c->t;
@@ -5826,6 +5843,7 @@ static void sp_tile(sp_look *c, uint32_t y, uint32_t i) {
             uint32_t w, h; tex_lsize(t, tl, &w, &h, NULL); size_t pitch = (size_t)((w + bw - 1) / bw) * bpb, rows = (h + bh - 1) / bh;
             sp_stg(c, pitch * rows);
             if (nvn_deswizzle_from(&t->d, tl, y, c->tail, y * s->layer_size + s->tail_off, (uint8_t *)c->stg.contents + c->stg_off, pitch)) { RED_ONCE(147, "sparse tail level %u of format %#x not decoded", tl, t->d.format); break; }
+            if (s->bcastc) sp_bc_to_astc(c, (uint8_t *)c->stg.contents + c->stg_off, pitch, w, h);
             up_blit_add_at(c->stg, c->stg_off, pitch, pitch * rows, MTLSizeMake(w, h, 1), c->tex, y, tl, MTLOriginMake(0, 0, 0)); c->stg_off += (pitch * rows + 255) & ~(size_t)255;
         }
     } else {
@@ -5833,6 +5851,7 @@ static void sp_tile(sp_look *c, uint32_t y, uint32_t i) {
         sp_stg(c, SP_TILE);
         uint32_t wb, rows; size_t tpitch = (size_t)(s->tw / bw) * bpb;   // a tile's row of blocks: 64 KB / its block rows
         if (nvn_deswizzle_tile(&t->d, l, tx, ty, c->tile, (uint8_t *)c->stg.contents + c->stg_off, tpitch, &wb, &rows)) { RED_ONCE(148, "sparse tile of format %#x not decoded", t->d.format); return; }
+        if (wb && rows && s->bcastc) sp_bc_to_astc(c, (uint8_t *)c->stg.contents + c->stg_off, tpitch, MIN(s->tw, lw - x0), MIN(s->th, lh - y0));
         if (wb && rows) up_blit_add_at(c->stg, c->stg_off, tpitch, tpitch * rows, MTLSizeMake(MIN(s->tw, lw - x0), MIN(s->th, lh - y0), 1), c->tex, y, l, MTLOriginMake(x0, y0, 0));
         c->stg_off += SP_TILE;
         if (p) sp_tl_of(*sl - 1)->stamp = c->stamp;   // taken before the protection above
