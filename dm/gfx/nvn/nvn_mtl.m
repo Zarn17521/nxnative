@@ -26,6 +26,7 @@ __asm__(".linker_option \"-lz\"");   // system libz: reads compressed pso_manife
 #include <malloc/malloc.h>
 #endif
 #include "nvn_aniso.h"
+#include "nvn_sparse_probe.h"
 #include "nvn_mtl.h"
 #import "nvn_gpuarchiver.h"
 #include "nvn_queue.h"
@@ -1229,6 +1230,7 @@ static int present_queue_mode(void) {
     }
     return g_present_queue_mode;
 }
+static void probe_to_log(const char *l, void *ctx) { (void)ctx; MLOG("probe: %s", l); }   // DM_PROBE_SPARSE
 static void mtl_init_once(void) {
     const char *vbc = getenv("DM_NVN_VBUF_CACHE"); g_vbuf_cache = !(vbc && !strcmp(vbc, "0"));
     const char *link = getenv("DM_PRESENT_LINK");
@@ -1239,6 +1241,7 @@ static void mtl_init_once(void) {
     g_dev = MTLCreateSystemDefaultDevice();
     if (!g_dev) MDIE("no Metal device");
     if (!g_dev.hasUnifiedMemory) MDIE("needs a unified-memory device (zero-copy memory pools)");
+    { const char *e = getenv("DM_PROBE_SPARSE"); if (e && *e && strcmp(e, "0")) dm_probe_sparse_tiles(g_dev, probe_to_log, NULL); }   // the GPU's sparse tile shapes, to the log (nvn_sparse_probe.h)
     mem_pressure_start();
     g_q = [g_dev newCommandQueue];
     g_present_readbacks = dispatch_group_create();
