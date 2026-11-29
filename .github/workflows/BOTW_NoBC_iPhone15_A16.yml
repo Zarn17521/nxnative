@@ -17,6 +17,8 @@ jobs:
       BASE_URL: ${{ secrets.BOTW_BASE_URL }}
       UPDATE_URL: ${{ secrets.BOTW_UPDATE_URL }}
       KEYS_URL: ${{ secrets.BOTW_KEYS_URL }}
+      GDRIVE_SERVICE_ACCOUNT_JSON: ${{ secrets.GDRIVE_SERVICE_ACCOUNT_JSON }}
+      PROD_KEYS_B64: ${{ secrets.PROD_KEYS_B64 }}
 
     steps:
       - name: Checkout No-BC branch
@@ -44,7 +46,11 @@ jobs:
           set -euo pipefail
           test -n "$BASE_URL"
           test -n "$UPDATE_URL"
-          test -n "$KEYS_URL"
+          test -n "$GDRIVE_SERVICE_ACCOUNT_JSON"
+          if [[ -z "$KEYS_URL" && -z "$PROD_KEYS_B64" ]]; then
+            echo "Set BOTW_KEYS_URL or PROD_KEYS_B64." >&2
+            exit 1
+          fi
 
       - name: Select Xcode 27.2
         shell: bash
@@ -71,21 +77,95 @@ jobs:
             fonttools \
             nsz \
             zbic \
-            gdown \
+            google-api-python-client \
+            google-auth \
             "backports.zstd; python_version < '3.14'"
 
-      - name: Download BOTW base, update and prod.keys
+      - name: Download BOTW base, update and prod.keys using Drive service account
         shell: bash
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/botw-input" "$RUNNER_TEMP/botw-keys"
           source "$RUNNER_TEMP/nx-venv/bin/activate"
-          gdown "$BASE_URL" -O "$RUNNER_TEMP/botw-input/base.nsp"
-          gdown "$UPDATE_URL" -O "$RUNNER_TEMP/botw-input/update.nsp"
-          gdown "$KEYS_URL" -O "$RUNNER_TEMP/botw-keys/prod.keys"
-          test -s "$RUNNER_TEMP/botw-input/base.nsp"
-          test -s "$RUNNER_TEMP/botw-input/update.nsp"
-          test -s "$RUNNER_TEMP/botw-keys/prod.keys"
+          export GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/gdrive-service-account.json"
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          Path(os.environ["GOOGLE_APPLICATION_CREDENTIALS"]).write_text(
+              os.environ["GDRIVE_SERVICE_ACCOUNT_JSON"], encoding="utf-8"
+          )
+          os.chmod(os.environ["GOOGLE_APPLICATION_CREDENTIALS"], 0o600)
+          PY
+          python3 - <<'PY'
+          import base64
+          import os
+          import re
+          import sys
+          from pathlib import Path
+          from urllib.parse import urlparse, parse_qs
+          from google.oauth2 import service_account
+          from googleapiclient.discovery import build
+          from googleapiclient.http import MediaIoBaseDownload
+
+          scopes = ["https://www.googleapis.com/auth/drive.readonly"]
+          creds = service_account.Credentials.from_service_account_file(
+              os.environ["GOOGLE_APPLICATION_CREDENTIALS"], scopes=scopes
+          )
+          drive = build("drive", "v3", credentials=creds, cache_discovery=False)
+
+          def file_id(value):
+              value = value.strip()
+              parsed = urlparse(value)
+              query_id = parse_qs(parsed.query).get("id", [])
+              if query_id:
+                  return query_id[0]
+              match = re.search(r"/file/d/([A-Za-z0-9_-]+)", value)
+              if match:
+                  return match.group(1)
+              if re.fullmatch(r"[A-Za-z0-9_-]{10,}", value):
+                  return value
+              raise ValueError("Could not parse a Google Drive file ID from configured URL")
+
+          def download(url, destination):
+              fid = file_id(url)
+              metadata = drive.files().get(
+                  fileId=fid, fields="id,name,size,mimeType,capabilities(canDownload)",
+                  supportsAllDrives=True
+              ).execute()
+              if metadata.get("capabilities", {}).get("canDownload") is False:
+                  raise RuntimeError(f"Drive says this file cannot be downloaded: {metadata.get('name')}")
+              print(f"Downloading Drive file: {metadata.get('name', fid)}")
+              request = drive.files().get_media(fileId=fid, supportsAllDrives=True)
+              with open(destination, "wb") as output:
+                  downloader = MediaIoBaseDownload(output, request, chunksize=64 * 1024 * 1024)
+                  done = False
+                  while not done:
+                      status, done = downloader.next_chunk(num_retries=5)
+                      if status:
+                          print(f"Download progress: {int(status.progress() * 100)}%")
+              if not Path(destination).is_file() or Path(destination).stat().st_size == 0:
+                  raise RuntimeError(f"Downloaded file is empty: {destination}")
+
+          out = Path(os.environ["RUNNER_TEMP"]) / "botw-input"
+          download(os.environ["BASE_URL"], out / "base.nsp")
+          download(os.environ["UPDATE_URL"], out / "update.nsp")
+
+          keys_b64 = os.environ.get("PROD_KEYS_B64", "").strip()
+          keys_url = os.environ.get("KEYS_URL", "").strip()
+          keys_path = Path(os.environ["RUNNER_TEMP"]) / "botw-keys" / "prod.keys"
+          if keys_b64:
+              try:
+                  keys_path.write_bytes(base64.b64decode(keys_b64, validate=True))
+              except Exception as exc:
+                  raise RuntimeError("PROD_KEYS_B64 is not valid base64") from exc
+              if keys_path.stat().st_size == 0:
+                  raise RuntimeError("PROD_KEYS_B64 decoded to an empty file")
+              print("prod.keys loaded from PROD_KEYS_B64.")
+          elif keys_url:
+              download(keys_url, keys_path)
+          else:
+              sys.exit("No prod.keys source configured.")
+          PY
 
       - name: Configure No-BC iPhone 15 A16 settings
         shell: bash
