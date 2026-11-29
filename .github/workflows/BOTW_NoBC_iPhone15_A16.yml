@@ -80,9 +80,9 @@ jobs:
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/botw-input" "$RUNNER_TEMP/botw-keys"
           source "$RUNNER_TEMP/nx-venv/bin/activate"
-          gdown --fuzzy "$BASE_URL" -O "$RUNNER_TEMP/botw-input/base.nsp"
-          gdown --fuzzy "$UPDATE_URL" -O "$RUNNER_TEMP/botw-input/update.nsp"
-          gdown --fuzzy "$KEYS_URL" -O "$RUNNER_TEMP/botw-keys/prod.keys"
+          gdown "$BASE_URL" -O "$RUNNER_TEMP/botw-input/base.nsp"
+          gdown "$UPDATE_URL" -O "$RUNNER_TEMP/botw-input/update.nsp"
+          gdown "$KEYS_URL" -O "$RUNNER_TEMP/botw-keys/prod.keys"
           test -s "$RUNNER_TEMP/botw-input/base.nsp"
           test -s "$RUNNER_TEMP/botw-input/update.nsp"
           test -s "$RUNNER_TEMP/botw-keys/prod.keys"
@@ -93,10 +93,6 @@ jobs:
           set -euo pipefail
           cat > "$RUNNER_TEMP/botw-env.txt" <<'EOF'
           DM_NO_BC_ASTC=all
-          DM_OPMODE=0
-          DM_RENDER_SCALE=1.0
-          DM_FPS_TARGET=60
-          DM_SHOW_FPS=1
           EOF
           cat "$RUNNER_TEMP/botw-env.txt"
           echo "HDR is not forced; choose it in the launcher settings."
@@ -114,7 +110,6 @@ jobs:
             --platform ios \
             --gpu none \
             --keep-extracted \
-            --show-fps \
             --env-file "$RUNNER_TEMP/botw-env.txt"
 
       - name: Verify IPA and embedded settings
@@ -129,21 +124,15 @@ jobs:
           test -n "$ENV_FILE"
           test -s "$ENV_FILE"
           grep -qx 'DM_NO_BC_ASTC=all' "$ENV_FILE"
-          grep -qx 'DM_OPMODE=0' "$ENV_FILE"
-          grep -qx 'DM_RENDER_SCALE=1.0' "$ENV_FILE"
-          grep -qx 'DM_FPS_TARGET=60' "$ENV_FILE"
-          grep -qx 'DM_SHOW_FPS=1' "$ENV_FILE"
-          if grep -q '^DM_HDR=' "$ENV_FILE"; then
-            echo "Unexpected forced HDR setting in env.txt" >&2
-            exit 1
-          fi
+          for setting in DM_OPMODE DM_RENDER_SCALE DM_FPS_TARGET DM_SHOW_FPS DM_HDR; do
+            if grep -q "^\${setting}=" "$ENV_FILE"; then
+              echo "Unexpected forced launcher setting: $setting" >&2
+              exit 1
+            fi
+          done
           echo "IPA verification passed."
-          echo "No-BC ASTC: all"
-          echo "Handheld: ON"
-          echo "Render scale: 1.0"
-          echo "60 FPS target: ON (not a guarantee of locked 60 FPS)"
-          echo "FPS counter: ON"
-          echo "HDR: left selectable in launcher settings"
+          echo "No-BC ASTC: all (required No-BC setting)"
+          echo "Handheld/Docked, render scale, FPS target/counter and HDR: selectable in launcher"
 
       - name: Upload BOTW IPA artifact
         uses: actions/upload-artifact@v4
