@@ -1,0 +1,255 @@
+name: Zelda Skyward Sword HD No-BC iPhone 15 A16 IPA
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-skyward-sword-ipa:
+    name: Build Skyward Sword HD iOS IPA
+    runs-on: xcode-27
+    timeout-minutes: 360
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+      GAME: "01002DA013484000"
+      BASE_URL: ${{ secrets.SKYWARD_BASE_URL }}
+      UPDATE_URL: ${{ secrets.SKYWARD_UPDATE_URL }}
+      KEYS_URL: ${{ secrets.SKYWARD_KEYS_URL }}
+      GDRIVE_SERVICE_ACCOUNT_JSON: ${{ secrets.GDRIVE_SERVICE_ACCOUNT_JSON }}
+      PROD_KEYS_B64: ${{ secrets.PROD_KEYS_B64 }}
+
+    steps:
+      - name: Checkout No-BC branch
+        uses: actions/checkout@v4
+        with:
+          ref: no-bc
+          submodules: recursive
+          persist-credentials: false
+
+      - name: Verify Skyward Sword HD game profile
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -f "dm/games/$GAME/game.tsv"
+          test -f "dm/games/$GAME/README.md"
+          grep -q '^title_id[[:space:]]*01002DA013484000$' "dm/games/$GAME/game.tsv"
+          grep -q '^package[[:space:]]*v65536$' "dm/games/$GAME/game.tsv"
+          grep -q '^ipa[[:space:]]*TheLegendOfZeldaSkywardSwordHd.ipa$' "dm/games/$GAME/game.tsv"
+          grep -q 'No rewriter cuts of its own, no `patches.py`' "dm/games/$GAME/README.md"
+          echo "Skyward Sword HD 1.0.1 (v65536) profile verified."
+          echo "This game profile intentionally has no patches.py."
+
+      - name: Check required secrets
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "$BASE_URL"
+          test -n "$UPDATE_URL"
+          test -n "$GDRIVE_SERVICE_ACCOUNT_JSON"
+          if [[ -z "$KEYS_URL" && -z "$PROD_KEYS_B64" ]]; then
+            echo "Set SKYWARD_KEYS_URL or PROD_KEYS_B64." >&2
+            exit 1
+          fi
+
+      - name: Select Xcode 27.2
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo xcode-select -s "$DEVELOPER_DIR"
+          xcodebuild -version
+
+      - name: Install Metal Toolchain
+        shell: bash
+        run: xcodebuild -downloadComponent MetalToolchain
+
+      - name: Install build dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          brew install xcodegen zstd glslang
+          python3 -m venv "$RUNNER_TEMP/nx-venv"
+          source "$RUNNER_TEMP/nx-venv/bin/activate"
+          python -m pip install --upgrade pip
+          python -m pip install \
+            lz4 \
+            "capstone>=5,<6" \
+            fonttools \
+            nsz \
+            zbic \
+            google-api-python-client \
+            google-auth \
+            "backports.zstd; python_version < '3.14'"
+
+      - name: Download Skyward Sword HD base, update and prod.keys using Drive service account
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/skyward-input" "$RUNNER_TEMP/skyward-keys"
+          source "$RUNNER_TEMP/nx-venv/bin/activate"
+          export GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/gdrive-service-account.json"
+
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          credential_path = Path(os.environ["GOOGLE_APPLICATION_CREDENTIALS"])
+          credential_path.write_text(os.environ["GDRIVE_SERVICE_ACCOUNT_JSON"], encoding="utf-8")
+          os.chmod(credential_path, 0o600)
+          PY
+
+          python3 - <<'PY'
+          import base64
+          import os
+          import re
+          import sys
+          from pathlib import Path
+          from urllib.parse import urlparse, parse_qs
+          from google.oauth2 import service_account
+          from googleapiclient.discovery import build
+          from googleapiclient.http import MediaIoBaseDownload
+
+          scopes = ["https://www.googleapis.com/auth/drive.readonly"]
+          credentials = service_account.Credentials.from_service_account_file(
+              os.environ["GOOGLE_APPLICATION_CREDENTIALS"], scopes=scopes
+          )
+          drive = build("drive", "v3", credentials=credentials, cache_discovery=False)
+
+          def extract_file_id(value):
+              value = value.strip()
+              parsed = urlparse(value)
+              ids = parse_qs(parsed.query).get("id", [])
+              if ids:
+                  return ids[0]
+              match = re.search(r"/file/d/([A-Za-z0-9_-]+)", value)
+              if match:
+                  return match.group(1)
+              if re.fullmatch(r"[A-Za-z0-9_-]{10,}", value):
+                  return value
+              raise ValueError("Could not parse a Google Drive file ID from configured URL")
+
+          def download_drive_file(url, destination):
+              file_id = extract_file_id(url)
+              metadata = drive.files().get(
+                  fileId=file_id,
+                  fields="id,name,size,mimeType,capabilities(canDownload)",
+                  supportsAllDrives=True,
+              ).execute()
+              if metadata.get("capabilities", {}).get("canDownload") is False:
+                  raise RuntimeError(f"Drive says this file cannot be downloaded: {metadata.get('name')}")
+              print(f"Downloading Drive file: {metadata.get('name', file_id)}")
+              request = drive.files().get_media(fileId=file_id, supportsAllDrives=True)
+              with open(destination, "wb") as output:
+                  downloader = MediaIoBaseDownload(output, request, chunksize=64 * 1024 * 1024)
+                  done = False
+                  while not done:
+                      status, done = downloader.next_chunk(num_retries=5)
+                      if status:
+                          print(f"Download progress: {int(status.progress() * 100)}%")
+              if not Path(destination).is_file() or Path(destination).stat().st_size == 0:
+                  raise RuntimeError(f"Downloaded file is empty: {destination}")
+
+          input_dir = Path(os.environ["RUNNER_TEMP"]) / "skyward-input"
+          download_drive_file(os.environ["BASE_URL"], input_dir / "base.nsp")
+          download_drive_file(os.environ["UPDATE_URL"], input_dir / "update.nsp")
+
+          keys_url = os.environ.get("KEYS_URL", "").strip()
+          keys_b64 = os.environ.get("PROD_KEYS_B64", "").strip()
+          keys_path = Path(os.environ["RUNNER_TEMP"]) / "skyward-keys" / "prod.keys"
+
+          if keys_url:
+              try:
+                  download_drive_file(keys_url, keys_path)
+                  print("prod.keys downloaded from SKYWARD_KEYS_URL.")
+              except Exception as drive_error:
+                  print(f"SKYWARD_KEYS_URL download failed ({type(drive_error).__name__}); trying PROD_KEYS_B64 fallback.")
+                  if not keys_b64:
+                      raise
+                  compact = re.sub(r"\\s+", "", keys_b64)
+                  if compact.startswith("data:") and "," in compact:
+                      compact = compact.split(",", 1)[1]
+                  try:
+                      decoded = base64.b64decode(compact, validate=True)
+                  except Exception as exc:
+                      raise RuntimeError(
+                          "SKYWARD_KEYS_URL failed and PROD_KEYS_B64 is not valid base64. "
+                          "Fix Drive sharing or replace PROD_KEYS_B64 with base64 of the raw prod.keys file."
+                      ) from exc
+                  if not decoded:
+                      raise RuntimeError("PROD_KEYS_B64 decoded to an empty file")
+                  keys_path.write_bytes(decoded)
+                  print("prod.keys loaded from PROD_KEYS_B64 fallback.")
+          elif keys_b64:
+              compact = re.sub(r"\\s+", "", keys_b64)
+              if compact.startswith("data:") and "," in compact:
+                  compact = compact.split(",", 1)[1]
+              try:
+                  decoded = base64.b64decode(compact, validate=True)
+              except Exception as exc:
+                  raise RuntimeError(
+                      "PROD_KEYS_B64 is not valid base64. Set SKYWARD_KEYS_URL or replace PROD_KEYS_B64 "
+                      "with base64 of the raw prod.keys file."
+                  ) from exc
+              if not decoded:
+                  raise RuntimeError("PROD_KEYS_B64 decoded to an empty file")
+              keys_path.write_bytes(decoded)
+              print("prod.keys loaded from PROD_KEYS_B64.")
+          else:
+              sys.exit("No prod.keys source configured.")
+          PY
+
+      - name: Configure No-BC only (launcher controls gameplay settings)
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat > "$RUNNER_TEMP/skyward-env.txt" <<'EOF'
+          DM_NO_BC_ASTC=all
+          EOF
+          cat "$RUNNER_TEMP/skyward-env.txt"
+
+      - name: Build Skyward Sword HD IPA from No-BC source
+        shell: bash
+        run: |
+          set -euo pipefail
+          source "$RUNNER_TEMP/nx-venv/bin/activate"
+          python3 scripts/build_ipa_from_nsp.py \
+            "$RUNNER_TEMP/skyward-input" \
+            -k "$RUNNER_TEMP/skyward-keys/prod.keys" \
+            --title-id "$GAME" \
+            --package v65536 \
+            --platform ios \
+            --gpu none \
+            --keep-extracted \
+            --env-file "$RUNNER_TEMP/skyward-env.txt"
+
+      - name: Verify IPA and embedded settings
+        shell: bash
+        run: |
+          set -euo pipefail
+          IPA="$RUNNER_TEMP/skyward-input/TheLegendOfZeldaSkywardSwordHd.ipa"
+          test -s "$IPA"
+          mkdir -p "$RUNNER_TEMP/skyward-ipa-check"
+          unzip -q "$IPA" -d "$RUNNER_TEMP/skyward-ipa-check"
+          ENV_FILE="$(find "$RUNNER_TEMP/skyward-ipa-check/Payload" -path '*/dm/env.txt' -print -quit)"
+          test -n "$ENV_FILE"
+          test -s "$ENV_FILE"
+          test "$(grep -c '^[^#[:space:]]' "$ENV_FILE")" -eq 1
+          grep -qx 'DM_NO_BC_ASTC=all' "$ENV_FILE"
+          for setting in DM_OPMODE DM_RENDER_SCALE DM_FPS_TARGET DM_SHOW_FPS DM_HDR; do
+            if grep -q "^\${setting}=" "$ENV_FILE"; then
+              echo "Unexpected forced launcher setting: $setting" >&2
+              exit 1
+            fi
+          done
+          echo "IPA verification passed."
+          echo "No-BC ASTC: all"
+          echo "Handheld/Docked, FPS target, render scale, FPS counter and HDR: launcher-controlled"
+
+      - name: Upload Skyward Sword HD IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Skyward-Sword-HD-NoBC-iPhone15-A16
+          path: ${{ runner.temp }}/skyward-input/TheLegendOfZeldaSkywardSwordHd.ipa
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
