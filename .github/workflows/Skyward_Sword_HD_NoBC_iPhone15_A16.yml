@@ -198,11 +198,14 @@ jobs:
               sys.exit("No prod.keys source configured.")
           PY
 
-      - name: Configure No-BC only (launcher controls gameplay settings)
+      - name: Configure Docked 60 FPS 1x Render Scale and No-BC
         shell: bash
         run: |
           set -euo pipefail
           cat > "$RUNNER_TEMP/skyward-env.txt" <<'EOF'
+          DM_OPMODE=1
+          DM_RENDER_SCALE=1.0
+          DM_FPS_TARGET=60
           DM_NO_BC_ASTC=all
           EOF
           cat "$RUNNER_TEMP/skyward-env.txt"
@@ -233,17 +236,16 @@ jobs:
           ENV_FILE="$(find "$RUNNER_TEMP/skyward-ipa-check/Payload" -path '*/dm/env.txt' -print -quit)"
           test -n "$ENV_FILE"
           test -s "$ENV_FILE"
-          test "$(grep -c '^[^#[:space:]]' "$ENV_FILE")" -eq 1
+          grep -qx 'DM_OPMODE=1' "$ENV_FILE"
+          grep -qx 'DM_RENDER_SCALE=1.0' "$ENV_FILE"
+          grep -qx 'DM_FPS_TARGET=60' "$ENV_FILE"
           grep -qx 'DM_NO_BC_ASTC=all' "$ENV_FILE"
-          for setting in DM_OPMODE DM_RENDER_SCALE DM_FPS_TARGET DM_SHOW_FPS DM_HDR; do
-            if grep -q "^\${setting}=" "$ENV_FILE"; then
-              echo "Unexpected forced launcher setting: $setting" >&2
-              exit 1
-            fi
-          done
+          test "$(grep -c '^[^#[:space:]]' "$ENV_FILE")" -eq 4
           echo "IPA verification passed."
+          echo "Docked Mode: ON"
+          echo "Render Scale: 1.0"
+          echo "FPS Target: 60"
           echo "No-BC ASTC: all"
-          echo "Handheld/Docked, FPS target, render scale, FPS counter and HDR: launcher-controlled"
 
       - name: Upload Skyward Sword HD IPA artifact
         uses: actions/upload-artifact@v4
