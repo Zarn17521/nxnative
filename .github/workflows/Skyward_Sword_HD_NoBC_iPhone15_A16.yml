@@ -14,7 +14,7 @@ jobs:
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
       GAME: "01002DA013484000"
-      BASE_URL: ${{ secrets.SKYWARD_BASE_URL }}
+      BASE_URL: ${{ secrets.SSHD_Base_URL }}
       UPDATE_URL: ${{ secrets.SKYWARD_UPDATE_URL }}
       KEYS_URL: ${{ secrets.SKYWARD_KEYS_URL }}
       GDRIVE_SERVICE_ACCOUNT_JSON: ${{ secrets.GDRIVE_SERVICE_ACCOUNT_JSON }}
