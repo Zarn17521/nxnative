@@ -5596,8 +5596,9 @@ static NvSparse *sparse_make(const tex_t *t, int gpu, __strong id<MTLTexture> *m
 }
 
 // Sparse textures made whole without BC, under a budget. A sparse texture that cannot be a placement sparse texture with tiles (sparse_make: the stand-in format's tile is not NVN's, the tail
-// does not match) is made whole, in the stand-in format: up to 4 GB for a 1664x448x1344 BC1 volume as ASTC / RGBA8, 8 GB for the BC6H one as RGBA16F (Metroid Prime 4's six volumes, Mario Kart World's
-// terrain arrays). On a phone iOS ends the process for memory long before Metal reports an error (the log of such a run just stops), and on a Mac with BC forced off (DM_TEST_NO_BC) the GPU driver has
+// does not match) is made whole, in the stand-in format: 8 GB for a 1664x448x1344 BC6H volume as RGBA16F (Metroid Prime 4's), and the same for any 2D BC1 / BC4 / BC5 / BC6H / BC7 array of Mario
+// Kart World's size (by the tile shapes `probe_sparse_tiles` printed on an M1 Pro: the stand-in's tile is not NVN's). Where the shapes do agree (2D BC2 / BC3 as ASTC 4x4 at 64 KB; 3D BC1-5 and BC7
+// at 16 KB) it IS made a placement sparse texture, but sparse_sync uploads the guest's BC blocks into it unconverted (open: wrong content, found by reading, not run). On a phone iOS ends the process for memory long before Metal reports an error (the log of such a run just stops), and on a Mac with BC forced off (DM_TEST_NO_BC) the GPU driver has
 // panicked the kernel. So the textures made whole are counted, as a running total in the stand-in format's bytes, and one that would pass the budget (DM_NVN_SPARSE_WHOLE_MB; a quarter of the working set
 // by default; 0 = no cap) or half of what this process may still allocate (os_proc_available_memory, read at each texture; iOS only) is refused: an UNMAPPED placement sparse texture of the same size,
 // levels and layers stands in (sparse_placeholder). It reads 0, takes the page table and no tiles, and every view, copy and clear of the guest's still finds the levels and layers it names; the
