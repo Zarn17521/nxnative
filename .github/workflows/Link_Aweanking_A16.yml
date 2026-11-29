@@ -1,4 +1,4 @@
-name: Zelda Link's Awakening No-BC HDR 60FPS Full IPA
+name: Zelda Link's Awakening No-BC 60FPS Selectable HDR IPA
 on:
   workflow_dispatch:
 permissions:
@@ -82,13 +82,12 @@ jobs:
           test -s "$RUNNER_TEMP/zelda-input/base.nsp"
           test -s "$RUNNER_TEMP/zelda-input/update.nsp"
           test -s "$RUNNER_TEMP/zelda-keys/prod.keys"
-      - name: Configure No-BC HDR Handheld settings
+      - name: Configure No-BC Handheld settings (HDR selectable)
         shell: bash
         run: |
           set -euo pipefail
           cat > "$RUNNER_TEMP/zelda-env.txt" <<'EOF'
           DM_NO_BC_ASTC=all
-          DM_HDR=1
           DM_OPMODE=0
           DM_FPS_TARGET=60
           DM_SHOW_FPS=1
@@ -122,13 +121,12 @@ jobs:
           test -n "$ENV_FILE"
           test -s "$ENV_FILE"
           grep -qx 'DM_NO_BC_ASTC=all' "$ENV_FILE"
-          grep -qx 'DM_HDR=1' "$ENV_FILE"
           grep -qx 'DM_OPMODE=0' "$ENV_FILE"
           grep -qx 'DM_FPS_TARGET=60' "$ENV_FILE"
           grep -qx 'DM_SHOW_FPS=1' "$ENV_FILE"
           echo "IPA verification passed."
           echo "No-BC ASTC: ON"
-          echo "HDR BT.2446: ON"
+          echo "HDR: selectable in the launcher settings"
           echo "Handheld mode: ON"
           echo "60 FPS target: ON"
           echo "FPS counter: ON"
