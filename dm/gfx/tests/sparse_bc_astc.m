@@ -1,4 +1,4 @@
-// BC3 sparse textures without BC take the 1:1 path (nvn_mtl.m sp_bc_astc_1to1, sp_bc_to_astc): a placement sparse texture in ASTC 4x4 at 64 KB, whose tile is NVN's, each tile converted with nvn_bc2astc on
+// BC3 sparse textures without BC take the 1:1 path (nvn_mtl.m sp_bc_astc_1to1, nobc_bc_to_astc): a placement sparse texture in ASTC 4x4 at 64 KB, whose tile is NVN's, each tile converted with nvn_bc2astc on
 // upload. Small on purpose (a Mac's GPU driver has panicked on a sparse test that made multi-GB textures whole): BC is forced off and the whole-texture budget is 32 MB, so a texture that did NOT take the sparse
 // path would be refused (a placeholder), never made whole; the texture is 8192x8192 BC3 (64 MB of address space, the least a placement sparse texture is made at), the pool 256 MB, and only a few 64 KB tiles
 // are mapped. Not a t_ test: not in `make run`. Run by hand:  make -C dm/gfx/tests GAME=<id> sparse_bc_astc && dm/gfx/tests/sparse_bc_astc
