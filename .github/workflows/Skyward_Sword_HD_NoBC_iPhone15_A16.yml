@@ -14,11 +14,9 @@ jobs:
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
       GAME: "01002DA013484000"
-      BASE_URL: ${{ secrets.SSHD_Base_URL }}
-      UPDATE_URL: ${{ secrets.SKYWARD_UPDATE_URL }}
-      KEYS_URL: ${{ secrets.SKYWARD_KEYS_URL }}
+      BASE_URL: ${{ secrets.SSHD_BASE_URL }}
+      KEYS_URL: ${{ secrets.SSHD_KEYS_URL }}
       GDRIVE_SERVICE_ACCOUNT_JSON: ${{ secrets.GDRIVE_SERVICE_ACCOUNT_JSON }}
-      PROD_KEYS_B64: ${{ secrets.PROD_KEYS_B64 }}
 
     steps:
       - name: Checkout No-BC branch
@@ -46,12 +44,8 @@ jobs:
         run: |
           set -euo pipefail
           test -n "$BASE_URL"
-          test -n "$UPDATE_URL"
           test -n "$GDRIVE_SERVICE_ACCOUNT_JSON"
-          if [[ -z "$KEYS_URL" && -z "$PROD_KEYS_B64" ]]; then
-            echo "Set SKYWARD_KEYS_URL or PROD_KEYS_B64." >&2
-            exit 1
-          fi
+          test -n "$KEYS_URL"
 
       - name: Select Xcode 27.2
         shell: bash
@@ -82,7 +76,7 @@ jobs:
             google-auth \
             "backports.zstd; python_version < '3.14'"
 
-      - name: Download Skyward Sword HD base, update and prod.keys using Drive service account
+      - name: Download Skyward Sword HD base game and prod.keys using Drive service account
         shell: bash
         run: |
           set -euo pipefail
@@ -151,51 +145,10 @@ jobs:
 
           input_dir = Path(os.environ["RUNNER_TEMP"]) / "skyward-input"
           download_drive_file(os.environ["BASE_URL"], input_dir / "base.nsp")
-          download_drive_file(os.environ["UPDATE_URL"], input_dir / "update.nsp")
 
-          keys_url = os.environ.get("KEYS_URL", "").strip()
-          keys_b64 = os.environ.get("PROD_KEYS_B64", "").strip()
           keys_path = Path(os.environ["RUNNER_TEMP"]) / "skyward-keys" / "prod.keys"
-
-          if keys_url:
-              try:
-                  download_drive_file(keys_url, keys_path)
-                  print("prod.keys downloaded from SKYWARD_KEYS_URL.")
-              except Exception as drive_error:
-                  print(f"SKYWARD_KEYS_URL download failed ({type(drive_error).__name__}); trying PROD_KEYS_B64 fallback.")
-                  if not keys_b64:
-                      raise
-                  compact = re.sub(r"\s+", "", keys_b64)
-                  if compact.startswith("data:") and "," in compact:
-                      compact = compact.split(",", 1)[1]
-                  try:
-                      decoded = base64.b64decode(compact, validate=True)
-                  except Exception as exc:
-                      raise RuntimeError(
-                          "SKYWARD_KEYS_URL failed and PROD_KEYS_B64 is not valid base64. "
-                          "Fix Drive sharing or replace PROD_KEYS_B64 with base64 of the raw prod.keys file."
-                      ) from exc
-                  if not decoded:
-                      raise RuntimeError("PROD_KEYS_B64 decoded to an empty file")
-                  keys_path.write_bytes(decoded)
-                  print("prod.keys loaded from PROD_KEYS_B64 fallback.")
-          elif keys_b64:
-              compact = re.sub(r"\s+", "", keys_b64)
-              if compact.startswith("data:") and "," in compact:
-                  compact = compact.split(",", 1)[1]
-              try:
-                  decoded = base64.b64decode(compact, validate=True)
-              except Exception as exc:
-                  raise RuntimeError(
-                      "PROD_KEYS_B64 is not valid base64. Set SKYWARD_KEYS_URL or replace PROD_KEYS_B64 "
-                      "with base64 of the raw prod.keys file."
-                  ) from exc
-              if not decoded:
-                  raise RuntimeError("PROD_KEYS_B64 decoded to an empty file")
-              keys_path.write_bytes(decoded)
-              print("prod.keys loaded from PROD_KEYS_B64.")
-          else:
-              sys.exit("No prod.keys source configured.")
+          download_drive_file(os.environ["KEYS_URL"], keys_path)
+          print("prod.keys downloaded from SSHD_KEYS_URL.")
           PY
 
       - name: Configure Docked 60 FPS 1x Render Scale and No-BC
