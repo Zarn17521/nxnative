@@ -33,7 +33,7 @@ Four fallbacks in one file, `dm/gfx/nvn/nvn_nobc_sparse.inc`, included by `nvn_m
 |---|---|---|
 | Guard | A BC sparse texture is made whole without BC, where `pkg_upload_` converts it, unless it is the 1:1 case (`sparse_sync` would blit raw BC blocks into the stand-in's tiles). One `[RED]` line per format. | `nobc_sparse_guard`, called from `sparse_make` |
 | 1:1 path | A 2D BC2 / BC3 texture the game writes (stored as ASTC 4x4) is a placement sparse texture at a 64 KB page, whose Metal tile (256x256 texels of 16-byte blocks; M1 Pro and A16 agree, `probe_sparse_tiles`) is NVN's. Each tile and tail level is converted with `nvn_bc2astc` before the blit. One log line when the first BC2 and the first BC3 take it. | `sp_bc_astc_1to1`, `nobc_sparse_made`, `nobc_bc_to_astc` (called from `sp_tile`) |
-| Budget | One running total of the sparse-pool textures made whole (stored-format bytes; a holder object on the `MTLTexture` gives them back) and the placement heaps made for sparse tiles (never released yet). A heap that would pass the budget is not made: `sp_slot` / `sp16_slot` give no tile, `RED_ONCE(144)` logs it, and the tile stays unmapped and reads 0. One of 16 MB or more that would pass the budget (`DM_NVN_SPARSE_WHOLE_MB`; a quarter of the working set, 1 GB on the A16) or half of `os_proc_available_memory()` (iOS only, read at each texture) is refused. | `whole_cap`, `whole_admit`, `whole_account`, `whole_size`, `nobc_refuse`, `nobc_heap_refuse`, `nobc_heap_made` |
+| Budget | One running total of the sparse-pool textures made whole (stored-format bytes; a holder object on the `MTLTexture` gives them back) and the placement heaps made for sparse tiles (never released yet). A heap that would pass the budget, or on iOS one that leaves the process less than twice the heap plus 256 MB of `os_proc_available_memory()` (read at each heap), is not made: `sp_slot` / `sp16_slot` give no tile, `RED_ONCE(144)` logs it, and the tile stays unmapped and reads 0. One of 16 MB or more that would pass the budget (`DM_NVN_SPARSE_WHOLE_MB`; a quarter of the working set, 1 GB on the A16) or half of `os_proc_available_memory()` (iOS only, read at each texture) is refused. | `whole_cap`, `whole_admit`, `whole_account`, `whole_size`, `nobc_refuse`, `nobc_heap_refuse`, `nobc_heap_made` |
 | Placeholder | A refused texture gets an unmapped placement sparse texture of its size, levels and layers: it reads 0, takes no tiles, is never uploaded (looks are counted). It stays a placeholder for the session. | `sparse_placeholder`, `whole_noop` |
 | Heap size | The 2D placement heaps behind sparse tiles are 64 MB on iOS and 256 MB on a Mac (`DM_NVN_SPARSE_HEAP_MB`, 4 to 256, overrides; a test uses 16). A heap is reserved whole at its first tile and none is released yet. | `sp_heap_tiles` (`SP_HEAP_TILES`), in `nvn_mtl.m` |
 
@@ -42,7 +42,7 @@ Four fallbacks in one file, `dm/gfx/nvn/nvn_nobc_sparse.inc`, included by `nvn_m
   - `make sparse_bc_astc && ./sparse_bc_astc`: 48/0 (the 1:1 path: tiles and tail equal the conversion, unmap and finalize release).
   - `make cap_sparse_whole && ./cap_sparse_whole`: 66/0 (the budget, placeholders for 2D, 2D array and 3D, no-ops on a refused texture, release).
   - `make t_sparse_tiles && ./t_sparse_tiles`: 4351/0 native; `DM_TEST_NO_BC=1 ./t_sparse_tiles`: 4317/0. Not in `make run`: it has taken a Mac down in the GPU driver when its 3D volumes were made whole (`DM_TEST_SPARSE_STRESS=1` is the opt-in).
-  - `make sparse_heap_cap && ./sparse_heap_cap`: expected count not recorded yet (the budget counts heaps: a 20 MB budget with 16 MB heaps refuses the second heap and a 16 MB whole texture; the 257th tile reads 0 without a crash; a freed tile is reused).
+  - `make sparse_heap_cap && ./sparse_heap_cap`: expected count not recorded yet; the iOS headroom check is not covered by a test, a Mac has no `os_proc_available_memory` (the budget counts heaps: a 20 MB budget with 16 MB heaps refuses the second heap and a 16 MB whole texture; the 257th tile reads 0 without a crash; a freed tile is reused).
   - `t_sparse_copy` 66/0 and `t_sparse_pool_cache` 101/0 (the shared sparse pool code the merge touches).
 - **Open:** BC1 / BC4 / BC5 (two Metal tiles per NVN tile), BC7 and BC6H (256 KB pages) are not mapped yet; they stay whole and capped.
 
@@ -77,7 +77,7 @@ Four fallbacks in one file, `dm/gfx/nvn/nvn_nobc_sparse.inc`, included by `nvn_m
 
 ## After a merge
 
-1. `grep -n "no-bc:" dm/gfx/nvn/nvn_mtl.m` still lists every hook of section 4 (21 lines at the time of writing); `grep -c nobc_ dm/gfx/nvn/nvn_nobc_sparse.inc` is not zero.
+1. `grep -n "no-bc:" dm/gfx/nvn/nvn_mtl.m` still lists every hook of section 4 (23 lines at the time of writing); `grep -c nobc_ dm/gfx/nvn/nvn_nobc_sparse.inc` is not zero.
 2. The refusal grep of section 3.
 3. `DM_GAME=010040801A4C8000 python3 dm/ios/tools/compile_check.py` (273 files, 0 failed), `python3 dm/tools/tests/test_docs.py`, `test_nsp_chain.py`, `test_env_switches.py`, `test_launcher_settings.py`.
 4. Regenerate the tables after a conflict: `python3 dm/tools/docs_patches.py`, `python3 dm/tools/docs_symptoms.py`.

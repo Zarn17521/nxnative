@@ -103,15 +103,21 @@ static void nobc_bc_to_astc(const tex_t *t, uint8_t *scratch, uint8_t *blocks, s
     memcpy(blocks, scratch, n);
 }
 // A placement heap of `bytes` for sparse tiles, made when no free tile is left: 1 = do not make it (sp_slot / sp16_slot then give no tile, the log line RED_ONCE(144), and the tile stays unmapped and reads 0). Without BC
-// the heaps count in the same running total as the textures made whole (budget: DM_NVN_SPARSE_WHOLE_MB), so a heap that would pass it is refused
+// the heaps count in the same running total as the textures made whole (budget: DM_NVN_SPARSE_WHOLE_MB), so a heap that would pass it is refused; on iOS also one the process has no room for: it must leave more than
+// twice the heap and 256 MB of what os_proc_available_memory says (read at each heap), as a heap is reserved whole and iOS ends the process, with no log line, before Metal says no
 static int nobc_heap_refuse(uint64_t bytes, int is3d) {
     if (!no_bc()) return 0;
-    uint64_t cap = whole_cap(), have = atomic_load(&g_whole_bytes) + atomic_load(&g_sparse_heap_bytes);
-    if (!(cap && have + bytes > cap)) return 0;
+    uint64_t cap = whole_cap(), have = atomic_load(&g_whole_bytes) + atomic_load(&g_sparse_heap_bytes), avail = 0; int avail_known = 0;
+#if TARGET_OS_IPHONE
+    avail_known = 1; avail = (uint64_t)os_proc_available_memory();
+#endif
+    int over_all = cap && have + bytes > cap, over_proc = avail_known && avail <= 2 * bytes + (256ull << 20);
+    if (!over_all && !over_proc) return 0;
     uint64_t n = atomic_fetch_add(&g_heap_refused, 1) + 1;
+    char left[24] = "n/a"; if (avail_known) snprintf(left, sizeof left, "%llu MB", (unsigned long long)(avail >> 20));
     if (n <= 8 || !(n & (n - 1)))
-        MLOG("[RED] no-BC: a %llu MB%s placement heap for sparse tiles not made: %llu MB in use (whole textures and sparse heaps) of %llu MB; the tile stays unmapped and reads 0 (%llu refused so far)",
-             (unsigned long long)(bytes >> 20), is3d ? " (3D)" : "", (unsigned long long)(have >> 20), (unsigned long long)(cap >> 20), (unsigned long long)n);
+        MLOG("[RED] no-BC: a %llu MB%s placement heap for sparse tiles not made: %llu MB in use (whole textures and sparse heaps) of %llu MB, %s left to the process%s; the tile stays unmapped and reads 0 (%llu refused so far)",
+             (unsigned long long)(bytes >> 20), is3d ? " (3D)" : "", (unsigned long long)(have >> 20), (unsigned long long)(cap >> 20), left, over_proc ? " (not over twice the heap and 256 MB)" : "", (unsigned long long)n);
     return 1;
 }
 static void nobc_heap_made(uint64_t bytes) { if (no_bc()) atomic_fetch_add(&g_sparse_heap_bytes, bytes); }
