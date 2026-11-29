@@ -154,12 +154,21 @@ jobs:
           keys_url = os.environ.get("KEYS_URL", "").strip()
           keys_path = Path(os.environ["RUNNER_TEMP"]) / "botw-keys" / "prod.keys"
           if keys_b64:
+              # GitHub Secrets may contain wrapped base64 with spaces/newlines.
+              compact = re.sub(r"\\s+", "", keys_b64)
+              # Accept an optional data-URL prefix, but never print secret contents.
+              if compact.startswith("data:") and "," in compact:
+                  compact = compact.split(",", 1)[1]
               try:
-                  keys_path.write_bytes(base64.b64decode(keys_b64, validate=True))
+                  decoded = base64.b64decode(compact, validate=True)
               except Exception as exc:
-                  raise RuntimeError("PROD_KEYS_B64 is not valid base64") from exc
-              if keys_path.stat().st_size == 0:
+                  raise RuntimeError(
+                      "PROD_KEYS_B64 is not valid base64. Re-create it from the raw prod.keys file "
+                      "using: base64 -i prod.keys | tr -d '\\n' "
+                  ) from exc
+              if not decoded:
                   raise RuntimeError("PROD_KEYS_B64 decoded to an empty file")
+              keys_path.write_bytes(decoded)
               print("prod.keys loaded from PROD_KEYS_B64.")
           elif keys_url:
               download(keys_url, keys_path)
