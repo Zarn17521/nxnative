@@ -207,6 +207,28 @@ jobs:
           cat "$RUNNER_TEMP/botw-env.txt"
           echo "HDR is not forced; choose it in the launcher settings."
 
+      - name: Free Runner Disk Space
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "========== DISK BEFORE CLEANUP =========="
+          df -h /
+
+          # Remove rebuildable Xcode and Homebrew caches only.
+          for dir in \
+            "$HOME/Library/Developer/Xcode/DerivedData" \
+            "$HOME/Library/Caches/Homebrew" \
+            "$HOME/Library/Logs/Homebrew" \
+            "$HOME/Library/Developer/Xcode/iOS Device Logs"; do
+            if [ -d "$dir" ]; then
+              find "$dir" -mindepth 1 -maxdepth 1 -exec rm -rf {} +
+            fi
+          done
+          brew cleanup -s || true
+
+          echo "========== DISK AFTER CLEANUP =========="
+          df -h /
+
       - name: Build BOTW IPA from No-BC branch
         shell: bash
         run: |
@@ -222,7 +244,19 @@ jobs:
             --keep-extracted \
             --env-file "$RUNNER_TEMP/botw-env.txt"
 
-      - name: Verify IPA and embedded settings
+      - name: Free BOTW input space and check disk before verification
+        shell: bash
+        run: |
+          set -euo pipefail
+          # The IPA is already built, so the downloaded source archives and build-only
+          # Python environment are no longer needed for verification.
+          rm -f "$RUNNER_TEMP/botw-input/base.nsp" "$RUNNER_TEMP/botw-input/update.nsp"
+          rm -rf "$RUNNER_TEMP/botw-keys" "$RUNNER_TEMP/nx-venv"
+
+          echo "========== DISK BEFORE IPA VERIFICATION =========="
+          df -h /
+          df -Pk "$RUNNER_TEMP"
+
         shell: bash
         run: |
           set -euo pipefail
