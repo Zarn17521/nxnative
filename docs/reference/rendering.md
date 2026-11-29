@@ -1768,6 +1768,24 @@ The replay on Metal (`dm/gfx/nvn/nvn_mtl.m`) and the Vulkan and OpenGL layers. E
 - **Check:** Super Mario Party's prebuild of 39,111 pairs, which had crashed three times out of three on an M4 Pro (macOS 27.2) after 4,000 to 22,000 pairs, ran through twice: 39,111 bases in 867 and 773 s, 21 files each, the writes 7 to 52 s for about 2,000 bases. The writes held the 14 workers' compiles back for 5,582 and 3,965 s of their time in all: 45 and 51 pairs a second against about 60 before (the crashed run's pace up to 22,000), 15 to 25% slower, the price of not crashing. The 2 s wait never ran out. With bounded-wave parallel serialization (`t_pso_archive --batch-wave`), Kirby's Dream Buffet (3,656 pairs, M4 Pro, macOS 27.2.1, alternating 3-run median on internal SSD) dropped from 26.60 s (3 files, 275.0 MB, 10.33 s serial writes, 113.2 worker-seconds held, peak footprint 324.7 MB) to 21.88 s (−17.7%; 2 files, 264.7 MB, 6.07 s parallel wave, 0 worker-seconds held, peak footprint 390.6 MB), with all 3,656 bases verified by the baseline host.
 - **Found on:** Super Mario Party (`010036B0034E4000`, no profile yet), [#2513](https://github.com/seedds/nxnative/issues/2513); one crash report of another prebuild the same day had the same two threads.
 
+### The prebuild dropped a finished period behind one slow compile
+
+- **Symptom:** a pipeline prebuild (`DM_PSO_PREBUILD=tool`: the NSP script, `regress.py check`) logs `pipeline archive: N compiles still under way after 2000 ms (M plain)` and `a flush period with M unfinished plain compiles is not written` when a slow compile overlaps an archive write. Before offline recovery (`01439b0fe`), those finished pipelines were lost until the next start (`pipeline prepare: … bases 1587 compiled, 8 from the archive`); with recovery and 4-period wave batching (`4d62497cb`), dropping a wave forces single-threaded `arch_pkg_recover` retries of up to 8,000 pipelines (bloating prebuild time and leaving extra partial files) and still loses unkeyed pipelines, while a slow captured compile (`plain == 0`) lets serialization proceed beside it and risks the `#2513` Metal race.
+- **Cause:** `ser_begin`'s wait for compiles under way gives up after `SER_WAIT_MS` (2 s, [above](#a-pipeline-compile-crashes-while-an-archive-period-is-written)). Apple Metal requires compile-vs-serialize exclusion (`#2513`) and only reports compiler-service death when a compile returns (`#2825`), while legitimate compute and mesh compiles routinely exceed 2 s (up to 40 s on M1) and buggy shaders can hang (`#294`). The 2 s bound keeps interactive play and in-app prepare moving; the offline prebuild tool plays nothing and exits after its last write.
+- **Fix:** two changes in `g_pre_tool` (play and in-app prepare are unchanged):
+  - **Root-cause fix (direct archive capture):** on an archive miss in `g_pre_tool`, `cps_new_b` and `mtk_build` capture directly on the worker thread via `arch_capture_cs` / `arch_capture` instead of compiling twice (first via `MTLDevice` `dev_cps` / `dev_mps`, a plain compile whose pipeline `warm_task` immediately discards, and then serially on `arch_harvest_q`). That eliminates the double compilation, the serial harvest bottleneck, and `dev_cps` / `dev_mps` as a source of `g_ser_plain` plain compiles during `pre_warm_lists`.
+  - **Bounded workaround (120 s tool wait):** because other plain compiles (`dev_fn`, fallbacks, `PSO_WHOLE`) and multi-second captured compiles still occur under Apple Metal's `#2513` / `#2825` / `#815` / `#294` constraints, `ser_begin` and `fn_claim` (`fn_wait_ms`) wait up to `SER_TOOL_WAIT_MS` (120 s; tests may adjust `g_ser_wait_ms`, `g_ser_tool_wait_ms` and `g_fn_wait_ms`) in `g_pre_tool` instead of 2 s, so multi-second compiles complete cleanly without dropping waves or falling back to unarchived plain compiles, while a permanently hung compile still cannot hold the tool forever.
+- **Check:** `make -C dm/gfx/tests GAME=<id> check_t_pso_archive`: `tool_write_waits_for_compiles` verifies the 2 s / 120 s defaults, play timing out at `g_ser_wait_ms`, the tool waiting past play's bound, the tool timing out at `g_ser_tool_wait_ms`, and `fn_wait_ms` in `g_pre_tool`; `compute_pipelines` and `mesh_pipelines` hold `arch_harvest_q` blocked and verify that `cps_new` and `mtk_build` capture directly under `g_pre_tool` and serve the next start from the archive. `regress.py check` on M3 Max against `25c5566a` ([PR #3491](https://github.com/seedds/nxnative/pull/3491)) and on M4 Pro against current `main`.
+- **Found on:** [Donkey Kong Bananza](../../dm/games/040074A01BF12000/README.md#found-on-this-game) (M3 Max, `regress.py check` 2026-11-20 and [PR #3491](https://github.com/seedds/nxnative/pull/3491)): a compute compile running past 2 s dropped a finished period of 1,663 pipelines.
+
+### The prebuild's own flushes left files the next start compacts
+
+- **Symptom:** the first start after a pipeline prebuild (`DM_PSO_PREBUILD=tool`: `regress.py check`, the NSP script's run folders) spends its prepare step recapturing bases (`bases … from the archive (N of them captured again for the compaction)`, prepare 119–400+ s on Mario Kart World, Donkey Kong Bananza and Ocarina of Time), sometimes followed by `[RED] pipeline archive: compaction left the old files`. The prebuild's log shows a run of partial `written to <seq>-<count>.mtl4a` files of 500 to 1,500 pipelines each.
+- **Cause:** even after `4d62497cb` removed the 1,000-capture flushes and added 4-period wave batching (`g_arch_batching`), `pre_warm_lists` runs with `g_warm_running == 0` and no window (`mtl_has_window() == 0`). Every new base built in `pso_build_ex` and every compute or task/mesh capture in `arch_harvest` arms the 10 s `ARCH_FLUSH_TIMER` (`arch_note_new`). Because `ARCH_FLUSH_TIMER` was neither suppressed nor batchable, it fired every 10 s during `pre_warm_lists`, writing partial tier-3 files (over `PSO_ARCH_COMPACT`, triggering compaction on the next start) and bumping `g_arch_flush_gen` / draining `g_arch_batch` mid-wave.
+- **Fix:** `arch_hand_over` ignores `ARCH_FLUSH_TIMER` whenever `g_pre_tool || atomic_load(&g_arch_batching) > 0`, so bulk prebuild and prepare waves hand periods over only when full (`ARCH_PERIOD_MAX`, `arch_flush_full`, batched up to `ARCH_SER_BATCH`) and flush the remainder at pass end (`arch_flush_wait`).
+- **Check:** `make -C dm/gfx/tests GAME=<id> check_t_pso_archive check_t_pso_prewarm check_t_pso_warm` (`t_pso_archive --active-flush` checks that `ARCH_FLUSH_TIMER` writes nothing under `g_pre_tool` or `arch_batch_begin()` while pass end writes the capture; `t_pso_archive --batch-wave` checks that the timer neither drains parked periods nor bumps `g_arch_flush_gen`); `regress.py check` on M3 Max against `25c5566a` ([PR #3491](https://github.com/seedds/nxnative/pull/3491)).
+- **Found on:** [The Legend of Zelda: Ocarina of Time](../../dm/games/0400486024DEC000/README.md#found-on-this-game) (M3 Max, `regress.py check` 2026-11-20 and [PR #3491](https://github.com/seedds/nxnative/pull/3491)).
+
 ### A timed archive write stalls active presentation
 
 - **Symptom:** the title screen or a menu stops for over a second. The log shows a pipeline archive write and several compiles waiting for it, even when the affected frame did little new pipeline work.
@@ -1991,6 +2009,13 @@ The replay on Metal (`dm/gfx/nvn/nvn_mtl.m`) and the Vulkan and OpenGL layers. E
 - **Fix:** `blit_buf` marks encoders containing buffer copies, updates or fills; their start, intra-encoder and end barriers include `MTL4VisibilityOptionResourceAlias`. Operations touching a sparse virtual range (`nvn_sparse_alias`) receive conservative barriers against prior and subsequent operations, since a mapped run can span unrelated physical allocations. Ordinary buffers retain range-based batching. Texture-only and helper encoders keep their existing visibility options.
 - **Check:** `make -C dm/gfx/tests GAME=010015100B514000 check_t_copy_alias` exercises two no-copy buffers over one allocation, physical-to-virtual, virtual-to-physical and virtual-to-virtual sparse aliases, copies, inline updates and both fill paths, within one encoder and across encoder boundaries, with direct and deferred encoding and Metal validation. On an M4 Pro, the original host failed 37 of 101 checks; [PR #200](https://github.com/seedds/nxnative/pull/200) alone left 24 failures from missed intra-encoder sparse dependencies; the complete fix passes all 101 in both encoding modes.
 - **Found on:** synthetic regression using the sparse mapping mechanism of [Monster Hunter Rise](../../dm/games/0100B04011742000/README.md); the game and iPhone have not been rerun for this change. The no-copy buffer failure was reported by MacNativeGames (`803128e`) in PR #200 and reproduced here.
+
+### Indexed geometry uploads inside a render pass
+
+- **Symptom:** Indexed sprite draws alternate with small buffer copies. A pass dump shows hundreds of one-draw passes on the same attachments, and GPU time increases sharply with resolution.
+- **Cause:** The first NVN buffer-to-buffer copy after a draw ended the Metal render pass to open a copy encoder. Uploading the next draw's vertices and indices forced the preceding draw to store its color and depth attachments, then the next draw loaded them again.
+- **Fix:** The shared NVN renderer can bind a direct indexed triangle draw to the upload sources and issue the original copies in order when the pass ends. It checks the actual index and vertex ranges and the shader's other resource reads. A partial overwrite, an unresolved dependency, a sparse mapping, or a consumer that needs the destination in memory takes the ordered copy path. The batch also ends before a source can be overwritten. The Metal regression `t_draw_upload` checks pixels from distinct uploads in one pass, final buffer contents, and copy dependencies.
+- **Found on:** [Graveyard Keeper](../../dm/games/0100B6800B5C8000/README.md#frame-rate).
 
 ### Inline uniform updates inside a render pass
 
@@ -2274,6 +2299,30 @@ The Vulkan layer (`dm/gfx/vk/hle_vk.m`) was written for Hades. Super Mario Galax
 - **Fix:** `DM_VK_CAPTURE=<dir>` writes the modules; `vk_shaders.py` reads capture folders like a RomFS; `fix_strides` copies the stride onto the type before translating.
 - **Found on:** [Super Mario Galaxy](../../dm/games/010099C022B96000/README.md) (3,089 modules, 4,535 pipelines).
 
+### Vulkan shader modules with multiple entry points
+
+- **Symptom:** `vk_shaders.py` stops when an SPIR-V module contains both a vertex and a fragment entry named `main`.
+- **Cause:** the shader table and the host assumed one shader per module hash. SPIRV-Cross can also keep interface variables used by functions belonging to an unselected entry, which can give the translated stage two outputs at the same Metal location.
+- **Fix:** isolate each entry, use SPIRV-Tools to remove the other entries' dead functions and variables, then translate these separately. The table keeps the original module hash and records each Metal function by stage and entry name. The host selects that row when creating a pipeline. Single-entry libraries retain their existing format.
+- **Check:** `test_vk_shaders.py` translates a module whose two stages share a name and whose outputs share a location.
+- **Found on:** [Nintendo 64 – Nintendo Classics](../../dm/games/0100C9A00ECE6000/README.md).
+
+### Vulkan shaders in Hovercraft title archives
+
+- **Symptom:** a title runs with audio, but the Vulkan log reports an unavailable fragment shader and skips the draws that use it.
+- **Cause:** the shader is a separate record inside that title's zlib-compressed `.dtz` archive. Donkey Kong 64's runtime module matched all 66,860 bytes of one record in the archive.
+- **Fix:** read the archive's record name and payload length. Translate complete SPIR-V records alongside loose shaders, using their original hashes.
+- **Check:** `test_vk_shaders.py` checks that a valid shader record is read and a truncated one is rejected.
+- **Found on:** [Nintendo 64 – Nintendo Classics](../../dm/games/0100C9A00ECE6000/README.md).
+
+### Vulkan scaled depth blits
+
+- **Symptom:** `unsupported vkCmdBlitImage format or region` for a nearest depth-only blit between same-format depth-stencil images of different sizes.
+- **Cause:** the render-pass transfer path handled only color. A Metal texture copy cannot scale depth.
+- **Fix:** read the nearest source texel and write its depth through a depth-only render pass. The destination stencil stays intact.
+- **Check:** `t_vk_cmds` verifies both aspects of the destination with Metal validation.
+- **Found on:** [Nintendo 64 – Nintendo Classics](../../dm/games/0100C9A00ECE6000/README.md), scaling `D24_UNORM_S8_UINT` from 960 × 720 to 320 × 240.
+
 ### Vulkan shaders in UCFB archives
 
 - **Symptom:** the packer falls back to Vulkan startup capture for a game that ships its shaders in `.lvl` archives. Shaders for scenes reached after startup are absent from the resulting library.
@@ -2294,6 +2343,14 @@ The Vulkan layer (`dm/gfx/vk/hle_vk.m`) was written for Hades. Super Mario Galax
 - **Cause:** SPIRV-Cross binds the push constant block at `buffer(0)`, where the first renumbered uniform buffer goes.
 - **Fix:** the translator moves it to the next free buffer slot (`p:0.0=<slot>` in the table) and the replay sets the recorded bytes there (`setVertexBytes` / `setFragmentBytes`, the pipeline layout's range).
 - **Found on:** [Super Mario Galaxy](../../dm/games/010099C022B96000/README.md).
+
+### Vulkan push descriptors
+
+- **Symptom:** the library crashes on the first render pass after `vkGetDeviceProcAddr` returns null for `vkCmdPushDescriptorSetKHR`.
+- **Cause:** the host had no push-descriptor command. The guest's dispatch thunk at `main+0x805130` branches through that null slot when recording a draw.
+- **Fix:** advertise `VK_KHR_push_descriptor` and record descriptor snapshots owned by the command buffer. Incremental writes and template writes reuse descriptor conversion and binding. Compatible layouts preserve untouched entries. Resetting the command buffer releases the snapshots. [Vulkan descriptor-set specification](https://docs.vulkan.org/spec/latest/chapters/descriptorsets.html#descriptorsets-push).
+- **Check:** `t_vk_desc` checks snapshots, updates across compatible layouts, graphics and compute bind points, and reset.
+- **Found on:** [Nintendo 64 – Nintendo Classics](../../dm/games/0100C9A00ECE6000/README.md).
 
 ### Descriptor arrays bound to consecutive slots
 
@@ -2995,6 +3052,20 @@ Digimon Story Cyber Sleuth: Complete Edition (Media.Vision's MVGL engine, SDK 6.
 - **Fix:** the host expands RED and RG by texel and fills missing colour channels with zero and alpha with one. Both 2D upload entry points use the source type, row length, alignment and byte order. Wider source types use the existing typed pixel conversion.
 - **Found on:** LAYTON'S MYSTERY JOURNEY, v65536 ([PR #2955](https://github.com/seedds/nxnative/pull/2955)).
 - **Check:** `t_gl_imports` checks a padded two-row RG allocation, a byte-swapped 16-bit RED subimage, and float RG uploads into normalized and floating-point storage.
+
+### GL named textures and uniforms
+
+- **Symptom:** after the NVN intro, the game starts an EGL context and crashes at `pc=0`, `lr=main+0xcd2f4` in Shantae 1.0.1. With `DM_GL_STUBS=1`, the first missing call is `glTextureImage2DEXT`. The menu and game renderer also call missing named texture, uniform and primitive restart functions.
+- **Cause:** `eglGetProcAddress` returned null for entry points absent from the host's table. The load at `main+0xcd2c4` reads the `glTextureImage2DEXT` pointer from the loader's table. The next indirect call passes a texture name from `glGenTextures` and the AArch64 guest's pixel type and data pointer in two stack slots.
+- **Fix:** the EXT image call initializes the named texture and shares the bound-texture upload path without changing the unit's binding. The core named texture operations share the sampler-parameter and texel-buffer code. `glProgramUniform*` passes the destination program to the existing uniform writer. Programmable primitive restart splits an indexed draw at the specified index before adding the base vertex. Non-indexed draws and the existing fixed-index path retain their respective behavior.
+- **Found on:** [Shantae](../../dm/games/0100430013120000/README.md), which uses NVN for the intro and OpenGL for the Carbon Engine shell and game.
+
+### GL texture dimensions outside the supported range
+
+- **Symptom:** selecting the original mode in Shantae aborts in `teximg_impl` with `[gl] out of memory 11283641812889109505`, called by `glTexImage2D` from `main+0xeb9d0`.
+- **Cause:** the game supplies invalid image dimensions. A failing image load in the same renderer leaves its dimensions unset. `glTexImage2D` passed the dimensions to pixel conversion before checking the supported size, so `pixels_convert` tried to allocate the invalid area.
+- **Fix:** `glTexImage2D` records `GL_INVALID_VALUE` for negative or oversized dimensions and invalid levels before pixel conversion. The texture's previous contents and bindings are preserved.
+- **Found on:** [Shantae](../../dm/games/0100430013120000/README.md). `t_gl_imports` also exercises the import with oversized dimensions and checks that the previous texture remains intact.
 
 ### GL textures, swizzles and uploads
 

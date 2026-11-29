@@ -259,7 +259,8 @@ t_capture_live: t_capture_live.m $(MTL_T_DEP)
 	clang $(CFLAGS) -fobjc-arc -o $@ t_capture_live.m $(filter-out ../nvn/hle_nvn.c,$(MTL_T_SRC)) $(FW)
 .PHONY: check_t_capture_live
 check_t_capture_live: t_capture_live nvn_replay
-	@d=$$(mktemp -d); ./t_capture_live $$d/live.nvncap && ./nvn_replay $$d/live.nvncap --repeat 2; rc=$$?; rm -rf $$d; exit $$rc
+	@d=$$(mktemp -d); ./t_capture_live $$d/live.nvncap && { ./nvn_replay $$d/live.nvncap --repeat 2 > $$d/out.txt; rc=$$?; cat $$d/out.txt; \
+	  if [ $$rc -eq 0 ] && ! grep -q "built for the Switch 2 (NVN2, timestamp_ns=1)" $$d/out.txt; then echo "FAIL: the replay did not apply the capture's Switch 2 state (sdk_ounce / timestamp_ns)"; rc=1; fi; }; rc=$${rc:-1}; rm -rf $$d; exit $$rc
 t_cube_placeholder: t_cube_placeholder.m $(MTL_T_DEP)
 	clang $(CFLAGS) -fobjc-arc -o $@ t_cube_placeholder.m $(MTL_T_SRC) $(FW)
 .PHONY: check_t_cube_placeholder
@@ -1165,6 +1166,14 @@ t_draw_cache: t_draw_cache.m $(MTL_T_DEP)
 .PHONY: check_t_draw_cache
 check_t_draw_cache: t_draw_cache
 	MTL_DEBUG_LAYER=1 ./t_draw_cache
+
+# Vertex and index uploads between draws in the same render pass.
+t_draw_upload: t_draw_upload.m $(MTL_T_DEP)
+	clang $(CFLAGS) -fobjc-arc -o $@ t_draw_upload.m $(MTL_T_SRC) $(FW)
+.PHONY: check_t_draw_upload
+check_t_draw_upload: t_draw_upload
+	MTL_DEBUG_LAYER=1 DM_NVN_ENC_THREAD=0 ./t_draw_upload
+	MTL_DEBUG_LAYER=1 DM_NVN_ENC_THREAD=1 ./t_draw_upload
 
 # Multi-device NVN depth mode lifecycle and depth-keyed shader caching (issue #3382)
 t_depth_mode: t_depth_mode.m $(MTL_T_DEP)
