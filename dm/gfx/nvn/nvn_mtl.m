@@ -5364,7 +5364,22 @@ static id<MTLTexture> pkg_upload_(const tex_t *t, uint64_t *stamp, id<MTLTexture
 // one Metal tile, mapped and uploaded when the game has mapped all of its storage. Only a texture that would take at least SP_MIN bytes made whole goes this way: smaller ones keep the
 // whole upload (pkg_upload_), which costs no mapping operations and keeps sparse_view's level clamp (Monster Hunter Rise's streamed clothes)
 #define SP_TILE 0x10000u
-#define SP_HEAP_TILES 4096u            // 256 MB placement heaps
+// A 2D placement heap reserves its whole size when it is made (the first mapped tile took 268 MB of GPU memory with 256 MB heaps), and none is freed: 256 MB on a Mac, 64 MB on iOS (a phone has 4 GB of working set, and the
+// waste at the last heap is bounded by the heap's size). DM_NVN_SPARSE_HEAP_MB (4 to 256) sets it, which a test uses to keep its heaps small; a heap's tiles are SP_TILE each
+static uint32_t sp_heap_tiles(void) {
+    static uint32_t v; static dispatch_once_t once;
+    dispatch_once(&once, ^{
+#if TARGET_OS_IPHONE
+        unsigned mb = 64;
+#else
+        unsigned mb = 256;
+#endif
+        const char *e = getenv("DM_NVN_SPARSE_HEAP_MB"); if (e && *e) { unsigned x = (unsigned)atoi(e); if (x >= 4 && x <= 256) mb = x; }
+        v = mb * (1u << 20) / SP_TILE;
+    });
+    return v;
+}
+#define SP_HEAP_TILES sp_heap_tiles()
 #define SP_MIN (64ull << 20)
 int nvn_sparse_tile_state(const void *pool, uint64_t a, uint64_t n, uint64_t gen, uint64_t stamp);   // hle_nvn.c
 const uint8_t *nvn_sparse_tile_phys(const void *pool, uint64_t a);
@@ -5387,12 +5402,12 @@ static int sp_slot(uint32_t *out) {   // caller holds g_sp_mu
         MTLHeapDescriptor *hd = [MTLHeapDescriptor new];
         hd.type = MTLHeapTypePlacement; hd.storageMode = MTLStorageModePrivate; hd.size = (NSUInteger)SP_HEAP_TILES * SP_TILE; hd.maxCompatiblePlacementSparsePageSize = MTLSparsePageSize64;
         id<MTLHeap> h = [g_dev newHeapWithDescriptor:hd];
-        if (!h) { RED_ONCE(144, "cannot make a 256 MB placement heap for sparse tiles (%llu tiles mapped)", (unsigned long long)g_sp_live); return 0; }
+        if (!h) { RED_ONCE(144, "cannot make a %llu MB placement heap for sparse tiles (%llu tiles mapped)", (unsigned long long)((uint64_t)SP_HEAP_TILES * SP_TILE >> 20), (unsigned long long)g_sp_live); return 0; }
         if (!g_sp_heaps) g_sp_heaps = [NSMutableArray array];
         uint32_t base = (uint32_t)g_sp_heaps.count * SP_HEAP_TILES; [g_sp_heaps addObject:h]; res_add(h);
         if (g_sp_freecap < g_sp_nfree + SP_HEAP_TILES) { g_sp_freecap = g_sp_nfree + SP_HEAP_TILES; g_sp_free = realloc_or_die(g_sp_free, g_sp_freecap * sizeof *g_sp_free, "the sparse tile list"); }
         for (uint32_t i = SP_HEAP_TILES; i-- > 0;) g_sp_free[g_sp_nfree++] = base + i;   // taken from the front of the heap first
-        MLOG("sparse tiles: placement heap %lu (256 MB), %llu tiles mapped", (unsigned long)g_sp_heaps.count, (unsigned long long)g_sp_live);
+        MLOG("sparse tiles: placement heap %lu (%llu MB), %llu tiles mapped", (unsigned long)g_sp_heaps.count, (unsigned long long)((uint64_t)SP_HEAP_TILES * SP_TILE >> 20), (unsigned long long)g_sp_live);
     }
     *out = g_sp_free[--g_sp_nfree]; if (++g_sp_live > g_sp_peak) g_sp_peak = g_sp_live;
     *sp_tl_of(*out) = (sp_tl){.rc = 1};

@@ -52,7 +52,7 @@ static int reads_zero(id<MTLTexture> m, unsigned level, unsigned x, unsigned y, 
 }
 static NvPkg *pkg_of(const NVNtexture *tx) { id h = tex_get(((const tex_t *)tx)->serial); return [h isKindOfClass:[NvPkg class]] ? h : nil; }
 int main(void) { @autoreleasepool {
-    setenv("DM_TEST_NO_BC", "1", 1); setenv("DM_NVN_SPARSE_WHOLE_MB", "32", 1);   // before mtl_init: both are read once
+    setenv("DM_TEST_NO_BC", "1", 1); setenv("DM_NVN_SPARSE_WHOLE_MB", "32", 1); setenv("DM_NVN_SPARSE_HEAP_MB", "16", 1);   // before mtl_init: all are read once (16 MB heaps: the few mapped tiles need no more)
     mtl_init();
     CHECK("BC is off", no_bc());
     CHECK("the whole-texture budget is 32 MB", whole_cap() == 32u * MB);
