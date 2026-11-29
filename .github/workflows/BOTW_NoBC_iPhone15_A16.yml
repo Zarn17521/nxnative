@@ -256,6 +256,15 @@ jobs:
           df -h /
           df -Pk "$RUNNER_TEMP"
 
+      - name: Upload BOTW IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: BOTW-NoBC-iPhone15-A16-HDR-60FPS
+          path: ${{ runner.temp }}/botw-input/ZeldaBreathOfTheWild.ipa
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+
       - name: Verify IPA and embedded settings
         shell: bash
         run: |
@@ -300,11 +309,3 @@ jobs:
           echo "========== DISK AFTER IPA VERIFICATION =========="
           df -h /
 
-      - name: Upload BOTW IPA artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: BOTW-NoBC-iPhone15-A16-HDR-60FPS
-          path: ${{ runner.temp }}/botw-input/ZeldaBreathOfTheWild.ipa
-          if-no-files-found: error
-          compression-level: 0
-          retention-days: 14
