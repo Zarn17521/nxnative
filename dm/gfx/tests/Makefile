@@ -334,6 +334,9 @@ check_t_htab_update: RUN_ENV = MTL_DEBUG_LAYER=1
 t_pool_standin_sparse: t_pool_standin_sparse.m $(MTL_T_DEP)
 	clang $(CFLAGS) -fobjc-arc -o $@ t_pool_standin_sparse.m ../../host/crash.c ../../host/hle_bigstack.c t_host_stubs.c $(filter-out ../nvn/nvn_mtl.m,$(GFX)) $(FW)
 check_t_pool_standin_sparse: RUN_ENV = MTL_DEBUG_LAYER=1
+# The cap on sparse textures made whole without BC, at a small size (64 MB budget, about 24 MB each, 128 MB at most): not a t_ test, not in `make run`. Run by hand: ./cap_sparse_whole
+cap_sparse_whole: cap_sparse_whole.m $(MTL_T_DEP)
+	clang $(CFLAGS) -fobjc-arc -o $@ cap_sparse_whole.m ../../host/crash.c ../../host/hle_bigstack.c t_host_stubs.c $(filter-out ../nvn/nvn_mtl.m,$(GFX)) $(FW)
 # A probe, not a test (no t_ prefix: not in `make run`): the sparse tile shapes of this GPU, with no texture made and no GPU work. Run by hand: ./probe_sparse_tiles
 probe_sparse_tiles: probe_sparse_tiles.m
 	clang -O1 -g -Wall -fobjc-arc -o $@ probe_sparse_tiles.m -framework Foundation -framework Metal

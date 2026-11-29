@@ -8,3 +8,4 @@ nvn_replay
 .precommit.err
 .precommit_snap/
 probe_sparse_tiles
+cap_sparse_whole
