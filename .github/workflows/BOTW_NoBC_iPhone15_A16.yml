@@ -205,7 +205,7 @@ jobs:
           test -s "$ENV_FILE"
           grep -qx 'DM_NO_BC_ASTC=all' "$ENV_FILE"
           for setting in DM_OPMODE DM_RENDER_SCALE DM_FPS_TARGET DM_SHOW_FPS DM_HDR; do
-            if grep -q "^\${setting}=" "$ENV_FILE"; then
+            if grep -q "^${setting}=" "$ENV_FILE"; then
               echo "Unexpected forced launcher setting: $setting" >&2
               exit 1
             fi
