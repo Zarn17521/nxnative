@@ -3903,7 +3903,7 @@ int mtl_tex_init_gl(tex_t *t, uint32_t name) {
 // used_tu: g_tu_now at its last resolution outside a pool walk (tex_mtl_); mem / size: its storage (pkg_evict_idle). spare_t: when the spare became one (spare_trim)
 typedef struct vc_set vc_set;
 static void vc_set_free(void *p);
-@interface NvPkg : NSObject { @public id<MTLTexture> tex, spare, view; vc_set *tex_views, *sample_views; uint64_t stamp, seen, hash, spare_fence, spare_t, vgen, vseen, sub, own, lost_gen, size, movie_gen; uintptr_t mem; const void *pool; uint32_t used_tu; const void *span; int sparse, vbase, part; uint8_t *edge[2]; uint32_t edge_n[2], stored; id ps; id<MTLBuffer> eb; uint64_t *ph, up_frame, up_sub; uint32_t nph, missed; } @end   // hash: full hash of the uploaded content under DM_NVN_DIRTYCHECK; span: its tracked range (nvn_dirty_span, NULL = untracked);
+@interface NvPkg : NSObject { @public id<MTLTexture> tex, spare, view; vc_set *tex_views, *sample_views; uint64_t stamp, seen, hash, spare_fence, spare_t, vgen, vseen, sub, own, lost_gen, size, movie_gen; uintptr_t mem; const void *pool; uint32_t used_tu; const void *span; int sparse, vbase, part; uint8_t refused; uint8_t *edge[2]; uint32_t edge_n[2], stored; id ps; id<MTLBuffer> eb; uint64_t *ph, up_frame, up_sub; uint32_t nph, missed; } @end   // hash: full hash of the uploaded content under DM_NVN_DIRTYCHECK; span: its tracked range (nvn_dirty_span, NULL = untracked);
 // sparse: in a sparse virtual pool, read through its page table (hle_nvn.c nvn_sparse_*), vgen the page table's generation at the upload and vseen at the last look; view: what it is bound as (sparse_view)
 // ps: its placement sparse texture (NvSparse, sparse_make), which tex is: mapped and uploaded tile by tile (sparse_sync)
 // edge: the uploaded bytes of the storage's first and last host pages where other data shares them (pkg_edges_take); in eb from the first GPU store into its storage on (pkg_edges_gpu),
@@ -5591,6 +5591,63 @@ static NvSparse *sparse_make(const tex_t *t, int gpu, __strong id<MTLTexture> *m
                                         t->d.format, s->levels, is3d ? " 3D (16 KB)" : "", gpu ? " (GPU-written)" : "", s->per_layer, is3d ? "" : " a layer", (unsigned long long)(sa.size >> 20));
     return s;
 }
+
+// Sparse textures made whole without BC, under a budget. A sparse texture that cannot be a placement sparse texture with tiles (sparse_make: the stand-in format's tile is not NVN's, the tail
+// does not match) is made whole, in the stand-in format: up to 4 GB for a 1664x448x1344 BC1 volume as ASTC / RGBA8, 8 GB for the BC6H one as RGBA16F (Metroid Prime 4's six volumes, Mario Kart World's
+// terrain arrays). On a phone iOS ends the process for memory long before Metal reports an error (the log of such a run just stops), and on a Mac with BC forced off (DM_TEST_NO_BC) the GPU driver has
+// panicked the kernel. So the textures made whole are counted, as a running total in the stand-in format's bytes, and one that would pass the budget (DM_NVN_SPARSE_WHOLE_MB; a quarter of the working set
+// by default; 0 = no cap) or half of what this process may still allocate (os_proc_available_memory, read at each texture; iOS only) is refused: an UNMAPPED placement sparse texture of the same size,
+// levels and layers stands in (sparse_placeholder). It reads 0, takes the page table and no tiles, and every view, copy and clear of the guest's still finds the levels and layers it names; the
+// game's mappings, unmaps and writes to its storage go on as before (they are the pool's, not the texture's) and the texture is never uploaded: each look at it is counted (g_whole_noops).
+// Open: the placeholder, and the tiles' shapes the next step needs (b: map the stand-in format's own tiles), were not run on an A16; the budget is a first guess. Textures under WHOLE_MIN are never refused
+#define WHOLE_MIN (16ull << 20)
+static _Atomic uint64_t g_whole_bytes, g_whole_peak, g_whole_refused, g_whole_refused_bytes, g_whole_noops;
+@interface NvWholeBytes : NSObject { @public uint64_t bytes; } @end   // held by a texture made whole: its release gives the bytes back to the total
+@implementation NvWholeBytes
+- (void)dealloc { atomic_fetch_sub(&g_whole_bytes, bytes); }
+@end
+static char g_whole_key;
+static void whole_account(id<MTLTexture> mt, uint64_t bytes) {
+    if (!mt || !bytes || objc_getAssociatedObject(mt, &g_whole_key)) return;   // a spare taken again already counts
+    NvWholeBytes *w = [NvWholeBytes new]; w->bytes = bytes; objc_setAssociatedObject(mt, &g_whole_key, w, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    uint64_t now = atomic_fetch_add(&g_whole_bytes, bytes) + bytes, pk = atomic_load(&g_whole_peak);
+    while (now > pk && !atomic_compare_exchange_weak(&g_whole_peak, &pk, now)) {}
+}
+static uint64_t whole_cap(void) {
+    static uint64_t cap; static dispatch_once_t once;
+    dispatch_once(&once, ^{ const char *e = getenv("DM_NVN_SPARSE_WHOLE_MB"); cap = e && *e ? (uint64_t)strtoull(e, NULL, 10) << 20 : (uint64_t)[g_dev recommendedMaxWorkingSetSize] / 4;
+        MLOG("sparse textures made whole without BC: budget %llu MB in all%s, and at most half of os_proc_available_memory for one", (unsigned long long)(cap >> 20), e && *e ? " (DM_NVN_SPARSE_WHOLE_MB)" : ""); });
+    return cap;
+}
+// The bytes t would take made whole in the stand-in format (0: no descriptor)
+static uint64_t whole_size(const tex_t *t, int packaged) { MTLTextureDescriptor *d = tex_desc(t, packaged); return d ? (uint64_t)[g_dev heapTextureSizeAndAlignWithDescriptor:d].size : 0; }
+// 1: make it whole; 0: refuse it (placeholder). bytes: whole_size
+static int whole_admit(const tex_t *t, uint64_t bytes) {
+    if (bytes < WHOLE_MIN) return 1;
+    uint64_t cap = whole_cap(), have = atomic_load(&g_whole_bytes), avail = 0;
+#if TARGET_OS_IPHONE
+    avail = (uint64_t)os_proc_available_memory();   // read again at each texture: what the process may still allocate changes with everything else (0 on a Mac: only the total counts there)
+#endif
+    int over_all = cap && have + bytes > cap, over_proc = avail && bytes > avail / 2;
+    if (!over_all && !over_proc) return 1;
+    uint64_t n = atomic_fetch_add(&g_whole_refused, 1) + 1; atomic_fetch_add(&g_whole_refused_bytes, bytes);
+    if (n <= 8 || !(n & (n - 1)))
+        MLOG("[RED] sparse texture ser=%llu %ux%ux%u format %#x target %d levels %u not made whole without BC: %llu MB in the stand-in format, %llu MB made whole so far of %llu MB, %llu MB left to the process%s: "
+             "a placeholder with no tiles stands in and reads 0 (%llu refused so far)", (unsigned long long)t->serial, t->d.width, t->d.height, t->d.depth, t->d.format, t->d.target, t->d.levels,
+             (unsigned long long)(bytes >> 20), (unsigned long long)(have >> 20), (unsigned long long)(cap >> 20), (unsigned long long)(avail >> 20), over_proc ? " (over half)" : "", (unsigned long long)n);
+    return 0;
+}
+// An unmapped placement sparse texture of t's size, levels and layers, in the stand-in format: no tiles, reads 0. gpu: the texture of tex_mtl_'s GPU path
+static id<MTLTexture> sparse_placeholder(const tex_t *t, int gpu) {
+    MTLTextureDescriptor *d = tex_desc(t, !gpu); if (!d) return nil;
+    d.placementSparsePageSize = t->d.target == NVN_TEXTURE_TARGET_3D ? MTLSparsePageSize16 : MTLSparsePageSize64; d.allowGPUOptimizedContents = NO;
+    d.usage |= MTLTextureUsagePixelFormatView | (fmt_compressed(t->d.format) ? 0 : MTLTextureUsageRenderTarget);   // as sparse_make: no later upgrade has to remake it
+    id<MTLTexture> mt = [g_dev newTextureWithDescriptor:d];
+    if (!mt) { MLOG("[RED] cannot make a placeholder placement sparse texture %ux%ux%u format %#x ser=%llu: the texture is left out", t->d.width, t->d.height, t->d.depth, t->d.format, (unsigned long long)t->serial); return nil; }
+    tex_tag_format(mt, t->d.format); res_add(mt); tex_meta_set(mt, t, gpu ? TEX_META_GPU_ONLY : TEX_META_PACKAGED, 0);
+    return mt;
+}
+static void whole_noop(void) { uint64_t n = atomic_fetch_add(&g_whole_noops, 1) + 1; if (n == 1 || !(n & (n - 1))) MLOG("sparse placeholders: %llu looks at a refused texture skipped (no upload, no mapping)", (unsigned long long)n); }
 
 typedef struct { id<MTLHeap> heap; MTL4UpdateSparseTextureMappingOperation *op; size_t n, cap; } sp_ops;
 static void sp_op(sp_ops *o, MTL4UpdateSparseTextureMappingOperation x) {
@@ -7518,6 +7575,7 @@ static void *tex_mtl_resolve(const tex_t *ct, int *in_storage, id<MTLTexture> __
             return NULL;
         }
         if (pk && pk->ps) { sparse_look(pk->ps, t); return tex_mtl_result(pk->tex, owned); }   // a placement sparse texture: its tiles follow the game's mappings
+        if (pk && pk->refused) { whole_noop(); return tex_mtl_result(pk->tex, owned); }   // a placeholder (whole_admit): nothing to upload or map
         if (!pk) { id<MTLTexture> made = nil; NvSparse *ps = sparse_make(t, 0, &made);
             if (ps) { pk = [NvPkg new]; pk->pool = t->pool; pk->ps = ps; pk->tex = made; pk->sparse = 1; sparse_sync(ps, t, 1); tex_put(t->serial, pk); return tex_mtl_result(pk->tex, owned); } }
         if (pk) {   // Already uploaded: check the covered pages only if there has been a guest write since the last check
@@ -7562,7 +7620,7 @@ static void *tex_mtl_resolve(const tex_t *ct, int *in_storage, id<MTLTexture> __
             uint64_t st, vg = nvn_sparse_gen(), b0 = g_bp_up_bytes, lg = atomic_load(&g_up_lost_gen), c0 = g_up_cpu_count, t0 = bp_now(); unsigned taken = 0;
             id<MTLTexture> nt = pkg_upload(t, &st, reuse, pk->tex.usage, whole ? nil : pk->tex, pk->span, pk->stamp, &taken);
             reup_note(pk, t, taken, g_bp_up_bytes - b0, bp_now() - t0, g_up_cpu_count != c0);
-            if (nt) { id<MTLTexture> old = pk->tex; pkg_replace_texture(pk, nt); pk->stored = 0; pk->movie_gen = 0; pk->part = taken != 0; if (!taken) pk->lost_gen = lg;
+            if (nt) { id<MTLTexture> old = pk->tex; { NvWholeBytes *oh = objc_getAssociatedObject(old, &g_whole_key); if (oh) whole_account(nt, oh->bytes); } pkg_replace_texture(pk, nt); pk->stored = 0; pk->movie_gen = 0; pk->part = taken != 0; if (!taken) pk->lost_gen = lg;
                 if (old.parentTexture) defer_obj_unref(old);
                 else {
                     if (pk->spare && pk->spare != nt) defer_obj_release(pk->spare);   // still in use, or of another shape: retired as before
@@ -7578,8 +7636,18 @@ static void *tex_mtl_resolve(const tex_t *ct, int *in_storage, id<MTLTexture> __
         pk->sparse = t->pool && nvn_sparse_pool(t->pool); pk->vgen = pk->vseen = nvn_sparse_gen(); pk->used_tu = g_tu_now; pk->mem = (uintptr_t)t->mem; pk->pool = t->pool; pk->size = t->L.size;
         pk->lost_gen = atomic_load(&g_up_lost_gen);
         pk->sub = g_sub_serial; pk->own = nvn_dirty_own_writes();
+        uint64_t wb = 0;
+        if (pk->sparse && no_bc()) {   // made whole without BC: counted, and refused when over the budget
+            wb = whole_size(t, 1);
+            if (wb && !whole_admit(t, wb)) {
+                pk->tex = sparse_placeholder(t, 0); if (!pk->tex) return NULL;
+                pk->refused = 1; pk->seen = pk->stamp = nvn_dirty_now(); tex_put(t->serial, pk);
+                return tex_mtl_result(pk->tex, owned);
+            }
+        }
         pk->tex = pkg_upload(t, &pk->stamp, nil, 0, nil, NULL, 0, NULL);
         if (!pk->tex) return NULL;
+        if (wb) whole_account(pk->tex, wb);
         pk->span = nvn_dirty_span(t->mem, t->L.size);
         pk->seen = pk->stamp; g_pkg_uploads++; pkg_hash_take(pk, t);   // "nothing written since" starts at the stamp: a write that faulted during the upload moved "now" past it
         pkg_edges_take(pk, t);
@@ -7652,6 +7720,11 @@ static void *tex_mtl_resolve(const tex_t *ct, int *in_storage, id<MTLTexture> __
     if (lin_unmapped) return NULL;
     if (mt) tex_meta_set(mt, t, TEX_META_LINEAR, 0);
     if (!mt && t->pool && nvn_sparse_pool(t->pool)) mt = sparse_gpu_make(t);   // a large one in a sparse pool: only the tiles the game maps take memory
+    uint64_t gwb = 0;
+    if (!mt && t->pool && nvn_sparse_pool(t->pool) && no_bc()) {   // made whole without BC: counted, and refused when over the budget (whole_admit)
+        gwb = whole_size(t, 0);
+        if (gwb && !whole_admit(t, gwb)) { mt = sparse_placeholder(t, 1); if (!mt) return NULL; gwb = 0; }
+    }
     if (!mt) {
         MTLTextureDescriptor *d = tex_desc(t, 0);
         if (!d) return NULL;
@@ -7660,7 +7733,7 @@ static void *tex_mtl_resolve(const tex_t *ct, int *in_storage, id<MTLTexture> __
         if (!mt) mt = image_texture(t, d);
         if (mt) tex_meta_set(mt, t, TEX_META_GPU_ONLY, 0);
         if (!mt) { mt = rh_texture(t, d); if (!mt) mt = [g_dev newTextureWithDescriptor:d];
-            if (mt) { tex_tag_format(mt, t->d.format); res_add(mt); int filled = 0; if (!bcp_up_fill(t, mt)) { filled = tex_init_fill(t, mt); if (!filled) { uint32_t apf; tex_zero_fill(mt, bc_astc(t, &apf)); } }
+            if (mt) { whole_account(mt, gwb); tex_tag_format(mt, t->d.format); res_add(mt); int filled = 0; if (!bcp_up_fill(t, mt)) { filled = tex_init_fill(t, mt); if (!filled) { uint32_t apf; tex_zero_fill(mt, bc_astc(t, &apf)); } }
                 tex_meta_set(mt, t, filled ? TEX_META_INIT_FILL : TEX_META_GPU_ONLY, 0); } }   // a side of a compressed-alias pair takes the other side's bytes (bcp_up_fill)
         if (!mt) { RED_ONCE(2, "failed to create MTLTexture %ux%u format %#x target %d", t->d.width, t->d.height, t->d.format, t->d.target); return NULL; }
     }
