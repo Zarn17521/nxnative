@@ -36,6 +36,7 @@ static void nobc_sparse_made(NvSparse *s, const tex_t *t) {
 // Open: the placeholder, and the tiles' shapes the next step needs (b: map the stand-in format's own tiles), were not run on an A16; the budget is a first guess. Textures under WHOLE_MIN are never refused
 #define WHOLE_MIN (16ull << 20)
 static _Atomic uint64_t g_whole_bytes, g_whole_peak, g_whole_refused, g_whole_refused_bytes, g_whole_noops;
+static _Atomic uint64_t g_sparse_heap_bytes, g_heap_refused;   // the placement heaps made (none is released yet), and the heaps refused: with g_whole_bytes the one running total the budget is checked against
 @interface NvWholeBytes : NSObject { @public uint64_t bytes; } @end   // held by a texture made whole: its release gives the bytes back to the total
 @implementation NvWholeBytes
 - (void)dealloc { atomic_fetch_sub(&g_whole_bytes, bytes); }
@@ -58,7 +59,7 @@ static uint64_t whole_size(const tex_t *t, int packaged) { MTLTextureDescriptor 
 // 1: make it whole; 0: refuse it (placeholder). bytes: whole_size
 static int whole_admit(const tex_t *t, uint64_t bytes) {
     if (bytes < WHOLE_MIN) return 1;
-    uint64_t cap = whole_cap(), have = atomic_load(&g_whole_bytes), avail = 0; int avail_known = 0;
+    uint64_t cap = whole_cap(), have = atomic_load(&g_whole_bytes) + atomic_load(&g_sparse_heap_bytes), avail = 0; int avail_known = 0;
 #if TARGET_OS_IPHONE
     avail_known = 1; avail = (uint64_t)os_proc_available_memory();   // read again at each texture: what the process may still allocate changes with everything else (0 on a Mac: only the total counts there)
 #endif
@@ -67,7 +68,7 @@ static int whole_admit(const tex_t *t, uint64_t bytes) {
     if (!over_all && !over_proc) return 1;
     uint64_t n = atomic_fetch_add(&g_whole_refused, 1) + 1; atomic_fetch_add(&g_whole_refused_bytes, bytes);
     if (n <= 8 || !(n & (n - 1)))
-        MLOG("[RED] sparse texture ser=%llu %ux%ux%u format %#x target %d levels %u not made whole without BC: %llu MB in the stand-in format, %llu MB made whole so far of %llu MB, %s left to the process%s: "
+        MLOG("[RED] sparse texture ser=%llu %ux%ux%u format %#x target %d levels %u not made whole without BC: %llu MB in the stand-in format, %llu MB in use (whole textures and sparse heaps) of %llu MB, %s left to the process%s: "
              "a placeholder with no tiles stands in and reads 0 (%llu refused so far)", (unsigned long long)t->serial, t->d.width, t->d.height, t->d.depth ? t->d.depth : 1, t->d.format, t->d.target, t->d.levels,
              (unsigned long long)(bytes >> 20), (unsigned long long)(have >> 20), (unsigned long long)(cap >> 20), left, over_proc ? " (over half)" : "", (unsigned long long)n);
     return 0;
@@ -101,3 +102,16 @@ static void nobc_bc_to_astc(const tex_t *t, uint8_t *scratch, uint8_t *blocks, s
     if (n > SP_TILE || nvn_bc2astc((uint32_t)t->d.format, blocks, pitch, w, h, scratch, pitch)) { RED_ONCE(183, "sparse tile of format %#x not converted to ASTC (%ux%u texels, %zu bytes): left as it is", t->d.format, w, h, n); return; }
     memcpy(blocks, scratch, n);
 }
+// A placement heap of `bytes` for sparse tiles, made when no free tile is left: 1 = do not make it (sp_slot / sp16_slot then give no tile, the log line RED_ONCE(144), and the tile stays unmapped and reads 0). Without BC
+// the heaps count in the same running total as the textures made whole (budget: DM_NVN_SPARSE_WHOLE_MB), so a heap that would pass it is refused
+static int nobc_heap_refuse(uint64_t bytes, int is3d) {
+    if (!no_bc()) return 0;
+    uint64_t cap = whole_cap(), have = atomic_load(&g_whole_bytes) + atomic_load(&g_sparse_heap_bytes);
+    if (!(cap && have + bytes > cap)) return 0;
+    uint64_t n = atomic_fetch_add(&g_heap_refused, 1) + 1;
+    if (n <= 8 || !(n & (n - 1)))
+        MLOG("[RED] no-BC: a %llu MB%s placement heap for sparse tiles not made: %llu MB in use (whole textures and sparse heaps) of %llu MB; the tile stays unmapped and reads 0 (%llu refused so far)",
+             (unsigned long long)(bytes >> 20), is3d ? " (3D)" : "", (unsigned long long)(have >> 20), (unsigned long long)(cap >> 20), (unsigned long long)n);
+    return 1;
+}
+static void nobc_heap_made(uint64_t bytes) { if (no_bc()) atomic_fetch_add(&g_sparse_heap_bytes, bytes); }

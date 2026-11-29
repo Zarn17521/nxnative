@@ -5380,6 +5380,8 @@ static uint32_t sp_heap_tiles(void) {
     return v;
 }
 #define SP_HEAP_TILES sp_heap_tiles()
+static int nobc_heap_refuse(uint64_t bytes, int is3d);   // no-bc: a heap over the budget is not made (nvn_nobc_sparse.inc)
+static void nobc_heap_made(uint64_t bytes);               // no-bc: counted in the budget
 #define SP_MIN (64ull << 20)
 int nvn_sparse_tile_state(const void *pool, uint64_t a, uint64_t n, uint64_t gen, uint64_t stamp);   // hle_nvn.c
 const uint8_t *nvn_sparse_tile_phys(const void *pool, uint64_t a);
@@ -5401,8 +5403,9 @@ static int sp_slot(uint32_t *out) {   // caller holds g_sp_mu
     if (!g_sp_nfree) {
         MTLHeapDescriptor *hd = [MTLHeapDescriptor new];
         hd.type = MTLHeapTypePlacement; hd.storageMode = MTLStorageModePrivate; hd.size = (NSUInteger)SP_HEAP_TILES * SP_TILE; hd.maxCompatiblePlacementSparsePageSize = MTLSparsePageSize64;
-        id<MTLHeap> h = [g_dev newHeapWithDescriptor:hd];
+        id<MTLHeap> h = nobc_heap_refuse((uint64_t)SP_HEAP_TILES * SP_TILE, 0) ? nil : [g_dev newHeapWithDescriptor:hd];   // no-bc: not made over the budget
         if (!h) { RED_ONCE(144, "cannot make a %llu MB placement heap for sparse tiles (%llu tiles mapped)", (unsigned long long)((uint64_t)SP_HEAP_TILES * SP_TILE >> 20), (unsigned long long)g_sp_live); return 0; }
+        nobc_heap_made((uint64_t)SP_HEAP_TILES * SP_TILE);   // no-bc: counted in the budget
         if (!g_sp_heaps) g_sp_heaps = [NSMutableArray array];
         uint32_t base = (uint32_t)g_sp_heaps.count * SP_HEAP_TILES; [g_sp_heaps addObject:h]; res_add(h);
         if (g_sp_freecap < g_sp_nfree + SP_HEAP_TILES) { g_sp_freecap = g_sp_nfree + SP_HEAP_TILES; g_sp_free = realloc_or_die(g_sp_free, g_sp_freecap * sizeof *g_sp_free, "the sparse tile list"); }
@@ -5437,8 +5440,9 @@ static int sp16_slot(uint32_t *out) {   // caller holds g_sp_mu
     if (!g_sp16_nfree) {
         MTLHeapDescriptor *hd = [MTLHeapDescriptor new];
         hd.type = MTLHeapTypePlacement; hd.storageMode = MTLStorageModePrivate; hd.size = (NSUInteger)SP16_HEAP_UNITS * SP16_UNIT * SP16_PAGE; hd.maxCompatiblePlacementSparsePageSize = MTLSparsePageSize16;
-        id<MTLHeap> h = [g_dev newHeapWithDescriptor:hd];
+        id<MTLHeap> h = nobc_heap_refuse((uint64_t)SP16_HEAP_UNITS * SP16_UNIT * SP16_PAGE, 1) ? nil : [g_dev newHeapWithDescriptor:hd];   // no-bc: not made over the budget
         if (!h) { RED_ONCE(144, "cannot make a 64 MB 16 KB placement heap for 3D sparse tiles (%llu MB mapped)", (unsigned long long)(g_sp16_live * SP16_UNIT * SP16_PAGE >> 20)); return 0; }
+        nobc_heap_made((uint64_t)SP16_HEAP_UNITS * SP16_UNIT * SP16_PAGE);   // no-bc: counted in the budget
         if (!g_sp16_heaps) g_sp16_heaps = [NSMutableArray array];
         uint32_t base = (uint32_t)g_sp16_heaps.count * SP16_HEAP_UNITS; [g_sp16_heaps addObject:h]; res_add(h);
         if (g_sp16_freecap < g_sp16_nfree + SP16_HEAP_UNITS) { g_sp16_freecap = g_sp16_nfree + SP16_HEAP_UNITS; g_sp16_free = realloc_or_die(g_sp16_free, g_sp16_freecap * sizeof *g_sp16_free, "the 3D sparse tile list"); }
