@@ -5528,6 +5528,11 @@ static NvSparse *sparse_make(const tex_t *t, int gpu, __strong id<MTLTexture> *m
     static int on = -1; if (on < 0) { const char *e = getenv("DM_NVN_SPARSE_TILES"); on = !e || atoi(e); }
     int is3d = t->d.target == NVN_TEXTURE_TARGET_3D;
     if (!on || !t->pool || !nvn_sparse_pool(t->pool) || !t->mem || (!is3d && t->d.target != NVN_TEXTURE_TARGET_2D && t->d.target != 4) || t->d.samples > 1 || rb_packed_shift(t->d.format)) return nil;
+    if (no_bc() && nvn_fmt_bc(t->d.format)) {   // sparse_sync blits the guest's BC blocks as they are, which the stand-in format (ASTC 4x4, RGBA8, ...) does not read: made whole, where pkg_upload_ converts them, and counted (whole_admit)
+        static _Atomic unsigned seen; unsigned bit = t->d.format >= 0x41 && t->d.format <= 0x50 ? 1u << (t->d.format - 0x41) : 0x10000u;
+        if (!(atomic_fetch_or(&seen, bit) & bit)) MLOG("[RED] no-BC: BC sparse texture made whole until its tiles are converted (format %#x target %d, first case ser=%llu %ux%ux%u)", t->d.format, t->d.target, (unsigned long long)t->serial, t->d.width, t->d.height, t->d.depth ? t->d.depth : 1);
+        return nil;
+    }
     uint32_t tw, th, td; int n = nvn_tex_sparse_tiles(&t->d, &tw, &th, &td);
     if (n <= 0 || n > 15 || t->d.levels > 16 || (is3d ? (td != 16 && td != 32) : td != 1)) return nil;
     MTLTextureDescriptor *d = tex_desc(t, !gpu); if (!d) return nil;
@@ -5596,9 +5601,10 @@ static NvSparse *sparse_make(const tex_t *t, int gpu, __strong id<MTLTexture> *m
 }
 
 // Sparse textures made whole without BC, under a budget. A sparse texture that cannot be a placement sparse texture with tiles (sparse_make: the stand-in format's tile is not NVN's, the tail
-// does not match) is made whole, in the stand-in format: 8 GB for a 1664x448x1344 BC6H volume as RGBA16F (Metroid Prime 4's), and the same for any 2D BC1 / BC4 / BC5 / BC6H / BC7 array of Mario
-// Kart World's size (by the tile shapes `probe_sparse_tiles` printed on an M1 Pro: the stand-in's tile is not NVN's). Where the shapes do agree (2D BC2 / BC3 as ASTC 4x4 at 64 KB; 3D BC1-5 and BC7
-// at 16 KB) it IS made a placement sparse texture, but sparse_sync uploads the guest's BC blocks into it unconverted (open: wrong content, found by reading, not run). On a phone iOS ends the process for memory long before Metal reports an error (the log of such a run just stops), and on a Mac with BC forced off (DM_TEST_NO_BC) the GPU driver has
+// does not match) is made whole, in the stand-in format: 4 GB for a 1664x448x1344 BC1 volume (3D stays RGBA8), 8 GB for the BC6H one as RGBA16F (Metroid Prime 4's six volumes), tens of GB for Mario
+// Kart World's terrain arrays. Without BC every BC sparse texture takes this way (sparse_make returns nil for it): the tile shapes of some stand-ins equal NVN's (probe_sparse_tiles; 3D BC3 as RGBA8, which
+// the cap test found made a placement sparse texture), but sparse_sync uploads the guest's BC blocks into the tiles unconverted, so their content would be wrong until the tiles are converted (the
+// next step, with the stand-in's own tiles). On a phone iOS ends the process for memory long before Metal reports an error (the log of such a run just stops), and on a Mac with BC forced off (DM_TEST_NO_BC) the GPU driver has
 // panicked the kernel. So the textures made whole are counted, as a running total in the stand-in format's bytes, and one that would pass the budget (DM_NVN_SPARSE_WHOLE_MB; a quarter of the working set
 // by default; 0 = no cap) or half of what this process may still allocate (os_proc_available_memory, read at each texture; iOS only) is refused: an UNMAPPED placement sparse texture of the same size,
 // levels and layers stands in (sparse_placeholder). It reads 0, takes the page table and no tiles, and every view, copy and clear of the guest's still finds the levels and layers it names; the
@@ -5628,17 +5634,18 @@ static uint64_t whole_size(const tex_t *t, int packaged) { MTLTextureDescriptor 
 // 1: make it whole; 0: refuse it (placeholder). bytes: whole_size
 static int whole_admit(const tex_t *t, uint64_t bytes) {
     if (bytes < WHOLE_MIN) return 1;
-    uint64_t cap = whole_cap(), have = atomic_load(&g_whole_bytes), avail = 0;
+    uint64_t cap = whole_cap(), have = atomic_load(&g_whole_bytes), avail = 0; int avail_known = 0;
 #if TARGET_OS_IPHONE
-    avail = (uint64_t)os_proc_available_memory();   // read again at each texture: what the process may still allocate changes with everything else (0 on a Mac: only the total counts there)
+    avail_known = 1; avail = (uint64_t)os_proc_available_memory();   // read again at each texture: what the process may still allocate changes with everything else (0 on a Mac: only the total counts there)
 #endif
     int over_all = cap && have + bytes > cap, over_proc = avail && bytes > avail / 2;
+    char left[24] = "n/a"; if (avail_known) snprintf(left, sizeof left, "%llu MB", (unsigned long long)(avail >> 20));   // os_proc_available_memory is iOS only: the half-of-it test is skipped elsewhere (avail 0)
     if (!over_all && !over_proc) return 1;
     uint64_t n = atomic_fetch_add(&g_whole_refused, 1) + 1; atomic_fetch_add(&g_whole_refused_bytes, bytes);
     if (n <= 8 || !(n & (n - 1)))
-        MLOG("[RED] sparse texture ser=%llu %ux%ux%u format %#x target %d levels %u not made whole without BC: %llu MB in the stand-in format, %llu MB made whole so far of %llu MB, %llu MB left to the process%s: "
-             "a placeholder with no tiles stands in and reads 0 (%llu refused so far)", (unsigned long long)t->serial, t->d.width, t->d.height, t->d.depth, t->d.format, t->d.target, t->d.levels,
-             (unsigned long long)(bytes >> 20), (unsigned long long)(have >> 20), (unsigned long long)(cap >> 20), (unsigned long long)(avail >> 20), over_proc ? " (over half)" : "", (unsigned long long)n);
+        MLOG("[RED] sparse texture ser=%llu %ux%ux%u format %#x target %d levels %u not made whole without BC: %llu MB in the stand-in format, %llu MB made whole so far of %llu MB, %s left to the process%s: "
+             "a placeholder with no tiles stands in and reads 0 (%llu refused so far)", (unsigned long long)t->serial, t->d.width, t->d.height, t->d.depth ? t->d.depth : 1, t->d.format, t->d.target, t->d.levels,
+             (unsigned long long)(bytes >> 20), (unsigned long long)(have >> 20), (unsigned long long)(cap >> 20), left, over_proc ? " (over half)" : "", (unsigned long long)n);
     return 0;
 }
 // An unmapped placement sparse texture of t's size, levels and layers, in the stand-in format: no tiles, reads 0. gpu: the texture of tex_mtl_'s GPU path
