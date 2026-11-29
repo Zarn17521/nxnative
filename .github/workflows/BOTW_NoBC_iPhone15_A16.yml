@@ -248,8 +248,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          # The IPA is already built, so the downloaded source archives and build-only
-          # Python environment are no longer needed for verification.
+          # The IPA is already built, so source archives and build-only tools are no longer needed.
           rm -f "$RUNNER_TEMP/botw-input/base.nsp" "$RUNNER_TEMP/botw-input/update.nsp"
           rm -rf "$RUNNER_TEMP/botw-keys" "$RUNNER_TEMP/nx-venv"
 
@@ -257,26 +256,49 @@ jobs:
           df -h /
           df -Pk "$RUNNER_TEMP"
 
+      - name: Verify IPA and embedded settings
         shell: bash
         run: |
           set -euo pipefail
           IPA="$RUNNER_TEMP/botw-input/ZeldaBreathOfTheWild.ipa"
           test -s "$IPA"
-          mkdir -p "$RUNNER_TEMP/botw-ipa-check"
-          unzip -q "$IPA" -d "$RUNNER_TEMP/botw-ipa-check"
-          ENV_FILE="$(find "$RUNNER_TEMP/botw-ipa-check/Payload" -path '*/dm/env.txt' -print -quit)"
-          test -n "$ENV_FILE"
-          test -s "$ENV_FILE"
-          grep -qx 'DM_NO_BC_ASTC=all' "$ENV_FILE"
-          for setting in DM_OPMODE DM_RENDER_SCALE DM_FPS_TARGET DM_SHOW_FPS DM_HDR; do
-            if grep -q "^${setting}=" "$ENV_FILE"; then
-              echo "Unexpected forced launcher setting: $setting" >&2
-              exit 1
-            fi
-          done
-          echo "IPA verification passed."
-          echo "No-BC ASTC: all (required No-BC setting)"
-          echo "Handheld/Docked, render scale, FPS target/counter and HDR: selectable in launcher"
+
+          # Read only the small embedded env.txt from the ZIP. Do not extract romfs.img.
+          python3 - "$IPA" <<'PY'
+          import sys
+          import zipfile
+
+          ipa = sys.argv[1]
+          with zipfile.ZipFile(ipa) as archive:
+              candidates = [
+                  name for name in archive.namelist()
+                  if name.startswith("Payload/") and name.endswith("/dm/env.txt")
+              ]
+              if len(candidates) != 1:
+                  raise SystemExit(
+                      f"Expected one embedded Payload/*/dm/env.txt, found {len(candidates)}."
+                  )
+              env_path = candidates[0]
+              with archive.open(env_path) as stream:
+                  env_text = stream.read().decode("utf-8")
+
+          lines = [line.strip() for line in env_text.splitlines() if line.strip()]
+          if "DM_NO_BC_ASTC=all" not in lines:
+              raise SystemExit("Required setting DM_NO_BC_ASTC=all is missing.")
+
+          forbidden = ("DM_OPMODE", "DM_RENDER_SCALE", "DM_FPS_TARGET", "DM_SHOW_FPS", "DM_HDR")
+          for setting in forbidden:
+              if any(line.startswith(setting + "=") for line in lines):
+                  raise SystemExit(f"Unexpected forced launcher setting: {setting}")
+
+          print(f"Verified embedded settings: {env_path}")
+          print("No-BC ASTC: all (required No-BC setting)")
+          print("Launcher-controlled settings remain unset in env.txt.")
+          print("IPA verification passed without extracting romfs.img.")
+          PY
+
+          echo "========== DISK AFTER IPA VERIFICATION =========="
+          df -h /
 
       - name: Upload BOTW IPA artifact
         uses: actions/upload-artifact@v4
