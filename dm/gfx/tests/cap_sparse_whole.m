@@ -63,7 +63,10 @@ static void first_texels_ok(const char *name, id<MTLTexture> m, int is3d) {
     uint8_t got[64] = {0}, want[64] = {0}; size_t n = is3d ? 64 : 16;
     int read = read_first(m, got, n), conv = is3d ? nvn_bc_decode(0x44, RED_BC3, 16, 4, 4, want, 16) : nvn_bc2astc(0x44, RED_BC3, 16, 4, 4, want, 16);
     int same = read && !memcmp(got, want, n), raw = read && !memcmp(got, RED_BC3, 16);
-    fprintf(stderr, "first texels of the %s texture: read %d, converted %d, equal to the stand-in of the BC block %d, equal to the raw BC block %d\n", name, read, conv, same, raw);
+    // nvn_bc2astc and nvn_bc_decode return 0 on success, -1 for a format they do not take: 0 is good
+    fprintf(stderr, "first texels of the %s texture: readback %s, converter status %d (%s), equal to the stand-in of the BC block: %s, equal to the raw BC block: %s\n", name, read ? "ok" : "FAILED", conv,
+            conv == 0 ? "ok" : "FAILED", same ? "yes" : "NO", raw ? "YES (not converted)" : "no");
+    CHECK("the converter took the format", conv == 0);
     CHECK("the first texels equal the BC block's stand-in", same); CHECK("and are not the raw BC block", !raw);
 }
 // Drains the deferred releases until the total of the textures made whole is `want` (a release is deferred behind the GPU's fence and a completion handler may hold the lock): at most about 3 s
