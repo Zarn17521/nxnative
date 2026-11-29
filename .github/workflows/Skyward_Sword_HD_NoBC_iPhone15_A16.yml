@@ -165,7 +165,7 @@ jobs:
                   print(f"SKYWARD_KEYS_URL download failed ({type(drive_error).__name__}); trying PROD_KEYS_B64 fallback.")
                   if not keys_b64:
                       raise
-                  compact = re.sub(r"\\s+", "", keys_b64)
+                  compact = re.sub(r"\s+", "", keys_b64)
                   if compact.startswith("data:") and "," in compact:
                       compact = compact.split(",", 1)[1]
                   try:
@@ -180,7 +180,7 @@ jobs:
                   keys_path.write_bytes(decoded)
                   print("prod.keys loaded from PROD_KEYS_B64 fallback.")
           elif keys_b64:
-              compact = re.sub(r"\\s+", "", keys_b64)
+              compact = re.sub(r"\s+", "", keys_b64)
               if compact.startswith("data:") and "," in compact:
                   compact = compact.split(",", 1)[1]
               try:
