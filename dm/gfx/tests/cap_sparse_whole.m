@@ -130,7 +130,10 @@ int main(void) { @autoreleasepool {
     CHECK("three refusals", atomic_load(&g_whole_refused) == 3);
     // 3. The game's calls on a refused texture are no-ops: it maps pages, writes them, looks at the texture, unmaps; nothing is uploaded, and the placeholder still reads 0
     if (ok_c) {   id<MTLTexture> mc = resolve(&c); uint64_t up0 = g_bp_up_bytes, n0 = atomic_load(&g_whole_noops);
-        map_at(3 * G, TILE, 0, 1); memset(phys, 0x5A, TILE); dm_guest_write_prepare(phys, TILE); memset(phys, 0x5B, TILE);
+        map_at(3 * G, TILE, 0, 1);
+        // The mapping write-protects the physical pages it maps (nvn_sparse_protect): the app's SIGSEGV handler (crash_install, main.c) unprotects a page a game writes and notes the write (nvn_dirty's fault
+        // hook); this binary installs no handler, so the write is announced first, as t_sparse_tiles does (dm_guest_write_prepare runs the same hook)
+        dm_guest_write_prepare(phys, TILE); memset(phys, 0x5B, TILE);
         id<MTLTexture> again = resolve(&c); (void)resolve(&c);
         CHECK("the same placeholder after a map and a write", again == mc);
         CHECK("looks at it were skipped", atomic_load(&g_whole_noops) >= n0 + 2);
