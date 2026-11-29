@@ -22,6 +22,7 @@
 # searched for SPIR-V files by their magic
 # A Godot game's RomFS holds the SPIR-V of every shader variant in its shader cache (shader_cache/<family>/<hash>/<hash>.vulkan.cache, 'GDSC'): each stage is a zstd frame of
 # SMOL-V (dm/tools/smolv.py), read from the cache files directly, so Godot games need no capture
+# REI stores its SPIR-V in size-delimited shader records inside UCFB archives.
 # Output: <out>/vk/vk_shaders.metallib (and vk_shaders.1.metallib ... when there are more than DM_VK_LIB_SHADERS shaders) and <out>/vk/vk_shaders.tsv; --ios <dir> also writes <dir>/vk/ with an iPhone library (same table)
 # Table rows: key <TAB> stage (vert / frag / comp:x,y,z / geomvp:location) <TAB> resources, space-separated kind:set.binding=slot[*count]; lower-case u/b/t/s/c/p bind discrete buffers, textures, samplers and push constants;
 #   upper-case U/B/T/S are argument-buffer members, with @id after the slot and count for the first element's Metal ID;
@@ -85,6 +86,39 @@ def bgfx_modules(data):
         if whole_module(data, start, end): yield start, bytes(data[start:end])
 
 
+def ucfb_chunks(f, start, end):
+    """Yield the tag and payload bounds of each word-aligned UCFB chunk."""
+    while start + 8 <= end:
+        f.seek(start)
+        header = f.read(8)
+        if len(header) != 8: return
+        tag, size = struct.unpack('<4sI', header)
+        payload = start + 8
+        limit = payload + size
+        if limit > end: return
+        yield tag, payload, limit
+        start = (limit + 3) & ~3
+
+
+def ucfb_modules(f):
+    """Read REI vertex and fragment modules, seeking past other asset chunks."""
+    pending = [(0, f.seek(0, 2))]
+    while pending:
+        for tag, start, end in ucfb_chunks(f, *pending.pop()):
+            if tag in (b'ucfb', b'BIN_', b'SHDR', b'PIPE', b'VSP_', b'PSP_'):
+                pending.append((start, end))
+            elif tag in (b'VS__', b'PS__') and end - start >= 28:
+                f.seek(start)
+                header = f.read(8)
+                if len(header) != 8: continue
+                size, magic = struct.unpack('<I4s', header)
+                if size != end - start - 4 or magic != SPIRV_MAGIC: continue
+                start += 4
+                f.seek(start)
+                data = f.read(size)
+                if len(data) == size and whole_module(data, 0, size): yield start, data
+
+
 def shader_inputs(root):
     if os.path.isfile(root):   # explicit ExeFS input for built-in shaders
         with open(root, 'rb') as f:
@@ -97,6 +131,7 @@ def shader_inputs(root):
             if head.startswith(SPIRV_MAGIC): yield p, 'spirv'
             elif head == MATERIAL_MAGIC: yield p, 'material'
             elif head.startswith(GODOT_CACHE) and p.endswith('.vulkan.cache'): yield p, 'godot'
+            elif head.startswith(b'ucfb'): yield p, 'ucfb'
 
 
 def godot_modules(data):
@@ -117,7 +152,11 @@ def godot_modules(data):
 
 
 def embedded_modules(path, kind):
-    with open(path, 'rb') as f: data = f.read()
+    with open(path, 'rb') as f:
+        if kind == 'ucfb':
+            yield from ucfb_modules(f)
+            return
+        data = f.read()
     if kind == 'godot': yield from godot_modules(data); return
     if kind == 'nso': data = nso.load(data, path).image
     yield from bgfx_modules(data)
