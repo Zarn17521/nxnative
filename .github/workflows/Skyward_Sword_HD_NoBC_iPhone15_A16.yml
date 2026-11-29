@@ -172,7 +172,7 @@ jobs:
             "$RUNNER_TEMP/skyward-input" \
             -k "$RUNNER_TEMP/skyward-keys/prod.keys" \
             --title-id "$GAME" \
-            --package v65536 \
+            --package v0 \
             --platform ios \
             --gpu none \
             --keep-extracted \
