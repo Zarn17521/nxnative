@@ -235,7 +235,14 @@ static void test_sparse_3d(uint8_t *phys) {
         }
         if (v == 1) {   // Finalize path (deferred release drops NvPkg -> NvSparse dealloc once the next submission completes)
             mtl_sub_begin(); finish();
-            defer_drain();
+            // The release is deferred to the completion side: an entry goes once g_done has passed its fence, and defer_drain only tries g_smu, handing the entries back (its result) when a completion
+            // handler holds it. One drain right after the commit can therefore find nothing ready; drain again, bounded, until the column is released (about 3 s at most), as the unmap case above is
+            // released by its own submission
+            // No CHECK inside the loop (finish() holds two): the count of checks stays the same however many drains it takes, and the wait is logged instead. It was needed on the first run after
+            // a rebuild (a cold start: shader and pipeline caches empty, the completion handler late), not on later runs
+            uint64_t t0 = now_ns(); int drains = 1; defer_drain();
+            for (; drains < 300 && g_sp16_live != live3_0; drains++) { usleep(10000); mtl_sub_begin(); (void)mtl_wait(mtl_sub_commit(), 5000000000ull); defer_drain(); }
+            fprintf(stderr, "Finalize release after %d drain%s, %.1f ms\n", drains, drains == 1 ? "" : "s", (double)(now_ns() - t0) / 1e6);
             CHECK("3D BC Finalize releases slab-column", g_sp16_live == live3_0);
             map_at(vols[v].vo + tidx * TILE, TILE, 0, 0);
         }
