@@ -153,25 +153,46 @@ jobs:
           keys_b64 = os.environ.get("PROD_KEYS_B64", "").strip()
           keys_url = os.environ.get("KEYS_URL", "").strip()
           keys_path = Path(os.environ["RUNNER_TEMP"]) / "botw-keys" / "prod.keys"
-          if keys_b64:
-              # GitHub Secrets may contain wrapped base64 with spaces/newlines.
+
+          # Prefer BOTW_KEYS_URL (downloaded through the Drive service account).
+          # PROD_KEYS_B64 is only a fallback because its current secret may not be base64.
+          if keys_url:
+              try:
+                  download(keys_url, keys_path)
+                  print("prod.keys downloaded from BOTW_KEYS_URL.")
+              except Exception as drive_error:
+                  print(f"BOTW_KEYS_URL download failed ({type(drive_error).__name__}); trying PROD_KEYS_B64 fallback.")
+                  if not keys_b64:
+                      raise
+                  compact = re.sub(r"\\s+", "", keys_b64)
+                  if compact.startswith("data:") and "," in compact:
+                      compact = compact.split(",", 1)[1]
+                  try:
+                      decoded = base64.b64decode(compact, validate=True)
+                  except Exception as exc:
+                      raise RuntimeError(
+                          "BOTW_KEYS_URL download failed and PROD_KEYS_B64 is not valid base64. "
+                          "Fix BOTW_KEYS_URL sharing or replace PROD_KEYS_B64 with base64 of the raw prod.keys file."
+                      ) from exc
+                  if not decoded:
+                      raise RuntimeError("PROD_KEYS_B64 decoded to an empty file")
+                  keys_path.write_bytes(decoded)
+                  print("prod.keys loaded from PROD_KEYS_B64 fallback.")
+          elif keys_b64:
               compact = re.sub(r"\\s+", "", keys_b64)
-              # Accept an optional data-URL prefix, but never print secret contents.
               if compact.startswith("data:") and "," in compact:
                   compact = compact.split(",", 1)[1]
               try:
                   decoded = base64.b64decode(compact, validate=True)
               except Exception as exc:
                   raise RuntimeError(
-                      "PROD_KEYS_B64 is not valid base64. Re-create it from the raw prod.keys file "
-                      "using: base64 -i prod.keys | tr -d '\\n' "
+                      "PROD_KEYS_B64 is not valid base64. Set BOTW_KEYS_URL or replace PROD_KEYS_B64 "
+                      "with base64 of the raw prod.keys file."
                   ) from exc
               if not decoded:
                   raise RuntimeError("PROD_KEYS_B64 decoded to an empty file")
               keys_path.write_bytes(decoded)
               print("prod.keys loaded from PROD_KEYS_B64.")
-          elif keys_url:
-              download(keys_url, keys_path)
           else:
               sys.exit("No prod.keys source configured.")
           PY
