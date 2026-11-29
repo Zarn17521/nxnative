@@ -94,7 +94,7 @@ jobs:
           cat > "$RUNNER_TEMP/botw-env.txt" <<'EOF'
           DM_NO_BC_ASTC=all
           DM_OPMODE=0
-          DM_RENDER_SCALE=0.75
+          DM_RENDER_SCALE=1.0
           DM_FPS_TARGET=60
           DM_SHOW_FPS=1
           EOF
@@ -130,7 +130,7 @@ jobs:
           test -s "$ENV_FILE"
           grep -qx 'DM_NO_BC_ASTC=all' "$ENV_FILE"
           grep -qx 'DM_OPMODE=0' "$ENV_FILE"
-          grep -qx 'DM_RENDER_SCALE=0.75' "$ENV_FILE"
+          grep -qx 'DM_RENDER_SCALE=1.0' "$ENV_FILE"
           grep -qx 'DM_FPS_TARGET=60' "$ENV_FILE"
           grep -qx 'DM_SHOW_FPS=1' "$ENV_FILE"
           if grep -q '^DM_HDR=' "$ENV_FILE"; then
@@ -140,7 +140,7 @@ jobs:
           echo "IPA verification passed."
           echo "No-BC ASTC: all"
           echo "Handheld: ON"
-          echo "Render scale: 0.75"
+          echo "Render scale: 1.0"
           echo "60 FPS target: ON (not a guarantee of locked 60 FPS)"
           echo "FPS counter: ON"
           echo "HDR: left selectable in launcher settings"
