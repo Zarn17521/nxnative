@@ -73,11 +73,11 @@ jobs:
           mkdir -p "$RUNNER_TEMP/zelda-input"
           mkdir -p "$RUNNER_TEMP/zelda-keys"
           source "$RUNNER_TEMP/nx-venv/bin/activate"
-          gdown --fuzzy "$BASE_URL" \
+          gdown "$BASE_URL" \
             -O "$RUNNER_TEMP/zelda-input/base.nsp"
-          gdown --fuzzy "$UPDATE_URL" \
+          gdown "$UPDATE_URL" \
             -O "$RUNNER_TEMP/zelda-input/update.nsp"
-          gdown --fuzzy "$KEYS_URL" \
+          gdown "$KEYS_URL" \
             -O "$RUNNER_TEMP/zelda-keys/prod.keys"
           test -s "$RUNNER_TEMP/zelda-input/base.nsp"
           test -s "$RUNNER_TEMP/zelda-input/update.nsp"
