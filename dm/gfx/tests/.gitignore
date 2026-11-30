@@ -7,3 +7,7 @@ t_*
 nvn_replay
 .precommit.err
 .precommit_snap/
+probe_sparse_tiles
+cap_sparse_whole
+sparse_bc_astc
+sparse_heap_cap

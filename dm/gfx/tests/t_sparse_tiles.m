@@ -22,6 +22,19 @@ static void finish(void) { CHECK("submission completes", mtl_wait(mtl_sub_commit
 int nvn_ft_tracked(uint64_t serial);
 static id<MTLTexture> resolve(const NVNtexture *x) { mtl_sub_begin(); id<MTLTexture> m = tex_mtl((const tex_t *)x); finish(); return m; }
 static pool_t g_phys, g_sparse;
+// This test can take the Mac down: when a 3D BC volume cannot be a placement sparse texture (DM_TEST_NO_BC=1 forces the stand-in formats, whose tiles differ from Metal's), the host
+// makes it whole, 1664 x 448 x 1344 texels of 4 B (BC1 decompressed: about 4.0 GB) or 8 B (BC6H as RGBA16F: about 8.0 GB), and a GPU driver (AGXG13X on an M1 Pro) that cannot find the
+// memory has panicked the kernel (kIOReturnNoMemory) instead of returning nil. So a volume that would be made whole runs only on request (DM_TEST_SPARSE_STRESS=1), and then only when its
+// worst-case size is under a quarter of the device's recommended working set. Native BC makes the same volumes sparse (a page table of a few MB): no limit there.
+static int whole_volume_ok(uint64_t w, uint64_t h, uint64_t d, unsigned worst_bytes_per_texel, const char *what) {
+    if (!no_bc()) return 1;
+    uint64_t need = w * h * d * worst_bytes_per_texel, budget = [g_dev recommendedMaxWorkingSetSize] / 4;
+    const char *e = getenv("DM_TEST_SPARSE_STRESS"); int stress = e && *e && strcmp(e, "0");
+    if (stress && need <= budget) return 1;
+    fprintf(stderr, "SKIP: %s would be made whole without BC (up to %llu MB; a quarter of the working set is %llu MB)%s\n", what, (unsigned long long)(need >> 20), (unsigned long long)(budget >> 20),
+            stress ? "" : ": set DM_TEST_SPARSE_STRESS=1 to run it");
+    return 0;
+}
 static void map_at(uint64_t voff, uint64_t size, uint64_t poff, int mapped) {
     map_req r = {.phys = mapped ? (NVNmemoryPool *)&g_phys : NULL, .poff = (int64_t)poff, .voff = (int64_t)voff, .size = size};
     CHECK("mapping request", h_nvnMemoryPoolMapVirtual((NVNmemoryPool *)&g_sparse, 1, (const NVNmappingRequest *)&r));
@@ -129,6 +142,8 @@ static void test_sparse_3d(uint8_t *phys) {
     CHECK("3D RGBA8 sparse texture", h_nvnTextureInitialize(&tx3, &tb));
     const tex_t *T3 = (const tex_t *)&tx3;
     id<MTLTexture> m3 = resolve(&tx3);
+    CHECK("3D RGBA8 texture was made", m3 != nil);
+    if (!m3) return;
     CHECK("3D RGBA8 uses placement sparse", m3.isSparse);
     CHECK("3D RGBA8 page table is small", m3.allocatedSize < (16u << 20));
     CHECK("3D unmapped reads zero", same_3d(m3, 0, 0, 0, 16, 32, 32, 16, 1, 1, 4, NULL));
@@ -182,6 +197,7 @@ static void test_sparse_3d(uint8_t *phys) {
         {0x50, 64,  64, 16, 16, 6ull << 30},
     };
     for (int v = 0; v < 2; v++) {
+        if (!whole_volume_ok(1664, 448, 1344, 8, v ? "the BC6H volume" : "the BC1 volume")) continue;
         uint8_t *lin = malloc(TILE), *swz = malloc(TILE);
         uint32_t tiles_x = 1664 / vols[v].tw, tiles_y = 448 / vols[v].th;
         uint64_t tidx = (uint64_t)(2 * tiles_y + 1) * tiles_x + 3;   // tx=3, ty=1, tz=2 (inside Metal tile mtx=1, mty=0, tz=2)
@@ -196,6 +212,8 @@ static void test_sparse_3d(uint8_t *phys) {
             h_nvnTextureBuilderSetStorage(&tb, (NVNmemoryPool *)&g_sparse, vols[v].vo);
             CHECK("3D BC volume initialize", h_nvnTextureInitialize(&vx, &tb));
             id<MTLTexture> mv = resolve(&vx);
+            CHECK("3D BC volume texture was made", mv != nil);
+            if (!mv) { h_nvnTextureFinalize(&vx); free(lin); free(swz); continue; }
             CHECK("3D BC volume uses placement sparse", mv.isSparse);
             CHECK("3D BC volume page table is small", mv.allocatedSize < (16u << 20));
             for (size_t i = 0; i < TILE; i++) lin[i] = (uint8_t)((i * 73 + 17 + v * 31) & 0xff);
@@ -217,7 +235,14 @@ static void test_sparse_3d(uint8_t *phys) {
         }
         if (v == 1) {   // Finalize path (deferred release drops NvPkg -> NvSparse dealloc once the next submission completes)
             mtl_sub_begin(); finish();
-            defer_drain();
+            // The release is deferred to the completion side: an entry goes once g_done has passed its fence, and defer_drain only tries g_smu, handing the entries back (its result) when a completion
+            // handler holds it. One drain right after the commit can therefore find nothing ready; drain again, bounded, until the column is released (about 3 s at most), as the unmap case above is
+            // released by its own submission
+            // No CHECK inside the loop (finish() holds two): the count of checks stays the same however many drains it takes, and the wait is logged instead. It was needed on the first run after
+            // a rebuild (a cold start: shader and pipeline caches empty, the completion handler late), not on later runs
+            uint64_t t0 = now_ns(); int drains = 1; defer_drain();
+            for (; drains < 300 && g_sp16_live != live3_0; drains++) { usleep(10000); mtl_sub_begin(); (void)mtl_wait(mtl_sub_commit(), 5000000000ull); defer_drain(); }
+            fprintf(stderr, "Finalize release after %d drain%s, %.1f ms\n", drains, drains == 1 ? "" : "s", (double)(now_ns() - t0) / 1e6);
             CHECK("3D BC Finalize releases slab-column", g_sp16_live == live3_0);
             map_at(vols[v].vo + tidx * TILE, TILE, 0, 0);
         }
@@ -249,6 +274,8 @@ int main(void) { @autoreleasepool {
     uint64_t tail = nvn_tex_level_offset(&T->d, (unsigned)nt), tail_n = T->L.layer_size - tail;
 
     id<MTLTexture> m = resolve(&tx);
+    CHECK("sparse texture was made", m != nil);
+    if (!m) { printf("t_sparse_tiles: %d checks, %d failed\n", checks, failed); return 1; }
     CHECK("placement sparse", m.isSparse);
     CHECK("no upgrade will be needed for a view or a clear", (m.usage & MTLTextureUsagePixelFormatView) && (m.usage & MTLTextureUsageRenderTarget));
     CHECK("an upgrade keeps it", tex_upgrade(T, m, MTLTextureUsageShaderWrite, m.pixelFormat) == m);

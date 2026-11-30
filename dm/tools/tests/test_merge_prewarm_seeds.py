@@ -1,3 +1,4 @@
+import gzip
 import hashlib
 import os
 from pathlib import Path
@@ -20,10 +21,15 @@ UPDATE_COMPUTE = '0000000000000007_b'
 UPDATE_BUILD = 'a' * 32
 
 
-def key(shader, stage=0, fragment='', fs_stage=1):
-    # Shader names in the vertex and optional fragment slots of pso_skey, with zeroed render state.
+def key(shader, stage=0, fragment='', fs_stage=1, cfmt0=0, dfmt=0, sfmt=0):
+    # Shader names in the vertex and optional fragment slots of pso_skey, with optional attachment formats.
+    body = bytearray(462)
+    # pso_skey layout: header (50 bytes before body), then 54 bytes to k.cfmt[0] (offset 104), 86 to dfmt (136), 90 to sfmt (140).
+    body[54:58] = cfmt0.to_bytes(4, 'little')
+    body[86:90] = dfmt.to_bytes(4, 'little')
+    body[90:94] = sfmt.to_bytes(4, 'little')
     return (shader.encode().ljust(24, b'\0') + fragment.encode().ljust(24, b'\0')
-            + bytes([stage, fs_stage if fragment else 0]) + bytes(462)).hex()
+            + bytes([stage, fs_stage if fragment else 0]) + bytes(body)).hex()
 
 
 @unittest.skipUnless(shutil.which('clang'), 'the host parser needs clang')
@@ -53,11 +59,15 @@ class ImportSeeds(unittest.TestCase):
             for index, (stage, shader) in enumerate([('vertex', VERTEX), ('compute', COMPUTE),
                                                      ('mesh', MESH), ('task', TASK), ('geometry', GEOMETRY),
                                                      ('vertex', SECOND_VERTEX)])))
-        self.manifest = profile / 'pso_manifest.tsv'
+        self.manifest = profile / 'pso_manifest.tsv.gz'
         self.original = f'# Original header\nR\t{key(VERTEX)}\n'
-        self.manifest.write_text(self.original)
+        self.manifest.write_bytes(gzip.compress(self.original.encode('utf-8'), compresslevel=6, mtime=0))
         self.env = dict(os.environ, GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_SYSTEM=os.devnull, PYTHONDONTWRITEBYTECODE='1')
         self.env.pop('DM_GAMES_DIR', None)
+
+    def read_manifest(self, path=None):
+        data = (path or self.manifest).read_bytes()
+        return (gzip.decompress(data) if data.startswith(b'\x1f\x8b') else data).decode('utf-8')
 
     def add_local_profile(self, display='?', build=UPDATE_BUILD):
         root = self.root / 'local profiles'
@@ -69,8 +79,9 @@ class ImportSeeds(unittest.TestCase):
         self.env['DM_GAMES_DIR'] = str(root)
         return profile
 
-    def upload(self, *rows, title=TITLE, version='1.0.0', corrupt=False):
-        data = ('\n'.join(rows) + '\n').encode()
+    def upload(self, *rows, title=TITLE, version='1.0.0', corrupt=False, filtered=True):
+        lines = ('# prewarm-filtered-v1', *rows) if filtered else rows
+        data = ('\n'.join(lines) + '\n').encode()
         digest = '0' * 64 if corrupt else hashlib.sha256(data).hexdigest()
         path = self.inbox / f'{title}--{version}--{digest}.tsv'
         path.write_bytes(data)
@@ -109,9 +120,9 @@ class ImportSeeds(unittest.TestCase):
                          'stage mismatch', 'no matching version map', 'SHA-256 mismatch',
                          'no repository profile', 'Preview'):
             self.assertIn(expected, preview)
-        self.assertEqual(self.manifest.read_text(), self.original)
+        self.assertEqual(self.read_manifest(), self.original)
         self.run_import('--apply')
-        self.assertEqual(self.manifest.read_text(), self.original + '# Inbox captures from 1.0.1.\n'
+        self.assertEqual(self.read_manifest(), self.original + '# Inbox captures from 1.0.1.\n'
                          + '\n'.join([mesh, compute]) + '\n')
         self.assertIn('No manifest updates.', self.run_import('--apply').stdout)
         self.assertEqual(len(list(self.inbox.glob('*.tsv'))), 3)
@@ -125,7 +136,7 @@ class ImportSeeds(unittest.TestCase):
         self.assertIn('Deleted 2 inbox capture(s).', applied)
         self.assertFalse(s_only.exists())
         self.assertFalse(mixed.exists())
-        text = self.manifest.read_text()
+        text = self.read_manifest()
         self.assertNotIn('S\t', text)
         self.assertIn(f'C\t{COMPUTE}\n', text)
 
@@ -140,12 +151,12 @@ class ImportSeeds(unittest.TestCase):
         self.assertIn('1 stage mismatch', preview)
         self.assertIn(f'Next shader build: mesh pair {vertex} {geometry}', preview)
         self.assertIn('1 inbox capture(s) would be deleted', preview)
-        self.assertEqual(self.manifest.read_text(), self.original)
+        self.assertEqual(self.read_manifest(), self.original)
 
         self.assertIn('Deleted 1 inbox capture(s).', self.run_import('--apply').stdout)
         self.assertFalse(capture.exists())
         self.assertTrue(wrong_stage.is_file())
-        self.assertEqual(self.manifest.read_text(), self.original + f'# Inbox captures from 1.0.0.\n{pair}\n')
+        self.assertEqual(self.read_manifest(), self.original + f'# Inbox captures from 1.0.0.\n{pair}\n')
 
         capture = self.upload(pair)
         self.assertIn('No manifest updates.', self.run_import('--apply').stdout)
@@ -163,7 +174,7 @@ class ImportSeeds(unittest.TestCase):
         self.assertIn('No manifest updates.', applied)
         self.assertIn('Deleted 1 inbox capture(s).', applied)
         self.assertFalse(capture.exists())
-        self.assertEqual(self.manifest.read_text(), self.original)
+        self.assertEqual(self.read_manifest(), self.original)
 
     def test_apply_deletes_fully_imported_captures_including_duplicate_only(self):
         seed = f'C\t{COMPUTE}'
@@ -172,7 +183,7 @@ class ImportSeeds(unittest.TestCase):
         self.assertTrue(capture.is_file())
         self.assertIn('Deleted 1 inbox capture(s).', self.run_import('--apply').stdout)
         self.assertFalse(capture.exists())
-        imported = self.manifest.read_text()
+        imported = self.read_manifest()
         self.assertIn(seed, imported)
 
         self.upload(seed)
@@ -180,7 +191,7 @@ class ImportSeeds(unittest.TestCase):
         self.assertIn('No manifest updates.', retry)
         self.assertIn('Deleted 1 inbox capture(s).', retry)
         self.assertFalse(capture.exists())
-        self.assertEqual(self.manifest.read_text(), imported)
+        self.assertEqual(self.read_manifest(), imported)
 
     def test_apply_keeps_captures_with_missing_shaders_even_without_additions(self):
         missing = f'C\t{"0" * 16}_b'
@@ -191,7 +202,7 @@ class ImportSeeds(unittest.TestCase):
         self.assertIn('1 duplicate, 1 missing shader', result)
         self.assertIn('No manifest updates.', result)
         self.assertTrue(all(capture.is_file() for capture in captures))
-        self.assertEqual(self.manifest.read_text(), self.original)
+        self.assertEqual(self.read_manifest(), self.original)
 
     def test_apply_retries_missing_rows_after_the_shader_map_gains_the_key(self):
         seed = f'C\t{COMPUTE}'
@@ -202,11 +213,11 @@ class ImportSeeds(unittest.TestCase):
 
         self.run_import('--apply')
         partial = self.original + f'# Inbox captures from 1.0.1.\n{seed}\n'
-        self.assertEqual(self.manifest.read_text(), partial)
+        self.assertEqual(self.read_manifest(), partial)
 
         self.assertIn('No manifest updates.', self.run_import('--apply').stdout)
         self.assertEqual(capture.read_bytes(), original_capture)
-        self.assertEqual(self.manifest.read_text(), partial)
+        self.assertEqual(self.read_manifest(), partial)
 
         with self.manifest.with_name('shader_map.tsv').open('a') as shader_map:
             shader_map.write(f'shaders\t6\tcompute\t{shader}\n')
@@ -214,7 +225,7 @@ class ImportSeeds(unittest.TestCase):
         self.assertIn('1 added, 1 duplicate', result)
         self.assertIn('Deleted 1 inbox capture(s).', result)
         self.assertFalse(capture.exists())
-        self.assertEqual(self.manifest.read_text(), partial + f'# Inbox captures from 1.0.1.\n{missing}\n')
+        self.assertEqual(self.read_manifest(), partial + f'# Inbox captures from 1.0.1.\n{missing}\n')
 
     def test_unavailable_version_keeps_unresolved_capture_until_matching_map_is_available(self):
         shared = f'C\t{COMPUTE}'
@@ -224,8 +235,8 @@ class ImportSeeds(unittest.TestCase):
         applied = self.run_import('--apply').stdout
         self.assertIn('1 added, 1 duplicate, 1 missing shader', applied)
         self.assertTrue(capture.is_file())
-        self.assertIn(shared, self.manifest.read_text())
-        self.assertNotIn(update, self.manifest.read_text())
+        self.assertIn(shared, self.read_manifest())
+        self.assertNotIn(update, self.read_manifest())
 
         self.add_local_profile(display='1.0.1', build='b' * 32)
         retry = self.run_import('--apply').stdout
@@ -237,8 +248,9 @@ class ImportSeeds(unittest.TestCase):
         applied = self.run_import('--apply').stdout
         self.assertIn('1 added, 2 duplicate', applied)
         self.assertFalse(capture.exists())
-        self.assertIn(update, self.manifest.read_text())
+        self.assertIn(update, self.read_manifest())
         self.assertFalse((local / 'pso_manifest.tsv').exists())
+        self.assertFalse((local / 'pso_manifest.tsv.gz').exists())
 
     def test_mixed_versions_use_their_own_shader_coverage(self):
         self.add_local_profile()
@@ -265,8 +277,8 @@ class ImportSeeds(unittest.TestCase):
 
         applied = self.run_import('--apply').stdout
         self.assertIn('1 added, 1 duplicate', applied)
-        self.assertIn(f'G\t{base_pair}', self.manifest.read_text())
-        self.assertNotIn(f'G\t{update_pair}', self.manifest.read_text())
+        self.assertIn(f'G\t{base_pair}', self.read_manifest())
+        self.assertNotIn(f'G\t{update_pair}', self.read_manifest())
         self.assertFalse(capture.exists())
 
     def test_push_lands_one_commit_for_all_games_without_including_local_commits(self):
@@ -276,7 +288,7 @@ class ImportSeeds(unittest.TestCase):
         other_profile.joinpath('game.tsv').write_text(
             f'title_id\t{other_title}\nname\tAnother Game\nbuild\tv0\t1.0.0\npackage\tv0\n')
         shutil.copyfile(self.manifest.with_name('shader_map.tsv'), other_profile / 'shader_map.tsv')
-        other_manifest = other_profile / 'pso_manifest.tsv'
+        other_manifest = other_profile / 'pso_manifest.tsv.gz'
         bare = self.init_origin()
         peer = self.root / 'peer'
         self.git('clone', str(bare), str(peer))
@@ -294,8 +306,11 @@ class ImportSeeds(unittest.TestCase):
         self.assertEqual(self.git('rev-parse', 'refs/heads/main', cwd=bare), landed)
         self.assertEqual(set(self.git('diff-tree', '--no-commit-id', '--name-only', '-r', 'HEAD').splitlines()),
                          {manifest.relative_to(self.repo).as_posix() for manifest in (self.manifest, other_manifest)})
-        self.assertIn(f'C\t{COMPUTE}', self.git('show', f'HEAD:{self.manifest.relative_to(self.repo)}'))
-        self.assertIn(f'R\t{key(SECOND_VERTEX)}', self.git('show', f'HEAD:{other_manifest.relative_to(self.repo)}'))
+        def git_show_gz(rel):
+            raw = subprocess.run(['git', 'show', f'HEAD:{rel}'], cwd=self.repo, env=self.env, capture_output=True, check=True).stdout
+            return gzip.decompress(raw).decode('utf-8')
+        self.assertIn(f'C\t{COMPUTE}', git_show_gz(self.manifest.relative_to(self.repo).as_posix()))
+        self.assertIn(f'R\t{key(SECOND_VERTEX)}', git_show_gz(other_manifest.relative_to(self.repo).as_posix()))
 
         self.git('commit', '--allow-empty', '-m', 'local change')
         pending = self.upload(f'R\t{key(SECOND_VERTEX)}')
@@ -303,26 +318,146 @@ class ImportSeeds(unittest.TestCase):
         self.assertEqual(result.returncode, 1)
         self.assertIn('local commits', result.stderr)
         self.assertEqual(self.git('rev-parse', 'refs/heads/main', cwd=bare), landed)
-        self.assertNotIn(f'R\t{key(SECOND_VERTEX)}', self.manifest.read_text())
+        self.assertNotIn(f'R\t{key(SECOND_VERTEX)}', self.read_manifest())
         self.assertTrue(pending.is_file())
 
-    def test_without_shader_map_validates_format_and_cleans_up(self):
+    def test_migrates_legacy_plain_manifest_to_gzip_on_push(self):
+        legacy = self.manifest.with_name('pso_manifest.tsv')
+        self.manifest.unlink()
+        legacy.write_text(self.original)
+        bare = self.init_origin()
+        capture = self.upload(f'C\t{COMPUTE}')
+        self.run_import('--push')
+        self.assertFalse(capture.exists())
+        self.assertFalse(legacy.exists())
+        self.assertTrue(self.manifest.is_file())
+        self.assertIn(f'C\t{COMPUTE}', self.read_manifest())
+        self.assertEqual(set(self.git('diff-tree', '--no-commit-id', '--name-only', '-r', 'HEAD').splitlines()),
+                         {p.relative_to(self.repo).as_posix() for p in (self.manifest, legacy)})
+        self.assertEqual(self.git('rev-parse', 'refs/heads/main', cwd=bare), self.git('rev-parse', 'HEAD'))
+
+    def test_unfiltered_inbox_capture_is_rejected(self):
+        unfiltered = self.upload(f'C\t{COMPUTE}', filtered=False)
+        empty_filtered = self.upload()
+        applied = self.run_import('--apply').stdout
+        self.assertIn('expected filtered inbox header (# prewarm-filtered-v1)', applied)
+        self.assertIn('empty filtered inbox capture', applied)
+        self.assertIn('No manifest updates.', applied)
+        self.assertTrue(unfiltered.is_file())
+        self.assertTrue(empty_filtered.is_file())
+        self.assertEqual(self.read_manifest(), self.original)
+
+    def test_without_shader_map_imports_filtered_capture_and_rejects_sw2_mesh_on_sw1(self):
         self.manifest.with_name('shader_map.tsv').unlink()
         seed = f'C\t{COMPUTE}'
         reader = f'R\t{key(GEOMETRY[:-2] + "_bgv")}'
-        bad = 'R\t00'
+        mesh = f'M\t{TASK}\t{key(MESH, 4)}'
         ok_capture = self.upload(f'S\t{VERTEX}\t0', seed, reader)
-        bad_capture = self.upload(bad)
+        bad_mesh_capture = self.upload(mesh)
+        bad_format_capture = self.upload('R\t00')
+
+        sw2_title = '0400000000000001'
+        sw2_profile = self.manifest.parent.with_name(sw2_title)
+        sw2_profile.mkdir()
+        (sw2_profile / 'game.tsv').write_text(f'title_id\t{sw2_title}\nname\tSwitch 2 Game\nbuild\tv0\t1.0.0\npackage\tv0\n')
+        sw2_capture = self.upload(mesh, title=sw2_title)
+
         applied = self.run_import('--apply').stdout
-        self.assertIn('no shader map available, format-validated only', applied)
+        self.assertIn('no shader map available, client-filtered format check only', applied)
         self.assertIn('2 added, 1 ignored S', applied)
+        self.assertIn('1 stage mismatch', applied)
         self.assertIn('1 invalid pipeline', applied)
-        self.assertIn('Deleted 1 inbox capture(s).', applied)
+        self.assertIn('Deleted 2 inbox capture(s).', applied)
         self.assertFalse(ok_capture.exists())
-        self.assertTrue(bad_capture.is_file())
-        text = self.manifest.read_text()
+        self.assertFalse(sw2_capture.exists())
+        self.assertTrue(bad_mesh_capture.is_file())
+        self.assertTrue(bad_format_capture.is_file())
+        text = self.read_manifest()
         self.assertIn(seed + '\n', text)
         self.assertIn(reader + '\n', text)
+        self.assertNotIn(mesh, text)
+        self.assertIn(mesh + '\n', self.read_manifest(sw2_profile / 'pso_manifest.tsv.gz'))
+
+    def test_games_dir_discovers_build_profiles_and_validates_fallback_version(self):
+        self.manifest.with_name('shader_map.tsv').unlink()
+        games_dir = self.root / 'nsp_collection'
+        profile = games_dir / f'Example Game [{TITLE}]' / f'{TITLE}_build' / 'profile' / TITLE
+        profile.mkdir(parents=True)
+        (profile / 'game.tsv').write_text(
+            f'title_id\t{TITLE}\nbuild\tv65536\t1.0.1\tmain={UPDATE_BUILD}\npackage\tv65536\nshader_versions\tv65536\n')
+        (profile / 'shader_map.tsv').write_text(
+            f'cs.bin\t0\tcompute\t{UPDATE_COMPUTE[:-2]}\nvs.bin\t0\tvertex\t{SECOND_VERTEX[:-2]}\n')
+        valid = f'C\t{UPDATE_COMPUTE}'
+        foreign = f'C\t{"e" * 16}_b'
+        capture = self.upload(valid, foreign, version='1.0.9')
+
+        applied = self.run_import('--games-dir', str(games_dir), '--apply').stdout
+        self.assertIn('no matching version map, using available shader map', applied)
+        self.assertIn('1 added, 1 missing shader', applied)
+        self.assertTrue(capture.is_file())
+        self.assertIn(valid + '\n', self.read_manifest())
+        self.assertNotIn(foreign, self.read_manifest())
+
+    def test_prune_removes_foreign_invalid_duplicate_and_s_rows_and_drops_empty_inbox_headers(self):
+        self.manifest.with_name('shader_map.tsv').unlink()
+        games_dir = self.root / 'builds'
+        local = games_dir / 'Example' / f'{TITLE}_build' / 'profile' / TITLE
+        local.mkdir(parents=True)
+        (local / 'game.tsv').write_text(
+            f'title_id\t{TITLE}\nbuild\tv0\t1.0.0\npackage\tv0\nshader_versions\tv0\n')
+        (local / 'shader_map.tsv').write_text(
+            f's.bin\t0\tvertex\t{VERTEX[:-2]}\ns.bin\t1\tcompute\t{COMPUTE[:-2]}\n')
+        # Add a second profile with no local shader map to verify --prune leaves it untouched.
+        other_title = '0100000000000001'
+        other = self.manifest.parent.with_name(other_title)
+        other.mkdir()
+        (other / 'game.tsv').write_text(f'title_id\t{other_title}\nname\tOther Game\nbuild\tv0\t1.0.0\npackage\tv0\n')
+        other_content = f'# Other\nC\t{"f" * 16}_b\n'
+        (other / 'pso_manifest.tsv.gz').write_bytes(gzip.compress(other_content.encode('utf-8'), compresslevel=6, mtime=0))
+
+        contaminated = (
+            '# Original header\n'
+            f'R\t{key(VERTEX)}\n'
+            f'S\t{VERTEX}\t0\n'
+            '# Inbox captures from 1.0.0.\n'
+            f'C\t{"f" * 16}_b\n'
+            f'M\t{TASK}\t{key(MESH, 4)}\n'
+            '# Inbox captures from 1.0.1.\n'
+            f'C\t{COMPUTE}\n'
+            f'C\t{COMPUTE}\n'
+            f'C\t{VERTEX}\n'
+            f'R\t{key(VERTEX, cfmt0=252)}\n'
+        )
+        self.manifest.write_bytes(gzip.compress(contaminated.encode('utf-8'), compresslevel=6, mtime=0))
+
+        preview = subprocess.run(
+            [sys.executable, self.repo / SCRIPT, '--prune', '--games-dir', str(games_dir)],
+            env=self.env, text=True, capture_output=True, check=True,
+        ).stdout
+        self.assertIn('kept 2, removed 6', preview)
+        self.assertIn('1 skipped without a shader map', preview)
+        self.assertIn('Preview: 1 manifest(s) would change.', preview)
+        self.assertEqual(self.read_manifest(), contaminated)
+
+        applied = subprocess.run(
+            [sys.executable, self.repo / SCRIPT, '--prune', '--games-dir', str(games_dir), '--apply'],
+            env=self.env, text=True, capture_output=True, check=True,
+        ).stdout
+        self.assertIn('Updated 1 manifest(s).', applied)
+        expected = (
+            '# Original header\n'
+            f'R\t{key(VERTEX)}\n'
+            '# Inbox captures from 1.0.1.\n'
+            f'C\t{COMPUTE}\n'
+        )
+        self.assertEqual(self.read_manifest(), expected)
+        self.assertEqual(self.read_manifest(other / 'pso_manifest.tsv.gz'), other_content)
+
+        again = subprocess.run(
+            [sys.executable, self.repo / SCRIPT, '--prune', '--games-dir', str(games_dir), '--apply'],
+            env=self.env, text=True, capture_output=True, check=True,
+        ).stdout
+        self.assertIn('No manifest updates.', again)
 
     def test_geometry_reader_bgv_pipelines_validate_and_deduplicate(self):
         bgv = GEOMETRY[:-2] + '_bgv'
@@ -335,7 +470,7 @@ class ImportSeeds(unittest.TestCase):
         self.assertIn('1 added, 1 duplicate', applied)
         self.assertIn('Deleted 1 inbox capture(s).', applied)
         self.assertFalse(valid_capture.exists())
-        self.assertIn(valid + '\n', self.manifest.read_text())
+        self.assertIn(valid + '\n', self.read_manifest())
 
         # Re-importing the same _bgv pipeline deduplicates against the manifest and cleans up.
         dup_capture = self.upload(valid)
@@ -356,6 +491,22 @@ class ImportSeeds(unittest.TestCase):
         self.assertIn('3 invalid pipeline, 1 missing shader, 1 stage mismatch', rejected)
         self.assertTrue(bad_capture.is_file())
 
+    def test_rejects_non_color_renderable_and_invalid_attachment_formats(self):
+        good = f'R\t{key(SECOND_VERTEX, cfmt0=55, dfmt=252)}'
+        bad_capture = self.upload(
+            good,
+            f'R\t{key(SECOND_VERTEX, cfmt0=252)}',      # Depth32Float in colour slot 0 (#3462)
+            f'R\t{key(SECOND_VERTEX, cfmt0=130)}',      # BC1 in colour slot 0
+            f'R\t{key(SECOND_VERTEX, dfmt=70)}',        # RGBA8Unorm in depth slot
+            f'R\t{key(SECOND_VERTEX, dfmt=250, sfmt=260)}',  # conflicting depth/stencil
+            f'M\t{TASK}\t{key(MESH, 4, cfmt0=252)}',    # Depth32Float in mesh colour slot 0
+        )
+        applied = self.run_import('--apply').stdout
+        self.assertIn('1 added, 5 invalid pipeline', applied)
+        self.assertIn(good + '\n', self.read_manifest())
+        self.assertNotIn(key(SECOND_VERTEX, cfmt0=252), self.read_manifest())
+        self.assertTrue(bad_capture.is_file())
+
     def test_rejected_push_keeps_capture(self):
         bare = self.init_origin()
         hook = bare / 'hooks/pre-receive'
@@ -367,5 +518,5 @@ class ImportSeeds(unittest.TestCase):
         result = self.run_import('--push', check=False)
         self.assertEqual(result.returncode, 1)
         self.assertIn('pre-receive hook declined', result.stderr)
-        self.assertIn(seed, self.manifest.read_text())
+        self.assertIn(seed, self.read_manifest())
         self.assertTrue(capture.is_file())

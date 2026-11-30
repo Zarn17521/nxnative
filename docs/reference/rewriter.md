@@ -93,7 +93,7 @@ To enroll a cut for any game's own module:
 - **Cause:** the guest's `x18` lives in the thread slot `K18`, since the Apple kernel may change the register at any instruction, and every `x18` site loads and stores the slot. The system register sites did not: `mrs x18, tpidr_el0` / `tpidrro_el0` put the value in the register only, `msr tpidr_el0, x18` stored the register into `KTLS`, and the gate for `mrs x18, cntpct_el0` / `cntvct_el0` wrote the saved `x18`, which `dm_gate` does not restore. The next `x18` site read whatever `K18` held before. `mrs x18, ctr_el0` stopped the rewrite with an assertion.
 - **Fix:** with `x18` as the register, the rewriter copies between thread slots (`site_slot_copy`: `KTLS` or `KTLR` into `K18`, `K18` into `KTLS`, the cache type constant into `K18`), carrying the value in `x15` with `x16` / `x17` for the slot addresses, all saved in the red zone; the value never passes through `x18`. The host's counter gate writes `K18` for a destination of `x18`. The other registers keep their blocks, so every other rewrite is byte-identical: none of 203 modules on hand has one of these instructions.
 - **Check:** `test_x18_sysreg.py` checks that no block names `x18`, and runs each block on a thread slot area with unicorn (optional); it fails without the fix.
-- **Found on:** The Hinokami Chronicles 2 (`0100AD80208A8000`, 1.70, SDK 22.0.0; not in the [games table](../../dm/games/README.md#games); [issue #2123](https://github.com/seedds/nxnative/issues/2123)): one `mrs x18, tpidr_el0` in `main`, at `+0x23f5ec0`. Its reporter's version of the fix ran 19 minutes into a battle; this one awaits their run.
+- **Found on:** [The Hinokami Chronicles 2](../../dm/games/0100AD80208A8000/README.md), update 1.70 with SDK 22.0.0 ([issue #2123](https://github.com/seedds/nxnative/issues/2123)). This build had one `mrs x18, tpidr_el0` at `main+0x23f5ec0`. The reporter played into a battle with their version of the fix. The shared fix still awaits a test on 1.70.
 
 ## Jump tables
 
@@ -468,6 +468,13 @@ To enroll a cut for any game's own module:
 - **Note:** the gate table takes the original instruction as a word value (`aa1303e0`), the cut table as bytes (`e00313aa`).
 
 ## Functions, unwind entries and data in text
+
+### Unwind header with no search table
+
+- **Symptom:** `KeyError: 15` while `patch_nso.py` decodes the FDE count in `.eh_frame_hdr`.
+- **Cause:** The header encodes the count and search table as omitted (`0xff`). Its PC-relative pointer still locates `.eh_frame`. The rewriter treated the omitted count as an encoded integer.
+- **Fix:** `nso_code.py` follows that pointer and walks the raw CIE and FDE records when the search table is absent. The rewriter uses the shared reader for function boundaries, code ranges and exception landing pads. The raw scan skips discarded records that resolve to the encoded field itself, an unused module entry or an empty range.
+- **Found on:** [Night in the Woods](../../dm/games/0100921006A04000/README.md) 1.0.2 `main`.
 
 ### Code before the first unwind entry is one function
 
