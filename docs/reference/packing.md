@@ -228,7 +228,7 @@
 - **Symptom:** a provisional build of LEGO Harry Potter Collection renders the launcher and UI/HUD, but 3D characters and environments are invisible in gameplay with hundreds of `[RED] shader <key> is not in the shader map` lines (only 385 shaders extracted from the NROs and `launcher.pkdswitch`).
 - **Cause:** both games store their gameplay shaders inside hash-indexed `.DATNX` archives (`harry1_dll/HARRY1.DATNX`, `HARRY1B.DATNX`, `harry2_dll/HARRY2.DATNX`, `HARRY2B.DATNX`), which `shader_split.py` did not read. A `.DATNX` archive has a 16-byte `<QQ` header (`index_offset`, `index_size`), an `<iI` index header (`version == -1`, `resource_count`), `resource_count × 24 B` records (`<QIIII`: `offset`, `marker == 0x12345678`, `stored_size`, `decoded_size`, `flags`), and `resource_count × 4 B` trailing hashes. Flags are `0x00000000` (uncompressed, `stored_size == decoded_size`) or `0x04040404` (zlib-wrapped LZHAM stream with `dict_size_log2 = 15`, Adler-32 verified, default table update rate; includes valid 7-byte streams with `decoded_size == 0`). Because the index carries hashes rather than file names, every member must be decoded and probed without mistaking accidental `CTL_MAGIC` bytes in ordinary assets for malformed shader records.
 - **Fix:** `dm/gfx/tools/datnx.py` validates and reads `.DATNX` indices and members; `dm/gfx/tools/lzham.py` compiles a cached shared library on demand from the vendored Public Domain `lzhamdecomp` sources (`dm/third_party/lzham/` and `dm/gfx/tools/lzham_api.cpp`) so no external `pylzham` install is needed. `shader_split.py` batches `.DATNX` members across workers (`datnx_jobs`, `datnx_shaders`) and scans each decoded resource with `ttdat_programs(..., strict=False)` (requiring a valid Maxwell `EXIT` scheduling stream for headerless compute candidates while keeping strict validation for CC4 `.nnx_shaders` files). `dm/tools/tool_inputs.py` tracks the LZHAM C++ sources in `shader_split_files`. `dm/tools/tests/test_split_datnx.py` covers upstream LZHAM streams (empty, shader, multi-window), error cases, `.DATNX` layout validation, probe mode, and splitter integration.
-- **Found on:** LEGO Harry Potter Collection (`010052A00B5D2000`, v1.0.2 / `v131072`, no profile; [issue #3382](https://github.com/seedds/nxnative/issues/3382)): reporter's metadata inspection and local test extracted 7,294 shaders (1,469 unique from `harry1_dll`, 5,440 from `harry2_dll`, recovering all 213 captured missing gameplay keys with `shaders 7294: ok 7294`) and reached visible, playable opening gameplay in both Years 1–4 and Years 5–7 on an M3 Pro. Retest on this self-contained implementation pending reporter confirmation.
+- **Found on:** [LEGO Harry Potter Collection](../../dm/games/010052A00B5D2000/README.md) (v1.0.2 / `v131072`, [issue #3382](https://github.com/seedds/nxnative/issues/3382)). The reporter's metadata inspection and local test extracted 7,294 shaders (1,469 unique from `harry1_dll`, 5,440 from `harry2_dll`, recovering all 213 captured missing gameplay keys with `shaders 7294: ok 7294`) and reached visible, playable opening gameplay in both Years 1–4 and Years 5–7 on an M3 Pro. The registered 1.0.1 build's shader split recovers the same shader counts with the self-contained reader.
 
 ### The shader package and the shader map come from different splits
 
@@ -365,6 +365,14 @@
 - **Found on:** the NSP folder of [The Legend of Zelda: Ocarina of Time](../../dm/games/0400486024DEC000/README.md): commit and chain unknown before; after, `786715256f37` and `ded41f8d62ed` from its app, the values the same script reports for the app, with the same 18 files in the zip. `dm/tools/tests/test_bug_report.py` covers one app, two apps, an app of another title, runtime Mac and iPhone startup logs, and data-bundle `msl` symlinks.
 
 ## IPA archives
+
+### iOS embedding rejects an alias cut in the fixups table
+
+- **Symptom:** the IPA's `gen_embed` step stops with `ValueError: dictionary update sequence element ... has length 4; 2 is required`.
+- **Cause:** the embed generator split every rewrite record into separate words and expected exactly a key and a value. `ALIAS_CUT` carries an offset, original bytes and replacement bytes after its key.
+- **Fix:** `gen_embed.py` splits each header record at its first whitespace and parses the scalar layout fields it uses. The native loader still gets the full fixups table, including every alias cut.
+- **Check:** the iOS compile and link fixture (`dm/ios/tools/build_smoke.py`) includes an `ALIAS_CUT` row alongside the layout fields.
+- **Found on:** [Trails in the Sky 1st Chapter](../../dm/games/01002C9022770000/README.md#found-on-this-game), update 1.0.6.
 
 ### AltServer cannot install a file of 2 GiB or more
 

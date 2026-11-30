@@ -3949,8 +3949,11 @@ def ue_inline_shaders(d, label, out):
     Unreal Engine 4.27 (OCTOPATH TRAVELER II: no shader code archives, each material's shaders in its .uexp, the global ones in Engine/GlobalShaderCache-SF_GLSL_SWITCH.bin) keeps them as the
     entries of FShaderMapResourceCode: the code (i32 length, then an LZ4 block, the engine's shader compression since 4.26), the raw size (i32) and the frequency (u8). Found by the LZ4 block's
     first literals, which are the record's LSLG: the token (and its literal length bytes) right in front, the length before them, and a block that decodes to exactly the raw size after it.
+    Unreal paks can also contain standalone GLSLC outputs (ACE COMBAT 7's trueSKY plugin).
     The engine combines vertex and pixel shaders per draw (separable_pairs)"""
     import zlib, lz4.block
+    if d.startswith(GLSLC_MAGIC) and glslc_layout(d, 0)[0] == len(d):
+        out.extend(glslc_shaders(d, label, need=False, offsets=(0,)))
     def take(s, at):
         rec = uepak.lslg(s)
         if not rec: red(f'{label}: the shader record at {at:#x} is not an LSLG record of the known layout')
@@ -3959,13 +3962,23 @@ def ue_inline_shaders(d, label, out):
         why = check(label, st, ctl, code)
         if why: red(f'{label}: shader at {at:#x} ({st}): {why}')
         out.append((f'{label}#UE{at:x}', st, ctl, code))
+    view = memoryview(d)
     for m in ZLIB_HEAD.finditer(d):
         i = m.start(); n = int.from_bytes(d[i - 4:i], 'little') if i >= 4 else 0
         if not 2 <= n <= len(d) - i: continue
-        z = zlib.decompressobj()
-        try: s = z.decompress(d[i:i + n])
+        # Other package data can look like a zlib header with a length in front of it.
+        # Probe in small chunks so each false match does not copy or inflate that whole span.
+        end = i + n
+        probe, head = zlib.decompressobj(), b''
+        try:
+            for pos in range(i, end, 256):
+                head += probe.decompress(view[pos:min(pos + 256, end)], 4 - len(head))
+                if len(head) == 4 or probe.eof: break
+            if head != b'LSLG': continue
+            z = zlib.decompressobj()
+            s = z.decompress(view[i:end])
         except zlib.error: continue
-        if z.eof and not z.unused_data and s[:4] == b'LSLG': take(s, i)
+        if z.eof and not z.unused_data: take(s, i)
     for m in re.finditer(b'LSLG', d):
         i = m.start(); n = int.from_bytes(d[i - 4:i], 'little') if i >= 4 else 0
         if 2 <= n <= len(d) - i and uepak.lslg(d[i:i + n]): take(d[i:i + n], i); continue
@@ -4433,11 +4446,15 @@ def unity_compute(x, base, trees):
     try:
         for cid, pid, o in unityfs.serialized_objects(x, COMMON, {unityfs.CLASS_COMPUTE_SHADER}, trees):
             for v in o['variants']:
+                # Unity's GraphicsDeviceType: Switch = 22, Switch2 = 29. An asset can also carry another renderer's code.
+                if v['targetRenderer'] not in (22, 29): continue
                 for k in v['kernels']:
+                    name = k['name']
+                    if isinstance(name, dict): name = name['name']   # Unity 5.5 FastPropertyName
                     variants = k['uniqueVariants'] if 'uniqueVariants' in k else [p['second'] for p in k['variantMap']] if 'variantMap' in k else [k]
                     for i, u in enumerate(variants):
                         if not u['code']: continue
-                        where = f'{base}#{o["m_Name"]}#{k["name"]}.{i}'
+                        where = f'{base}#{o["m_Name"]}#{name}.{i}'
                         out.extend((where, st, ctl, cd) for st, ctl, cd in unity_program(u['code'], where, 'cs'))
     except unityfs.NoTree as e:
         if not TREES: raise
