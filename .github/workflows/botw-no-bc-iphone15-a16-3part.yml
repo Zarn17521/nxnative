@@ -283,6 +283,43 @@ jobs:
           print("IPA verification passed without extracting romfs.img.")
           PY
 
+      - name: Free build intermediates before splitting IPA
+        shell: bash
+        run: |
+          set -euo pipefail
+          IPA="$RUNNER_TEMP/botw-input/ZeldaBreathOfTheWild.ipa"
+          test -s "$IPA"
+
+          # The IPA is the only build output needed from this point onward.
+          # Remove retained NSPs, extracted game data and temporary build files.
+          python3 - "$RUNNER_TEMP/botw-input" "$IPA" <<'PY'
+          import shutil
+          import sys
+          from pathlib import Path
+
+          root = Path(sys.argv[1]).resolve()
+          ipa = Path(sys.argv[2]).resolve()
+          for item in root.iterdir():
+              if item.resolve() == ipa:
+                  continue
+              if item.is_dir():
+                  shutil.rmtree(item)
+              else:
+                  item.unlink()
+          print("Removed all BOTW input/build intermediates; preserved final IPA.")
+          PY
+
+          rm -rf "$RUNNER_TEMP/botw-keys" "$RUNNER_TEMP/nx-venv"
+          rm -f "$RUNNER_TEMP/gdrive-service-account.json" "$RUNNER_TEMP/botw-env.txt"
+          rm -rf "$HOME/Library/Developer/Xcode/DerivedData"
+          rm -rf "$HOME/Library/Caches/Homebrew" "$HOME/Library/Logs/Homebrew"
+          brew cleanup -s || true
+
+          echo "========== DISK SPACE BEFORE SPLIT =========="
+          df -h /
+          df -h "$RUNNER_TEMP"
+          du -sh "$RUNNER_TEMP/botw-input" "$HOME/Library/Developer/Xcode" 2>/dev/null || true
+
       - name: Split BOTW IPA into 3 Parts
         shell: bash
         run: |
