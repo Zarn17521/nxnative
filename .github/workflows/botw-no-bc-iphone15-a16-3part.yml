@@ -52,6 +52,52 @@ jobs:
             exit 1
           fi
 
+      - name: Preflight IPA splitter before expensive build
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import hashlib
+          import tempfile
+          from pathlib import Path
+
+          # Exercise the 3-part streaming/read-position logic before the long build.
+          payload = bytes(range(256)) * 4097
+          with tempfile.TemporaryDirectory(prefix="botw-split-preflight-") as temp:
+              root = Path(temp)
+              source = root / "fixture.ipa"
+              output = root / "parts"
+              output.mkdir()
+              source.write_bytes(payload)
+              total = source.stat().st_size
+              part_size = (total + 2) // 3
+              bytes_written = 0
+              whole_hash = hashlib.sha256()
+              with source.open("rb") as src:
+                  for index in range(1, 4):
+                      destination = output / f"part-{index}.bin"
+                      remaining = min(part_size, total - bytes_written)
+                      with destination.open("wb") as dst:
+                          while remaining:
+                              data = src.read(min(8 * 1024 * 1024, remaining))
+                              if not data:
+                                  raise RuntimeError("Unexpected EOF in splitter preflight")
+                              dst.write(data)
+                              whole_hash.update(data)
+                              remaining -= len(data)
+                              bytes_written += len(data)
+                  final_position = src.tell()
+              parts = [output / f"part-{i}.bin" for i in range(1, 4)]
+              rebuilt = b"".join(part.read_bytes() for part in parts)
+              if bytes_written != total or final_position != total:
+                  raise RuntimeError("Splitter preflight size/position check failed")
+              if rebuilt != payload or hashlib.sha256(rebuilt).digest() != whole_hash.digest():
+                  raise RuntimeError("Splitter preflight reassembly/hash check failed")
+              if any(part.stat().st_size == 0 for part in parts):
+                  raise RuntimeError("Splitter preflight created an empty part")
+          print("PASS: 3-part splitter, source position, reassembly and SHA256 checks.")
+          PY
+
       - name: Select Xcode 27.2
         shell: bash
         run: |
@@ -416,6 +462,44 @@ jobs:
           path: ${{ runner.temp }}/botw-parts/BOTW-NoBC-Part-3-of-3.bin
           if-no-files-found: error
           compression-level: 0
+          retention-days: 14
+
+      - name: Capture failure diagnostics
+        if: failure()
+        shell: bash
+        run: |
+          set +e
+          REPORT="$RUNNER_TEMP/botw-failure-diagnostics.txt"
+          {
+            echo "BOTW No-BC workflow failure diagnostics"
+            echo "UTC: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+            echo "Branch: $GITHUB_REF_NAME"
+            echo "Commit: $GITHUB_SHA"
+            echo
+            echo "=== Disk ==="
+            df -h /
+            df -h "$RUNNER_TEMP"
+            echo
+            echo "=== Runner temp contents (sizes) ==="
+            du -sh "$RUNNER_TEMP"/* 2>/dev/null | sort -h | tail -40
+            echo
+            echo "=== BOTW input files ==="
+            find "$RUNNER_TEMP/botw-input" -maxdepth 2 -type f -exec ls -lh {} \; 2>/dev/null
+            echo
+            echo "=== Tool versions ==="
+            xcodebuild -version 2>&1
+            python3 --version 2>&1
+          } > "$REPORT"
+          cat "$REPORT"
+
+      - name: Upload failure diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: BOTW-NoBC-Failure-Diagnostics
+          path: ${{ runner.temp }}/botw-failure-diagnostics.txt
+          if-no-files-found: warn
+          compression-level: 6
           retention-days: 14
 
       - name: Free BOTW input space and check disk
