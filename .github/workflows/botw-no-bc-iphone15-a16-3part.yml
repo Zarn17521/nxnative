@@ -369,7 +369,10 @@ jobs:
                   )
                   print(records[-1])
 
-          if bytes_written != total or src.tell() != total:
+              # Read the final source position before the file handle closes.
+              final_position = src.tell()
+
+          if bytes_written != total or final_position != total:
               raise RuntimeError("Split size does not match original IPA size.")
 
           manifest = [
