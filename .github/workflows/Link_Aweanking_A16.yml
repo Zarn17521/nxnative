@@ -82,12 +82,12 @@ jobs:
           test -s "$RUNNER_TEMP/zelda-input/base.nsp"
           test -s "$RUNNER_TEMP/zelda-input/update.nsp"
           test -s "$RUNNER_TEMP/zelda-keys/prod.keys"
-      - name: Configure No-BC and force Render Scale 0.5
+      - name: Configure No-BC (BC1) and force Render Scale 0.5
         shell: bash
         run: |
           set -euo pipefail
           cat > "$RUNNER_TEMP/zelda-env.txt" <<'EOF'
-          DM_NO_BC_ASTC=all
+          DM_NO_BC_ASTC=bc1
           DM_RENDER_SCALE=0.5
           DM_FPS_TARGET=60
           EOF
@@ -119,7 +119,7 @@ jobs:
           test -n "$ENV_FILE"
           test -s "$ENV_FILE"
           test "$(grep -c '^[^#[:space:]]' "$ENV_FILE")" -eq 3
-          grep -qx 'DM_NO_BC_ASTC=all' "$ENV_FILE"
+          grep -qx 'DM_NO_BC_ASTC=bc1' "$ENV_FILE"
           grep -qx 'DM_RENDER_SCALE=0.5' "$ENV_FILE"
           grep -qx 'DM_FPS_TARGET=60' "$ENV_FILE"
           if grep -Eq '^DM_(OPMODE|SHOW_FPS|HDR)=' "$ENV_FILE"; then
@@ -127,14 +127,14 @@ jobs:
             exit 1
           fi
           echo "IPA verification passed."
-          echo "No-BC ASTC: ON"
+          echo "No-BC ASTC: BC1"
           echo "Render Scale: 0.5 (FORCED)"
           echo "FPS Target: 60 (FORCED)"
           echo "Console mode, FPS target, FPS counter and HDR remain launcher-controlled."
       - name: Upload IPA artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Zelda-Links-Awakening-NoBC-HDR-60FPS
+          name: Zelda-Links-Awakening-NoBC-BC1-HDR-60FPS
           path: ${{ runner.temp }}/zelda-input/ZeldaLinksAwakening.ipa
           if-no-files-found: error
           compression-level: 0
