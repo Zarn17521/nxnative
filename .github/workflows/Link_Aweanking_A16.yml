@@ -82,13 +82,13 @@ jobs:
           test -s "$RUNNER_TEMP/zelda-input/base.nsp"
           test -s "$RUNNER_TEMP/zelda-input/update.nsp"
           test -s "$RUNNER_TEMP/zelda-keys/prod.keys"
-      - name: Configure No-BC and force Render Scale 0.75
+      - name: Configure No-BC and force Render Scale 0.5
         shell: bash
         run: |
           set -euo pipefail
           cat > "$RUNNER_TEMP/zelda-env.txt" <<'EOF'
           DM_NO_BC_ASTC=all
-          DM_RENDER_SCALE=0.75
+          DM_RENDER_SCALE=0.5
           DM_FPS_TARGET=60
           EOF
           cat "$RUNNER_TEMP/zelda-env.txt"
@@ -120,7 +120,7 @@ jobs:
           test -s "$ENV_FILE"
           test "$(grep -c '^[^#[:space:]]' "$ENV_FILE")" -eq 3
           grep -qx 'DM_NO_BC_ASTC=all' "$ENV_FILE"
-          grep -qx 'DM_RENDER_SCALE=0.75' "$ENV_FILE"
+          grep -qx 'DM_RENDER_SCALE=0.5' "$ENV_FILE"
           grep -qx 'DM_FPS_TARGET=60' "$ENV_FILE"
           if grep -Eq '^DM_(OPMODE|SHOW_FPS|HDR)=' "$ENV_FILE"; then
             echo "Unexpected launcher setting found in env.txt" >&2
@@ -128,7 +128,7 @@ jobs:
           fi
           echo "IPA verification passed."
           echo "No-BC ASTC: ON"
-          echo "Render Scale: 0.75 (FORCED)"
+          echo "Render Scale: 0.5 (FORCED)"
           echo "FPS Target: 60 (FORCED)"
           echo "Console mode, FPS target, FPS counter and HDR remain launcher-controlled."
       - name: Upload IPA artifact
