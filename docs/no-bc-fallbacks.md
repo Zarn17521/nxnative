@@ -18,7 +18,7 @@ All commands run from the repository root with `GAME=010040801A4C8000` (Blasphem
 
 - **What:** compressed-alias pairs (`bcp`) are off (`bcp_on()` returns 0 under `no_bc()`: the compressed side is ASTC or decompressed); an ASTC source copied into a decompressed destination is converted (`copy_t2t_astc`); a BC texture is never attached as a render target (red line 78) and the CPU and `copy_t2b` readbacks of a GPU-written BC texture return zeros (red lines 51 and 52).
 - **Files / hooks:** `nvn_mtl.m` only: `bcp_on`, the `no_bc()` copy branch before `copy_t2t_astc`, `attach` (the "render target in a compressed texture stored decompressed" guard), the CPU readback guards.
-- **Tests:** `t_bc_alias` 65/0, `t_compressed_copy` 38/0, `t_copy_alias` 126/0, `t_alias_takeover` 48/0. Forced no-BC: `DM_TEST_NO_BC=1 ./t_bc_alias` fails 25 of 65 and `DM_TEST_NO_BC=1 ./t_compressed_copy` 6 of 38 **by design** (they assert BC3 storage and BC bytes); the other two pass.
+- **Tests:** `t_bc_alias` 65/0, `t_compressed_copy` 83/0 (the native count is expected, not yet read off a run), `t_copy_alias` 126/0, `t_alias_takeover` 48/0. Forced no-BC: `DM_TEST_NO_BC=1 ./t_bc_alias` fails 25 of 65 and `DM_TEST_NO_BC=1 ./t_compressed_copy` 15 of 83 (read off a run: the 3 old BC3 checks twice, plus 9 new BC1 / BC3 byte-exact checks of upstream's misaligned copies; the RGBA8 and RGB565 cases pass) **by design** (they assert BC3 storage and BC bytes); the other two pass.
 
 ## 3. The iOS app does not refuse a GPU without BC
 
