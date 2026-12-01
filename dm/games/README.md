@@ -37,7 +37,7 @@ Defaults may use `<ios>|<mac>` to select the platform's value before resolving a
 
 ## Games
 
-One row per profile; the notes are each profile's `README.md`. Entries marked provisional have a successful Mac playtest, with the remaining validation stated in their notes.
+One row per profile. Entries marked provisional have a successful Mac playtest. Entries marked Mac boot only were verified through startup in the development host. The linked notes record the remaining validation.
 
 **Frame rate** shows the profile's default target or a documented mode for the listed build. A dash means no setting is listed here. The [120 fps option](../../docs/settings.md#frame-rate) was tested on Mac and needs a 120 Hz display. See each game note for measured rates and test conditions.
 
@@ -51,6 +51,7 @@ One row per profile; the notes are each profile's `README.md`. Entries marked pr
 | [Ace Angler: Fishing Spirits](01007C50132C8000/README.md) | `01007C50132C8000` | 1.2.3 (provisional Mac profile) | 13.3.5 | Unity 2021.2.17f1 IL2CPP, CRIWARE | NVN | — |
 | [Ace Attorney Investigations Collection](010005501E68C000/README.md) | `010005501E68C000` | 1.0.0.2 | 17.5.3 | Unity 2022.3.17f1 IL2CPP | NVN | — |
 | [ACE COMBAT 7: SKIES UNKNOWN DELUXE EDITION](0100E3401D660000/README.md) | `0100E3401D660000` | 1.0.0 (provisional Mac profile) | 15.3.2 | Unreal Engine 4.18.2, trueSKY, CRIWARE, Wwise | NVN | [60 fps target](0100E3401D660000/README.md#frame-rate) |
+| [ACE COMBAT 7: SKIES UNKNOWN DELUXE EDITION (cartridge)](010039301B7E0000/README.md) | `010039301B7E0000` | 1.0.0 (provisional Mac profile) | 15.3.2 | Unreal Engine 4.18.2, trueSKY, CRIWARE, Wwise | NVN | [60 fps target](010039301B7E0000/README.md#frame-rate) |
 | [Advance Wars 1+2: Re-Boot Camp](0100300012F2A000/README.md) | `0100300012F2A000` | 1.0.0 (base) | 10.4.1 | Unity 2020.2.1f3 IL2CPP | NVN | — |
 | [AI: THE SOMNIUM FILES](010089B00D09C000/README.md) | `010089B00D09C000` | 1.0.1 | 6.4.2 | Unity 2017.4.17f1 IL2CPP | NVN | — |
 | [ASTRAL CHAIN](01007300020FA000/README.md) | `01007300020FA000` | 1.0.1 | 6.4.0 | PlatinumGames' engine | NVN | 60 fps target |
@@ -94,6 +95,9 @@ One row per profile; the notes are each profile's `README.md`. Entries marked pr
 | [BRAVELY DEFAULT Ⅱ](01006DC010326000/README.md) | `01006DC010326000` | 1.0.0 (base) | 10.4.0 | Unreal Engine 4.23, CRIWARE | NVN | [60 fps target](01006DC010326000/README.md#frame-rate) |
 | [Bridge Constructor Portal](010016E004796000/README.md) | `010016E004796000` | 1.1 | 8.3.2 | Unity 2019.1.14f1 IL2CPP, FMOD | NVN | — |
 | [Burnout Paradise Remastered](0100DBF01000A000/README.md) | `0100DBF01000A000` | 1.0.0 (base) | 9.3.0 | Criterion's engine | NVN | — |
+| [Cadence of Hyrule: Crypt of the NecroDancer featuring The Legend of Zelda](01000B900D8B0000/README.md) | `01000B900D8B0000` | 1.5.0 | 6.5.0 | FMOD | NVN | — |
+| [CAPCOM BEAT 'EM UP BUNDLE](010094E00B52E000/README.md) | `010094E00B52E000` | 1.0.1 | 5.4.0 | Capcom's MT Framework | NVN | — |
+| [CAPCOM FIGHTING COLLECTION](01002DD016E50000/README.md) | `01002DD016E50000` | 1.0.5 | 16.2.4 | Capcom's MT Framework | NVN | — |
 | [Captain Toad: Treasure Tracker](01009BF0072D4000/README.md) | `01009BF0072D4000` | 1.4.2 | 8.2.0 | Nintendo EPD Tokyo (`al` over sead / agl) | NVN | — |
 | [CAPTAIN TSUBASA 2: WORLD FIGHTERS](01009720213B0000/README.md) | `01009720213B0000` | 1.0.6 | 18.3.1 | Unreal Engine 5.5.4, Wwise, Bink 2 | NVN | — |
 | [Castlevania: Belmont's Curse](0100BA4026E94000/README.md) | `0100BA4026E94000` | 1.1.0 | 19.3.16 | Unity 2022.3.62f2 IL2CPP, FMOD | NVN | — |
@@ -179,6 +183,7 @@ One row per profile; the notes are each profile's `README.md`. Entries marked pr
 | [Kirby Star Allies](01007E3006DDA000/README.md) | `01007E3006DDA000` | 4.0.0a | 4.4.1 | HAL Laboratory's engine (NintendoWare) | NVN | — |
 | [L.A. Noire](0100830004FB6000/README.md) | `0100830004FB6000` | 1.2 | 1.3.1 | Team Bondi's engine (Havok, FMOD) | NVN | — |
 | [LEGO Harry Potter Collection](010052A00B5D2000/README.md) | `010052A00B5D2000` | 1.0.1 | 5.4.0 | Traveller's Tales / Double Eleven | NVN | — |
+| [LEGO MARVEL Super Heroes](01006F600FFC8000/README.md) | `01006F600FFC8000` | 1.0.1 | 9.3.1 | Traveller's Tales' engine, Havok | NVN | 60 fps target |
 | [LEGO Star Wars: The Skywalker Saga](010042D00D900000/README.md) | `010042D00D900000` | 1.10.0 | 12.3.6 | Traveller's Tales' engine | NVN | 60 fps target |
 | [Love Is All Around 2](0100D2C024D06000/README.md) | `0100D2C024D06000` | 1.16.0.223 (provisional Mac profile) | 19.3.14 | Unity 2022.3.62f1 IL2CPP, FMOD | NVN | — |
 | [Luigi's Mansion 3](0100DCA0064A6000/README.md) | `0100DCA0064A6000` | 1.4.0 | 7.3.2 | Next Level Games' engine | NVN | 60 fps target |
@@ -227,6 +232,7 @@ One row per profile; the notes are each profile's `README.md`. Entries marked pr
 | [Octopath Traveler 0](01005270232F2000/README.md) | `01005270232F2000` | 1.0.5 | 19.3.13 | Unreal Engine 5 | NVN | 60 fps target |
 | [OCTOPATH TRAVELER II](0100A3501946E000/README.md) | `0100A3501946E000` | 1.1.1 | 12.3.2 | Unreal Engine 4.27 | NVN | 60 fps target |
 | [ŌKAMI HD](0100276009872000/README.md) | `0100276009872000` | 1.0.0 (base) | 4.5.0 | Clover Studio's PS2 engine, remastered; CRIWARE | NVN | — |
+| [Opus Magnum: Complete Edition](0100BE1025DA8000/README.md) | `0100BE1025DA8000` | 1.4.1 | 20.5.19 | Unity 6000.0.58f2 IL2CPP, FMOD | NVN | — |
 | [Orbitals](040032B023CA4000/README.md) | `040032B023CA4000` | 1.1.2.0 (Switch 2) | 21.4.2 (Ounce) | Unreal Engine 5.6.1, Wwise, Bink 2 | NVN2 | — |
 | [Ori and the Blind Forest: Definitive Edition](010061D00DB74000/README.md) | `010061D00DB74000` | 1.0.2 | 8.2.0 | Unity 2018.4.1f1 IL2CPP, FMOD | NVN | — |
 | [Ori and the Will of the Wisps](01008DD013200000/README.md) | `01008DD013200000` | 1.2.1 | 9.4.0 | Unity 2018.4.24f1 IL2CPP, Wwise | NVN | — |
@@ -243,8 +249,10 @@ One row per profile; the notes are each profile's `README.md`. Entries marked pr
 | [Persona 5 Royal](01005CA01580E000/README.md) | `01005CA01580E000` | 1.0.2 | 13.3.2 | Atlus GFD / Needle (CRI middleware) | NVN | — |
 | [Persona 5 Strikers](0100801011C3E000/README.md) | `0100801011C3E000` | 1.0.0 (base) | 8.3.2 | Koei Tecmo's KTGL | NVN | [60 fps mode](0100801011C3E000/README.md#frame-rate) |
 | [Persona 5 Tactica](010087701B092000/README.md) | `010087701B092000` | 1.1.0 | 16.2.0 | Unity 2021.3.23f1 IL2CPP, CRIWARE, FMOD | NVN | 60 fps target |
+| [Phoenix Wright: Ace Attorney Trilogy](0100CB000A142000/README.md) | `0100CB000A142000` | 1.1.0 | 5.5.0 | Unity 2017.4.8f1 IL2CPP, FMOD | NVN | — |
 | [Pikmin 4](0100B7C00933A000/README.md) | `0100B7C00933A000` | 1.1.1 | 10.4.8 | Unreal Engine 4.26.2 | NVN | 60 fps target, [120 fps option](0100B7C00933A000/README.md#frame-rate) |
 | [Pokémon Brilliant Diamond](0100000011D90000/README.md) | `0100000011D90000` | 1.3.0 | 11.4.3 | Unity 2019.4.27f1 IL2CPP | NVN | 60 fps target |
+| [Pokémon Friends](010008C01E742000/README.md) | `010008C01E742000` | 1.1.5 | 19.3.11 | Unity 2022.3.62f1 IL2CPP, FMOD | NVN | — |
 | [Pokémon Legends: Arceus](01001F5010DFA000/README.md) | `01001F5010DFA000` | 1.1.1 | 11.4.0 | Game Freak's engine (between Sword's and Trinity) | NVN | — |
 | [Pokémon Legends: Z-A](0100F43008C44000/README.md) | `0100F43008C44000` | 2.0.2 | 19.3.11 | Game Freak's Trinity engine | NVN | — |
 | [Pokémon: Let's Go, Eevee!](0100187003A36000/README.md) | `0100187003A36000` | 1.0.2 | 5.4.151 | Game Freak's engine | NVN | [60 fps target on matching builds](0100187003A36000/README.md#frame-rate) |
@@ -278,6 +286,7 @@ One row per profile; the notes are each profile's `README.md`. Entries marked pr
 | [Sam & Max: The Devil's Playhouse](0100D5501857E000/README.md) | `0100D5501857E000` | 1.8.0 (provisional Mac profile) | 17.5.6 | Telltale Tool, FMOD | NVN | — |
 | [SD GUNDAM G GENERATION CROSS RAYS](010055700CEA8000/README.md) | `010055700CEA8000` | 1.6.3 | 9.4.1 | TOM CREATE's engine on CRIWARE | NVN | — |
 | [Sea of Stars](01008C0016544000/README.md) | `01008C0016544000` | 2.0.59001 | 16.2.0 | Unity 2021.3.25f1 IL2CPP | NVN | — |
+| [SEGA Genesis – Nintendo Switch Online](0100B3C014BDA000/README.md) | `0100B3C014BDA000` | 3.1.1 | 18.3.0 | Genesis emulator (Lua UI) | NVN | — |
 | [Sega Mega Drive Classics](0100F7300B24E000/README.md) | `0100F7300B24E000` | 1.0.2 | 4.5.0 | Unity 2017.4.4f1 IL2CPP | NVN | — |
 | [Shantae](0100430013120000/README.md) | `0100430013120000` | 1.0.1 | 10.4.1 | Limited Run Games' Carbon Engine | NVN / OpenGL | — |
 | [Shantae Advance: Risky Revolution](010031101D400000/README.md) | `010031101D400000` | 1.0.925387 (provisional Mac profile) | 19.3.13 | Unity 2022.3.61f1 IL2CPP, FMOD | NVN | 60 fps |
@@ -290,8 +299,11 @@ One row per profile; the notes are each profile's `README.md`. Entries marked pr
 | [Silver Pines](0100D5B026844000/README.md) | `0100D5B026844000` | 1.0.0 (base) | 21.4.7 | Unity 6000.3.15f1 IL2CPP | NVN | — |
 | [Slay the Spire](010026300BA4A000/README.md) | `010026300BA4A000` | 1.0 (base) | 7.3.2 | libGDX on MonoGame.Switch (BRUTE) | OpenGL | — |
 | [SONIC FORCES](0100111004460000/README.md) | `0100111004460000` | 1.1.0 | 1.5.0 | Hedgehog Engine 2, Havok, CRIWARE | NVN | [60 fps target](0100111004460000/README.md#frame-rate) |
+| [SONIC FORCES (01001270012B6000)](01001270012B6000/README.md) | `01001270012B6000` | 1.1.0 (Mac boot only) | 1.5.0 | Hedgehog Engine 2, Havok, CRIWARE | NVN | [60 fps target](01001270012B6000/README.md#frame-rate) |
+| [Sonic Frontiers](01004AD014BF0000/README.md) | `01004AD014BF0000` | 1.4.1 | 13.3.2 | Hedgehog Engine 2, CRIWARE | NVN | [60 fps target](01004AD014BF0000/README.md#frame-rate) |
 | [Sonic Frontiers Definitive Edition](0400921025B32000/README.md) | `0400921025B32000` | v65536 (Switch 2) | 21.4.1 (Ounce) | Hedgehog Engine 2, CRIWARE | NVN2 | — |
 | [Sonic Superstars](01008F701C074000/README.md) | `01008F701C074000` | 1.1.8 | 16.2.0 | Unity 2021.3.25f1 IL2CPP, CRIWARE, FMOD | NVN | — |
+| [SONIC X SHADOW GENERATIONS](01005EA01C0FC000/README.md) | `01005EA01C0FC000` | v131072 (Shadow 1.10, Sonic 1.01) | 17.5.3 | Hedgehog Engine 2 / Hedgehog Engine, CRIWARE | NVN | 60 fps target ([Shadow](01005EA01C0FC000/README.md#frame-rate), [Sonic](01005EA01C0FC001/README.md#frame-rate)) |
 | [South Park: The Fractured But Whole](01008F2005154000/README.md) | `01008F2005154000` | 1.05 | 3.5.1 | Ubisoft Snowdrop | NVN | 60 fps target |
 | [South Park: The Stick of Truth](010095300B6A4000/README.md) | `010095300B6A4000` | 1.01 | 4.5.0 | Obsidian's Onyx engine, Bink | NVN | [60 fps mode](010095300B6A4000/README.md#frame-rate) |
 | [Splatoon 2](01003BC0000A0000/README.md) | `01003BC0000A0000` | 5.5.2 (provisional Mac profile) | 3.4.1 | Nintendo EPD (sead / agl / gsys) | NVN | — |

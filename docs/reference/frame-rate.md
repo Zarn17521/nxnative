@@ -76,6 +76,16 @@ Frame pacing: the host's frame step, engine frame limiters, present intervals an
 - **Check:** pre-refresh Mac BOTW 1.9.0 outdoor and TOTK 1.4.3 opening-cave logs put screenshot completion beside 125–135 ms frames, with shorter submit/GPU spans and no new pipelines. Subsequent runs used post-window screenshots; a TOTK launcher smoke report recovered `game_speed: 1.0` with the corrected parser. Those runs used shader chain `fda42ce035db`, not this branch's `b3ca4b7c621f`; no fresh runtime check on this branch is claimed. The six existing benchmark behavior tests are retained, not newly executed here.
 - **Found on:** [BOTW](../../dm/games/01007EF00011E000/README.md#gpu-work) and [TOTK](../../dm/games/0100F2C0115B6000/README.md#frame-rate) on Mac routes.
 
+### A route's screenshots compared different points of the game between two runs of one revision
+
+- **Symptom:** `scripts/regress.py check` reports a screenshot `REGRESSION` between two runs of one revision when `first_frame_s` varies: on Ocarina of Time's moving title screen, `shots 350,385` landed on different points of the camera path and scored 23–24 and 31 dHash bits apart against the 12-bit tolerance on M5 Max (first frames 292–348 s), while warm runs 0.4 s apart scored 0 bits.
+- **Cause:** a route's `shots`, `reach` deadline, `window` of frame times, and run limit counted seconds from process launch, while cold NVN `pipeline prepare` runs before frame 1 with unstable duration. A shot at `N` s landed at `N - first_frame_s` of play, shifting across the title camera path, charging startup to `reach`, and cutting runs short whenever startup exceeded the route limit.
+- **Fix:** count route seconds as play time from the first presented frame in `scripts/regress.py`: `run_watched` starts the shot queue, play-time `limit`, and `frame_at` (`reach`) at the first presented frame while bounding pre-frame-1 startup separately with `start_limit` (`max(secs, --prebuild-limit)` for NVN, `secs` for VK/GL; `prebuild` stays on wall time), `smoke_run` shifts the `DM_NVN_TSV` and present-log windows by `first_frame_s`, and `smoke_context` bumps `checks` to `3` so cached process-time baselines are re-recorded. A run that presents no frame times out at `start_limit` with no shots and fails on `no frame`. What each route key counts: [The regression harness](../development.md#the-regression-harness).
+- **Check:** `python3 -m unittest dm/tools/tests/test_regress.py` (`test_shots_count_from_the_first_frame`, `test_cold_startup_exceeding_limit_waits_for_first_frame`, `test_wedged_boot_without_first_frame_stops_at_start_limit`, `test_prebuild_uses_wall_limit`, `test_smoke_run_shifts_window_and_bounds_nvn_startup`, and `smoke_context` version 3).
+- **Measurement:** M5 Max (`#3513`, `0400486024DEC000`, `regress.py check` full route): 23–24 / 31 dHash bits when `first_frame_s` varied 292–348 s vs 0 bits when `first_frame_s` was 4.8 s and 5.2 s. Apple M2 Max, macOS 27.2, `0400486024DEC000` v1.1.1 (`DM_NVN_SHOT` offline scoring with `shot_distance`): warm first frame 4.8 s vs cold empty-archive first frame 933 s scored 32 and 37 dHash bits under process time, and 0 bits both times when aligned to play time.
+- **Found on:** [The Legend of Zelda: Ocarina of Time](../../dm/games/0400486024DEC000/README.md#found-on-this-game) ([issue #3513](https://github.com/seedds/nxnative/issues/3513)).
+- **Open:** the issue's second item stands: the `dhash_bits` tolerance is a fixed 12 bits and does not widen with baseline noise.
+
 ### A thermally serious iPhone holds 30 fps
 
 - **Symptom:** on an iPhone, a game with the frame step at 60 fps drops a frame in most windows after a few minutes, and its GPU time per frame roughly doubles to triples (17-26 ms for the same scenes).
@@ -314,6 +324,14 @@ Frame pacing: the host's frame step, engine frame limiters, present intervals an
 - **Binding:** engine. The search matches the reviewed instruction sequence without a build ID or fixed address. A missing or ambiguous match leaves the engine rate alone. The desired rate remains a profile choice.
 - **Check:** the recognizer found both supplied Apollo Justice builds at different singleton addresses and declined the tested PRAGMATA and Resident Evil 4 builds. Synthetic checks cover mismatched accessor slots, mismatched step fields and repeated runtime writes that preserve the adjacent base rate.
 - **Found on:** [Apollo Justice: Ace Attorney Trilogy](../../dm/games/010020D01B890000/README.md#frame-rate).
+
+### Hedgehog Engine 2's frame clock and resolution budget
+
+- **Symptom:** Sonic Frontiers and Shadow Generations hold 30 fps while asking NVN for one refresh per present on a 60 Hz display.
+- **Cause:** the engine sets a floating-point target in its frame clock. The scheduler takes its reciprocal for the frame period, uses that period for its `SleepThread` budget, and produces the step the game loop distributes to its updates. The dynamic resolution code reads the same target to get its budget in milliseconds.
+- **Fix:** `fps_target.py` resolves the clock from its settings reset and its dynamic resolution budget. Both must identify the same writable pointer slot and field, and only one pair may qualify. The matcher recognizes resets that copy the float through either an integer or float register, and the two instruction orders in the budget calculation. The rewriter emits the existing float FPS fixups for the host's `fps_target` setting. The engine continues to own the wait, simulation step and resolution policy.
+- **Binding:** engine. The reset and reader are matched from their instructions. The game profile chooses the target, and the recognizer resolves the addresses for each executable.
+- **Found on:** [Sonic Frontiers](../../dm/games/01004AD014BF0000/README.md#frame-rate) and [Shadow Generations](../../dm/games/01005EA01C0FC000/README.md#frame-rate). Both games' base and update binaries match.
 
 ### 120 fps follows the frame step
 
