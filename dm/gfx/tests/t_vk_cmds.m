@@ -110,7 +110,7 @@ static VkFramebuffer new_fb(VkRenderPass rp, VkImageView v, uint32_t w, uint32_t
     VkFramebuffer fb; h_vkCreateFramebuffer(dev, &ci, NULL, &fb); return fb;
 }
 static void begin_pass(VkCommandBuffer cb, VkRenderPass rp, VkFramebuffer fb, uint32_t w, uint32_t h, VkSubpassContents contents) {
-    VkClearValue clear = rp->ncol ? (VkClearValue){.color = {{0, 0, 1, 1}}} : (VkClearValue){.depthStencil = {1, 0}};   // blue; depth 1 (attachment 0 is the colour or the depth)
+    VkClearValue clear = rp->sub[0].ncol ? (VkClearValue){.color = {{0, 0, 1, 1}}} : (VkClearValue){.depthStencil = {1, 0}};   // blue; depth 1 (attachment 0 is the colour or the depth)
     VkRenderPassBeginInfo bi = {.sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO, .renderPass = rp, .framebuffer = fb, .renderArea = {{0, 0}, {w, h}}, .clearValueCount = 1, .pClearValues = &clear};
     h_vkCmdBeginRenderPass(cb, &bi, contents);
 }
@@ -134,7 +134,7 @@ static VkPipeline make_pipe_with_topology(VkRenderPass rp, const VkPipelineShade
     VkDynamicState dyn[] = {VK_DYNAMIC_STATE_BLEND_CONSTANTS};
     VkPipelineDynamicStateCreateInfo dy = {.sType = VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO, .dynamicStateCount = 1, .pDynamicStates = dyn};
     VkGraphicsPipelineCreateInfo ci = {.sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO, .stageCount = nst, .pStages = st, .pInputAssemblyState = &ia, .pViewportState = &vs,
-                                       .pRasterizationState = &rs, .pMultisampleState = &ms, .pColorBlendState = rp->ncol ? &cb : NULL, .pDynamicState = blend_constant ? &dy : NULL, .renderPass = rp};
+                                       .pRasterizationState = &rs, .pMultisampleState = &ms, .pColorBlendState = rp->sub[0].ncol ? &cb : NULL, .pDynamicState = blend_constant ? &dy : NULL, .renderPass = rp};
     VkPipeline p; h_vkCreateGraphicsPipelines(dev, VK_NULL_HANDLE, 1, &ci, NULL, &p); return p;
 }
 static VkPipeline make_pipe(VkRenderPass rp, const VkPipelineShaderStageCreateInfo *st, uint32_t nst, int blend_constant) {

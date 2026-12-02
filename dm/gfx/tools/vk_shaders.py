@@ -50,7 +50,10 @@ OP_DECORATE, OP_MEMBER_DECORATE, OP_TYPE_ARRAY, OP_TYPE_RTARRAY, OP_TYPE_STRUCT 
 DEC_ARRAY_STRIDE, DEC_BINDING, DEC_SET = 6, 33, 34
 DEC_BUILTIN, DEC_LOCATION = 11, 30
 POSITION, INSTANCE_INDEX, VIEWPORT_INDEX = 0, 43, 10
-KINDS = {'ubos': 'u', 'ssbos': 'b', 'separate_images': 't', 'images': 't', 'separate_samplers': 's', 'textures': 'c'}
+# An input attachment (subpass_inputs) is a texture: spirv-cross, without framebuffer fetch, reads it with texture2d::read at the fragment's position, and the host binds the
+# descriptor's image view like a sampled image (hle_vk.m, VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT) once its subpass has its own encoder (begin_sub). Left out, it had no slot and read 0:
+# Godot's mobile tonemap subpass (TonemapShaderRD) turned Until Then's chapter 3 black
+KINDS = {'ubos': 'u', 'ssbos': 'b', 'separate_images': 't', 'images': 't', 'subpass_inputs': 't', 'separate_samplers': 's', 'textures': 'c'}
 SLOT_CLASS = {'u': 'buffer', 'b': 'buffer', 't': 'texture', 's': 'sampler', 'c': 'texture', 'p': 'buffer'}
 # Metal Feature Set Tables, buffers 0–30, textures 0–30 (Apple2/3 minimum), samplers 0–15: https://developer.apple.com/metal/Metal-Feature-Set-Tables.pdf
 METAL_BINDING_LIMITS = {'buffer': 31, 'texture': 31, 'sampler': 16}

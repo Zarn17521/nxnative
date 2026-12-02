@@ -30,9 +30,13 @@ A save from another player's emulator (Godot `user://` files: `savegame.res`, `s
 
 The DLC (`010019C023005002`, v0, 0.62 GB: one data NCA of 651 MB; the nsz check `[VERIFIED]` shows the dump is whole) mounts (`aoc2`, 75,217 entries) but its scenes fail: opening Homecoming (`scenes/_dlc_rdvt/ch1sc1a`) logs `No loader found for resource: .../ch1sc1a/assets/logo.png`, and chapter 2 (`Ch2Sc1a`) lacks `SmoothOpaqueSimple.gdshader` and the bike and motorcycle textures under `chapter_global/envi/two_wheelers`. The game then logs `Tried to change scene ... failed miserably` and `Until then...` and quits by itself. The files, and their imported copies (`.godot/imported/<name>-<md5 of the res path>.ctex`), are in neither the DLC image nor the base RomFS, on 1.0.7 or 1.0.9. 1.0.9 adds 41 files and changes 43; one is `scenes/_dlc_rdvt/ch2sc9b/scripts/Precache.gd`, none is a missing asset. Another player's emulator runs Homecoming. Not known: whether a DLC update above v0 carries them, or whether the Switch release has the same gap.
 
+## Found on this game
+
+- [Render passes of more than one subpass](../../../docs/reference/rendering.md#render-passes-of-more-than-one-subpass)
+
 ## Open
 
-- **Subpasses:** three `[RED]` lines, once each: a render pass with two subpasses, only the first is used, and a pipeline uses subpass 1 (the next subpass should draw into the first one's attachments). No visible fault is attributed to it yet.
+- **Subpasses (resolved):** chapter 3 showed a black screen with only the text (players' iPhone 15 and 13, then the Mac from one player's save at `Ch3Sc1`). Godot's mobile renderer tonemaps in subpass 1 of the scene's render pass; the layer ran only subpass 0, so the presented attachment stayed black, and the input attachment had no shader slot: [Render passes of more than one subpass](../../../docs/reference/rendering.md#render-passes-of-more-than-one-subpass). With both fixed the Mac draws the scene (the police station after Continue) and the three `[RED]` lines are gone.
 - **Audio (resolved, not a fault):** the one `[RED] AudioOut sample rate 44100` line is the game's probe: it opens a 44.1 kHz output, which fails with `0x699`, closes it, and opens the default (48 kHz) output at once (`audio #1`; `audio #2` is a second stream from `nro0`). Sound plays correctly on the iPhone (player's report, no glitches); the log shows 0 underruns. The audio session also failed once after the app was backgrounded and recovered.
 - **Swapchain size:** `surf_ext()` ignores the layer's size; `op_mode handheld` hides it. A fix would use `dm_vi_layer_size()`.
 - **Vulkan GL** still lacks the no-BC conversion.

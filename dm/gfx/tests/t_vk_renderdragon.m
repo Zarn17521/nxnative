@@ -114,7 +114,7 @@ static void check_bone_index(uint16_t index) {
     VkVertexInputBindingDescription bind = {0, 4, VK_VERTEX_INPUT_RATE_VERTEX};
     VkPipelineVertexInputStateCreateInfo vi = {.vertexBindingDescriptionCount = 1, .pVertexBindingDescriptions = &bind,
         .vertexAttributeDescriptionCount = 1, .pVertexAttributeDescriptions = &attr};
-    struct VkRenderPass_T rp = {.natt = 1, .ncol = 1, .depth = -1, .col = {0}, .res = {-1},
+    struct VkRenderPass_T rp = {.natt = 1, .nsub = 1, .sub = {{.ncol = 1, .depth = -1, .col = {0}, .res = {-1}}},
         .att = {{.fmt = VK_FORMAT_R32_UINT, .load = VK_ATTACHMENT_LOAD_OP_CLEAR, .store = VK_ATTACHMENT_STORE_OP_STORE}}};
     VkGraphicsPipelineCreateInfo gi = {.stageCount = 2, .pStages = stages, .pVertexInputState = &vi, .renderPass = &rp};
     VkPipeline pipeline = pipe_make(&gi);

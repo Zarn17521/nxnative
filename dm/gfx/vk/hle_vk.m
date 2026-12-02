@@ -443,7 +443,11 @@ struct VkDescriptorUpdateTemplate_T { uint32_t n; VkPipelineBindPoint bp; VkDesc
 struct VkPipelineLayout_T { uint32_t nset, pc_size; VkDescriptorSetLayout set[8]; uint64_t compat[8]; };   // compat: keys for the successive prefixes of the layout
 
 typedef struct { VkFormat fmt; VkAttachmentLoadOp load, sload; VkAttachmentStoreOp store, sstore; } ratt;
-struct VkRenderPass_T { uint32_t natt, ncol; ratt att[16]; int col[8], res[8], depth; };
+// One subpass's attachments (indices into att, -1 unused). first / last: the first and last subpass that uses an attachment (colour, resolve, depth / stencil or input), -1 for none:
+// its load op applies at the first, and it is stored for a later one (begin_sub)
+typedef struct { uint32_t ncol; int col[8], res[8], depth; } rsub;
+#define RP_SUBPASSES 8
+struct VkRenderPass_T { uint32_t natt, nsub; ratt att[16]; rsub sub[RP_SUBPASSES]; int8_t first[16], last[16]; };
 struct VkFramebuffer_T { uint32_t n, w, h, layers; VkImageView v[16]; };
 // Each stage's argument buffer is encoded from one set; keep its resources alive and resident once per encoder.
 typedef struct { uint8_t slot, set; __strong id<MTLArgumentEncoder> enc; VkDescriptorSet s; uint64_t gen, enc_id; __strong id<MTLBuffer> buf; __strong NSArray *keep;
@@ -1282,20 +1286,34 @@ VK(vkDestroyPipelineLayout, void, VkDevice d, VkPipelineLayout l, const VkAlloca
 VK(vkCreateRenderPass, VkResult, VkDevice d, const VkRenderPassCreateInfo *ci, const VkAllocationCallbacks *a, VkRenderPass *out) {
     (void)d; (void)a;
     if (ci->attachmentCount > 16 || !ci->subpassCount) { LOG("[vk] [RED] render pass: %u attachments, %u subpasses", ci->attachmentCount, ci->subpassCount); return VK_ERROR_OUT_OF_HOST_MEMORY; }
-    if (ci->subpassCount > 1) RED1("render pass has %u subpasses: only the first is used", ci->subpassCount);
-    VkRenderPass rp = zalloc(sizeof *rp); rp->natt = ci->attachmentCount;
+    // Each subpass is a Metal render pass of its own (begin_sub): its input attachments are textures the translated shader reads at the fragment's position (spirv-cross without
+    // framebuffer fetch), which a later encoder may read once the one that drew them has ended. Godot's mobile renderer tonemaps in subpass 1 from subpass 0's HDR colour into the
+    // image that is presented; with only subpass 0 kept, that draw went into the HDR image and the presented one stayed at its clear colour (Until Then, chapter 3: a black screen)
+    if (ci->subpassCount > RP_SUBPASSES) RED1("render pass has %u subpasses: only the first %d are used", ci->subpassCount, RP_SUBPASSES);
+    VkRenderPass rp = zalloc(sizeof *rp); rp->natt = ci->attachmentCount; rp->nsub = umin(ci->subpassCount, RP_SUBPASSES);
     for (uint32_t i = 0; i < rp->natt; i++) {
         const VkAttachmentDescription *at = &ci->pAttachments[i];
         rp->att[i] = (ratt){at->format, at->loadOp, at->stencilLoadOp, at->storeOp, at->stencilStoreOp};
+        rp->first[i] = rp->last[i] = -1;
     }
-    const VkSubpassDescription *sp = &ci->pSubpasses[0];
-    rp->ncol = umin(sp->colorAttachmentCount, 8);
-    for (uint32_t i = 0; i < rp->ncol; i++) {
-        uint32_t c = sp->pColorAttachments[i].attachment, r = sp->pResolveAttachments ? sp->pResolveAttachments[i].attachment : VK_ATTACHMENT_UNUSED;
-        rp->col[i] = c == VK_ATTACHMENT_UNUSED ? -1 : (int)c; rp->res[i] = r == VK_ATTACHMENT_UNUSED ? -1 : (int)r;
+    for (uint32_t k = 0; k < rp->nsub; k++) {
+        const VkSubpassDescription *sp = &ci->pSubpasses[k]; rsub *q = &rp->sub[k];
+        #define RP_USE(a) do { uint32_t a_ = (a); if (a_ < rp->natt) { if (rp->first[a_] < 0) rp->first[a_] = (int8_t)k; rp->last[a_] = (int8_t)k; } } while (0)
+        q->ncol = umin(sp->colorAttachmentCount, 8);
+        for (uint32_t i = 0; i < q->ncol; i++) {
+            uint32_t c = sp->pColorAttachments[i].attachment, r = sp->pResolveAttachments ? sp->pResolveAttachments[i].attachment : VK_ATTACHMENT_UNUSED;
+            q->col[i] = c == VK_ATTACHMENT_UNUSED ? -1 : (int)c; q->res[i] = r == VK_ATTACHMENT_UNUSED ? -1 : (int)r;
+            RP_USE(c); RP_USE(r);
+        }
+        q->depth = sp->pDepthStencilAttachment && sp->pDepthStencilAttachment->attachment != VK_ATTACHMENT_UNUSED ? (int)sp->pDepthStencilAttachment->attachment : -1;
+        if (q->depth >= 0) RP_USE((uint32_t)q->depth);
+        for (uint32_t i = 0; i < sp->inputAttachmentCount; i++) RP_USE(sp->pInputAttachments[i].attachment);
+        for (uint32_t i = 0; i < sp->inputAttachmentCount; i++) {   // read and drawn into by the same subpass: Metal would need framebuffer fetch for that
+            uint32_t a = sp->pInputAttachments[i].attachment; if (a == VK_ATTACHMENT_UNUSED) continue;
+            for (uint32_t j = 0; j < q->ncol; j++) if (q->col[j] == (int)a) RED1("render pass subpass %u reads colour attachment %u it draws into: not implemented", k, a);
+        }
+        #undef RP_USE
     }
-    rp->depth = sp->pDepthStencilAttachment && sp->pDepthStencilAttachment->attachment != VK_ATTACHMENT_UNUSED ? (int)sp->pDepthStencilAttachment->attachment : -1;
-    if (sp->inputAttachmentCount) RED1("input attachments not implemented");
     *out = rp; return VK_SUCCESS;
 }
 // Commands are replayed at vkQueueSubmit and pipelines copy the formats, so nothing reads a render pass after its destroy: a command buffer that recorded it may not be submitted again (Vulkan), as for framebuffers
@@ -1564,11 +1582,11 @@ static VkPipeline pipe_make(const VkGraphicsPipelineCreateInfo *ci) {
         const VkPipelineMultisampleStateCreateInfo *ms = ci->pMultisampleState;
         pd.rasterSampleCount = ms ? umax(1, ms->rasterizationSamples) : 1; pd.alphaToCoverageEnabled = ms && ms->alphaToCoverageEnable;
         VkRenderPass rp = ci->renderPass;
-        if (ci->subpass) RED1("pipeline uses subpass %u", ci->subpass);
+        const rsub *sub = &rp->sub[umin(ci->subpass, rp->nsub - 1)];   // the formats of the subpass the pipeline draws in
         const VkPipelineColorBlendStateCreateInfo *cb = ci->pColorBlendState;
         if (cb && cb->logicOpEnable && cb->logicOp != VK_LOGIC_OP_COPY) p->logic = cb->logicOp;   // reported when it draws (pre_draw): Hagi creates every pipeline of its database at boot
-        for (uint32_t i = 0; i < rp->ncol; i++) {
-            int at = rp->col[i]; if (at < 0) continue;
+        for (uint32_t i = 0; i < sub->ncol; i++) {
+            int at = sub->col[i]; if (at < 0) continue;
             const fmt_t *f = fmt_of(rp->att[at].fmt); MTLRenderPipelineColorAttachmentDescriptor *ca = pd.colorAttachments[i];
             ca.pixelFormat = f ? f->pf : MTLPixelFormatInvalid;
             if (cb && i < cb->attachmentCount) {
@@ -1582,7 +1600,7 @@ static VkPipeline pipe_make(const VkGraphicsPipelineCreateInfo *ci) {
             }
         }
         if (cb) memcpy(p->blend, cb->blendConstants, sizeof p->blend);
-        const fmt_t *df = rp->depth >= 0 ? fmt_of(rp->att[rp->depth].fmt) : NULL;
+        const fmt_t *df = sub->depth >= 0 ? fmt_of(rp->att[sub->depth].fmt) : NULL;
         p->has_depth = fmt_has_depth(df); p->has_stencil = fmt_has_stencil(df);
         if (p->has_depth) pd.depthAttachmentPixelFormat = df->pf;
         if (p->has_stencil) pd.stencilAttachmentPixelFormat = df->pf;
@@ -1684,9 +1702,9 @@ VKB(vkDestroyPipeline, void, VkDevice d, VkPipeline p, const VkAllocationCallbac
 
 // ---------- Command buffers: recording ----------
 enum { C_BRP = 1, C_ERP, C_PIPE, C_SETS, C_VB, C_IB, C_VP, C_SC, C_DRAWI, C_COPYB, C_COPYB2I, C_DRAW, C_PUSH, C_COPYI, C_COPYI2B, C_QRESET, C_QTS, C_QBEGIN, C_QEND, C_CLEARI, C_STENCIL,
-       C_DISPATCH, C_DYN, C_DRAWIND, C_FILL, C_UPDATE, C_RESOLVE, C_BLIT, C_EV, C_EXEC, C_QCOPY, C_CLEARA, C_BARRIER, C_VPC, C_SCC, C_EDS };
+       C_DISPATCH, C_DYN, C_DRAWIND, C_FILL, C_UPDATE, C_RESOLVE, C_BLIT, C_EV, C_EXEC, C_QCOPY, C_CLEARA, C_BARRIER, C_VPC, C_SCC, C_EDS, C_NSUB };
 typedef struct { uint32_t op, size; } chdr;
-typedef struct { VkRenderPass rp; VkFramebuffer fb; VkRect2D area; uint32_t nclear; VkClearValue clear[]; } c_brp;
+typedef struct c_brp_s { VkRenderPass rp; VkFramebuffer fb; VkRect2D area; uint32_t nclear; VkClearValue clear[]; } c_brp;
 typedef struct { VkPipeline p; int compute; } c_pipe;
 typedef struct { uint32_t first, n, ndyn; int compute; VkDescriptorSet s[8]; uint64_t compat[8]; uint32_t dyn[]; } c_sets;
 typedef struct { uint32_t first, n; VkBuffer b[14]; VkDeviceSize o[14]; VkDeviceSize s[14]; uint32_t smask; } c_vb;   // s/smask: strides from vkCmdBindVertexBuffers2EXT
@@ -1945,7 +1963,7 @@ VK(vkCmdClearAttachments, void, VkCommandBuffer cb, uint32_t n, const VkClearAtt
     c_cleara *c = rec(cb, C_CLEARA, sizeof *c + n * sizeof *a + nr * sizeof *r);
     c->n = n; c->rects = nr; memcpy(c->attachments, a, n * sizeof *a); memcpy(c->attachments + n, r, nr * sizeof *r);
 }
-VK(vkCmdNextSubpass, void, VkCommandBuffer cb, VkSubpassContents sc) { (void)cb; (void)sc; RED1("render passes with several subpasses not implemented: the next subpass draws into the first one's attachments"); }
+VK(vkCmdNextSubpass, void, VkCommandBuffer cb, VkSubpassContents sc) { (void)sc; rec(cb, C_NSUB, 0); }
 // Events: one serial queue runs every command in order, so a wait on an event set earlier on the queue is already met; the event's state is for the host to read
 VK(vkCreateEvent, VkResult, VkDevice d, const VkEventCreateInfo *ci, const VkAllocationCallbacks *a, VkEvent *out) {
     (void)d; (void)ci; (void)a; VkEvent e = zalloc(sizeof *e); atomic_store(&e->val, FENCE_NONE); *out = e; return VK_SUCCESS;
@@ -2045,6 +2063,7 @@ typedef struct {
     // for a copy or dispatch in the middle of the pass and is resumed (loading the attachments) at the next draw
     MTLRenderPassDescriptor *rpd; const fmt_t *rt_color[8]; MTLStoreAction st_col[8], st_d, st_s; int cut;
     VkRect2D rp_area; id<MTLTexture> rp_res[8];   // deferred partial resolves until final end_rp
+    const struct c_brp_s *rp_begin; uint32_t rp_sub;   // the vkCmdBeginRenderPass being replayed (its clear values, area, framebuffer) and the subpass running
     VkQueryPool aq; uint32_t aq_first;   // the occlusion query running (occ_start)
     uint32_t sdyn[3][2]; int sdyn_set[3], s_dirty;   // dynamic stencil compare mask / write mask / reference, front and back (C_STENCIL)
     float blend[4], bias[3], db[2], db_cur[2]; int have_blend, have_bias, have_db, db_live, d_dirty;   // dynamic blend constants, depth bias and depth bounds (C_DYN); db_live/db_cur: encoder's active bounds
@@ -2184,68 +2203,74 @@ static void resume_rp(rs_t *s) { load_rp(s); reopen_rp(s); }
 // DontCare load stores whatever the tiles held (t_vk_dontcare; docs/reference/rendering.md, "Attachments opened with LOAD_OP_DONT_CARE")
 static void clear_attachment_rects(rs_t *s, const VkClearAttachment *a, const VkClearRect *rects, uint32_t n);
 static MTLStoreAction store_a(VkAttachmentStoreOp o) { return o == VK_ATTACHMENT_STORE_OP_DONT_CARE ? MTLStoreActionDontCare : MTLStoreActionStore; }
-static void begin_rp(rs_t *s, const c_brp *c) {
+// Subpass k of the pass c begins: an attachment takes its load op at the first subpass that uses it and is loaded after that; it ends with its store op only at the last one
+// (a later subpass reads or draws into it, so until then it is stored)
+static void begin_sub(rs_t *s, const c_brp *c, uint32_t k) {
     end_blit(s); end_comp(s);
     end_rp(s, 1); s->cut = 0;
     for (int i = 0; i < 8; i++) s->rp_res[i] = nil;
-    s->rp_area = c->area;
-    VkRenderPass rp = c->rp; VkFramebuffer fb = c->fb;
+    s->rp_area = c->area; s->rp_begin = c; s->rp_sub = k;
+    VkRenderPass rp = c->rp; VkFramebuffer fb = c->fb; const rsub *sub = &rp->sub[k];
+    #define SUB_FIRST(a) (rp->first[a] == (int8_t)k)
+    #define SUB_STORE(a, op) (rp->last[a] > (int8_t)k ? MTLStoreActionStore : store_a(op))
     MTLRenderPassDescriptor *d = [MTLRenderPassDescriptor renderPassDescriptor];
     uint32_t w = fb->w, h = fb->h;
     VkClearAttachment pclears[9]; uint32_t npclear = 0;
-    for (uint32_t i = 0; i < rp->ncol; i++) {
-        int a = rp->col[i]; if (a < 0 || (uint32_t)a >= fb->n) continue;
+    for (uint32_t i = 0; i < sub->ncol; i++) {
+        int a = sub->col[i]; if (a < 0 || (uint32_t)a >= fb->n) continue;
         const ratt *at = &rp->att[a]; MTLRenderPassColorAttachmentDescriptor *ca = d.colorAttachments[i];
         ca.texture = fb->v[a]->tex; w = umin(w, (uint32_t)ca.texture.width); h = umin(h, (uint32_t)ca.texture.height);
         int full_c = fb->layers == 1 && rect_covers_tex(c->area, ca.texture, ca.level);
         s->rt_color[i] = fmt_of(at->fmt);
-        if (at->load == VK_ATTACHMENT_LOAD_OP_CLEAR && (uint32_t)a < c->nclear) {
+        if (SUB_FIRST(a) && at->load == VK_ATTACHMENT_LOAD_OP_CLEAR && (uint32_t)a < c->nclear) {
             if (full_c) { ca.loadAction = MTLLoadActionClear; ca.clearColor = fmt_clear_color(s->rt_color[i], &c->clear[a].color); }
             else { ca.loadAction = MTLLoadActionLoad; pclears[npclear++] = (VkClearAttachment){.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT, .colorAttachment = i, .clearValue.color = c->clear[a].color}; }
         } else {
             ca.loadAction = MTLLoadActionLoad;
         }
         // Preserve pixels outside renderArea when store op is DONT_CARE.
-        s->st_col[i] = full_c ? store_a(at->store) : MTLStoreActionStore;
+        s->st_col[i] = full_c ? SUB_STORE(a, at->store) : MTLStoreActionStore;
         ca.storeAction = MTLStoreActionUnknown;
-        int r = rp->res[i];
+        int r = sub->res[i];
         if (r >= 0 && (uint32_t)r < fb->n) {
             id<MTLTexture> rt = fb->v[r]->tex;
             if (full_c && rect_covers_tex(c->area, rt, 0)) {
                 ca.resolveTexture = rt;
-                s->st_col[i] = at->store == VK_ATTACHMENT_STORE_OP_DONT_CARE ? MTLStoreActionMultisampleResolve : MTLStoreActionStoreAndMultisampleResolve;
+                s->st_col[i] = SUB_STORE(a, at->store) == MTLStoreActionDontCare ? MTLStoreActionMultisampleResolve : MTLStoreActionStoreAndMultisampleResolve;
             } else {
                 s->st_col[i] = MTLStoreActionStore;
                 s->rp_res[i] = rt;
             }
         }
     }
-    if (rp->depth >= 0 && (uint32_t)rp->depth < fb->n) {
-        int a = rp->depth; const ratt *at = &rp->att[a]; const fmt_t *f = fmt_of(at->fmt); id<MTLTexture> t = fb->v[a]->tex;
+    if (sub->depth >= 0 && (uint32_t)sub->depth < fb->n) {
+        int a = sub->depth; const ratt *at = &rp->att[a]; const fmt_t *f = fmt_of(at->fmt); id<MTLTexture> t = fb->v[a]->tex;
         w = umin(w, (uint32_t)t.width); h = umin(h, (uint32_t)t.height);
         int full_ds = fb->layers == 1 && rect_covers_tex(c->area, t, 0);
         VkImageAspectFlags ds_partial = 0;
         if (fmt_has_depth(f)) {
-            if (at->load == VK_ATTACHMENT_LOAD_OP_CLEAR && (uint32_t)a < c->nclear) {
+            if (SUB_FIRST(a) && at->load == VK_ATTACHMENT_LOAD_OP_CLEAR && (uint32_t)a < c->nclear) {
                 if (full_ds) { d.depthAttachment.loadAction = MTLLoadActionClear; d.depthAttachment.clearDepth = c->clear[a].depthStencil.depth; }
                 else { d.depthAttachment.loadAction = MTLLoadActionLoad; ds_partial |= VK_IMAGE_ASPECT_DEPTH_BIT; }
             } else {
                 d.depthAttachment.loadAction = MTLLoadActionLoad;
             }
-            d.depthAttachment.texture = t; s->st_d = full_ds ? store_a(at->store) : MTLStoreActionStore; d.depthAttachment.storeAction = MTLStoreActionUnknown;
+            d.depthAttachment.texture = t; s->st_d = full_ds ? SUB_STORE(a, at->store) : MTLStoreActionStore; d.depthAttachment.storeAction = MTLStoreActionUnknown;
         }
         if (fmt_has_stencil(f)) {
-            if (at->sload == VK_ATTACHMENT_LOAD_OP_CLEAR && (uint32_t)a < c->nclear) {
+            if (SUB_FIRST(a) && at->sload == VK_ATTACHMENT_LOAD_OP_CLEAR && (uint32_t)a < c->nclear) {
                 if (full_ds) { d.stencilAttachment.loadAction = MTLLoadActionClear; d.stencilAttachment.clearStencil = c->clear[a].depthStencil.stencil; }
                 else { d.stencilAttachment.loadAction = MTLLoadActionLoad; ds_partial |= VK_IMAGE_ASPECT_STENCIL_BIT; }
             } else {
                 d.stencilAttachment.loadAction = MTLLoadActionLoad;
             }
-            d.stencilAttachment.texture = t; s->st_s = full_ds ? store_a(at->sstore) : MTLStoreActionStore; d.stencilAttachment.storeAction = MTLStoreActionUnknown;
+            d.stencilAttachment.texture = t; s->st_s = full_ds ? SUB_STORE(a, at->sstore) : MTLStoreActionStore; d.stencilAttachment.storeAction = MTLStoreActionUnknown;
         }
         if (ds_partial) pclears[npclear++] = (VkClearAttachment){.aspectMask = ds_partial, .clearValue.depthStencil = c->clear[a].depthStencil};
     }
-    if (!rp->ncol && rp->depth < 0) { d.renderTargetWidth = fb->w; d.renderTargetHeight = fb->h; d.defaultRasterSampleCount = 1; }
+    #undef SUB_FIRST
+    #undef SUB_STORE
+    if (!sub->ncol && sub->depth < 0) { d.renderTargetWidth = fb->w; d.renderTargetHeight = fb->h; d.defaultRasterSampleCount = 1; }
     if (s->sq->vis) {
         d.visibilityResultBuffer = s->sq->vis;
         d.visibilityResultType = MTLVisibilityResultTypeAccumulate;   // Reset clears earlier encoders' slots too; the submit initialized this buffer to zero
@@ -2261,8 +2286,15 @@ static void begin_rp(rs_t *s, const c_brp *c) {
     // Dynamic viewport and scissor persist across render passes within a command buffer, as in Vulkan; the render target's size stands in only until the game sets them.
     // Resetting them at every pass drew Super Mario Galaxy's handheld UI 1.5x too big: it sets a 1280x720 viewport once and then draws through several passes into its 1920x1080 swapchain
     s->vp_dirty = s->sc_dirty = 1;
-    g_n_pass++;
+    if (!k) g_n_pass++;
     occ_start(s);
+}
+static void begin_rp(rs_t *s, const c_brp *c) { begin_sub(s, c, 0); }
+// vkCmdNextSubpass: the subpass running ends with its store actions (an attachment a later subpass uses is stored) and the next begins on the same framebuffer
+static void next_sub(rs_t *s) {
+    const c_brp *c = s->rp_begin;
+    if (!c || !s->rpd || s->rp_sub + 1 >= c->rp->nsub) { RED1("vkCmdNextSubpass past the render pass's last subpass"); return; }
+    begin_sub(s, c, s->rp_sub + 1);
 }
 // Bind the resources a shader's table row lists, for one stage (ST_*)
 static void put_buf(rs_t *s, int st, id<MTLBuffer> b, NSUInteger off, NSUInteger i) {
@@ -3276,7 +3308,8 @@ static void replay_ops(rs_t *s, VkCommandBuffer cb) {
         const chdr *h = (const chdr *)(cb->buf + o); const void *c = h + 1; o += h->size; s->cmd = h;
         switch (h->op) {
             case C_BRP: begin_rp(s, c); break;
-            case C_ERP: end_rp(s, 1); s->cut = 0; s->rpd = nil; break;
+            case C_ERP: end_rp(s, 1); s->cut = 0; s->rpd = nil; s->rp_begin = NULL; break;
+            case C_NSUB: next_sub(s); break;
             case C_PIPE: { const c_pipe *x = c; if (x->compute) s->cpipe = x->p; else s->pipe = x->p; break; }
             case C_SETS: {
                 const c_sets *x = c; uint32_t k = 0; replay_set *sets = x->compute ? s->cset : s->set;
