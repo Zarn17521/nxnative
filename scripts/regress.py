@@ -166,8 +166,8 @@ def sh(cmd, **kw):
     return subprocess.run([str(c) for c in cmd], **kw)
 
 
-def git(*a, cwd=REPO):
-    r = sh(['git', *a], cwd=cwd)
+def git(*a, cwd=None):
+    r = sh(['git', *a], cwd=REPO if cwd is None else cwd)
     if r.returncode: raise HarnessError(f'git {" ".join(a)}: {r.stderr.strip()[-300:]}')
     return r.stdout.strip()
 
@@ -213,24 +213,50 @@ def check_disk(min_gb, clean=False):
 class Tree:
     """One revision checked out into <root>/trees/<id>: a commit, or this checkout's working tree (a stash commit of its tracked changes, its untracked files copied over)"""
     def __init__(self, rev):
-        self.rev, self.dirty, untracked = rev, False, []
+        self.rev, self.dirty, untracked, udigest = rev, False, [], ''
         if rev == 'worktree':
             head = git('rev-parse', 'HEAD')
             status = git('status', '--porcelain', '--untracked-files=all')
             self.sha = (git('stash', 'create') or head) if status else head
             untracked = [u for u in git('ls-files', '--others', '--exclude-standard', '-z').split('\0') if u]
             self.dirty = bool(status)
-            self.id = self.sha[:12] + ('-u' + digest([REPO / u for u in untracked], root=REPO)[:8] if untracked else '')
+            udigest = digest([REPO / u for u in untracked], root=REPO) if untracked else ''
+            self.id = self.sha[:12] + (f'-u{udigest[:8]}' if udigest else '')
             self.commit = head
         else:
             self.sha = git('rev-parse', '--verify', rev + '^{commit}'); self.id = self.sha[:12]; self.commit = self.sha
         self.path = ROOT / 'trees' / self.id
-        if not (self.path / '.git').exists():
-            shutil.rmtree(self.path, ignore_errors=True); self.path.parent.mkdir(parents=True, exist_ok=True)
-            sh(['git', 'worktree', 'prune'], cwd=REPO)
-            git('worktree', 'add', '--detach', str(self.path), self.sha)
-            for u in untracked:
-                (self.path / u).parent.mkdir(parents=True, exist_ok=True); shutil.copy2(REPO / u, self.path / u)
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        lock_path = self.path.parent / f'{self.id}.lock'
+        marker = self.path.parent / f'{self.id}.ready'
+        with open(lock_path, 'a+') as lk:
+            fcntl.flock(lk, fcntl.LOCK_EX)
+            ready = (self.path / '.git').exists()
+            if ready and untracked:
+                try: ready = marker.read_text().strip() == udigest
+                except OSError: ready = False
+            if not ready:
+                marker.unlink(missing_ok=True)
+                tmp = marker.with_name(marker.name + '.part')
+                try:
+                    shutil.rmtree(self.path, ignore_errors=True)
+                    sh(['git', 'worktree', 'prune'], cwd=REPO)
+                    git('worktree', 'add', '--detach', str(self.path), self.sha)
+                    for u in untracked:
+                        dst = self.path / u
+                        dst.parent.mkdir(parents=True, exist_ok=True)
+                        shutil.copy2(REPO / u, dst)
+                    if untracked:
+                        got = digest([self.path / u for u in untracked], root=self.path)
+                        if got != udigest:
+                            raise HarnessError(f'{self.id}: untracked snapshot changed while copying ({got[:8]} != {udigest[:8]})')
+                        tmp.write_text(udigest + '\n')
+                        os.replace(tmp, marker)
+                except BaseException:
+                    tmp.unlink(missing_ok=True)
+                    shutil.rmtree(self.path, ignore_errors=True)
+                    sh(['git', 'worktree', 'prune'], cwd=REPO)
+                    raise
 
     def py(self, code, env=None, stdin=None):   # a Python snippet run in the tree (its own modules)
         r = sh([sys.executable, '-c', code], cwd=self.path, env=env, input=stdin)
@@ -720,12 +746,23 @@ def chain_build_locked(tree, g, a, v, inp, key, out):
 NVN_HASHES = 3   # how nvn_manifest hashes; a reused manifest of another number is hashed again from its outputs (2: variant reflections without the chain stamps; 3: each shader's losses)
 
 
-def refl_canon(p):
-    """A reflection's JSON without the chain stamps (chain, chain_metal, chain_compiler), which every chain change rewrites; None when it does not read"""
+def refl_load(p):
+    """Parse a reflection's JSON dict, or None when it does not read or is malformed"""
     try: j = json.loads(rfs.Path(p).read_bytes())
     except (OSError, ValueError): return None
-    for k in ('chain', 'chain_metal', 'chain_compiler'): j.pop(k, None)
-    return json.dumps(j, sort_keys=True).encode()
+    return j if isinstance(j, dict) else None
+
+
+def refl_canon_obj(j):
+    """Canonical JSON bytes of a parsed reflection dict without the chain stamps (chain, chain_metal, chain_compiler)"""
+    if j is None: return None
+    clean = {k: v for k, v in j.items() if k not in ('chain', 'chain_metal', 'chain_compiler')}
+    return json.dumps(clean, sort_keys=True).encode()
+
+
+def refl_canon(p):
+    """A reflection's JSON without the chain stamps (chain, chain_metal, chain_compiler), which every chain change rewrites; None when it does not read"""
+    return refl_canon_obj(refl_load(p))
 
 
 def refl_hash(p):
@@ -733,11 +770,15 @@ def refl_hash(p):
     return j and hashlib.sha256(j).hexdigest()[:16]
 
 
-def refl_losses(p):
+def refl_losses_obj(j):
     """{deleted: {type: the accesses the translator deleted}, lost: {name: 1 for each entry point the library built without}}, each only when there are some (shader_regressions.losses)"""
-    try: deleted, lost = shader_regressions.losses(json.loads(rfs.Path(p).read_bytes()))
-    except (OSError, ValueError): return {}
+    if j is None: return {}
+    deleted, lost = shader_regressions.losses(j)
     return {**({'deleted': dict(deleted)} if deleted else {}), **({'lost': dict(lost)} if lost else {})}
+
+
+def refl_losses(p):
+    return refl_losses_obj(refl_load(p))
 
 
 def nvn_manifest(lib, jobs):
@@ -751,7 +792,11 @@ def nvn_manifest(lib, jobs):
         k = r['key']; names = sorted(files.get(k, ()))
         e = {'st': r['st'], **({'err': r['err'][:160]} if r['st'] != 'ok' else {})}
         if (lib / f'{k}_b.metal').is_file(): e['msl'] = sha256_file(lib / f'{k}_b.metal').hexdigest()[:16]
-        if (lib / f'{k}_b.json').is_file(): e.update(refl=refl_hash(lib / f'{k}_b.json'), **refl_losses(lib / f'{k}_b.json'))
+        base_refl = lib / f'{k}_b.json'
+        if base_refl.is_file():
+            j = refl_load(base_refl)
+            canon = refl_canon_obj(j)
+            e.update(refl=canon and hashlib.sha256(canon).hexdigest()[:16], **refl_losses_obj(j))
         var = [n for n in names if n not in (f'{k}_b.metal', f'{k}_b.json', f'{k}_b.metallib')]
         if var:
             h = hashlib.sha256()
@@ -958,9 +1003,7 @@ def build_modules_key(patched):
 
 
 def modules_complete(dst, names, has_nro):
-    if not (dst / '.done').is_file(): return False
-    if (dst / 'nro.tsv').is_file() != has_nro: return False
-    return all((dst / f'{m}.{ext}').is_file() for m in names for ext in ('patched.bin', 'fixups.tsv', 'gates.tsv'))
+    return (dst / '.done').is_file() and tool_inputs.rewrite_outputs_complete(dst, names, has_nro)
 
 
 def modules_for(tree, g, rewrite, jobs):
@@ -1013,6 +1056,10 @@ def modules_for(tree, g, rewrite, jobs):
         )
     except proc_group.ParallelError as e:
         raise HarnessError(f'{g.id}: patch_nso.py of {tree.id} failed on {e.item} (see {e.log})') from None
+    missing = tool_inputs.missing_rewrite_outputs(tmp, src, has_nro)
+    if missing:
+        shutil.rmtree(tmp, ignore_errors=True)
+        raise HarnessError(f'{g.id}: patch_nso.py of {tree.id} finished without expected outputs: {", ".join(missing)}')
     (tmp / '.done').write_text('')
     if dst.exists():
         if modules_complete(dst, src, has_nro):

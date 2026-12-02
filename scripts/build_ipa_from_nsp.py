@@ -4,7 +4,7 @@
 #   → split out the shaders and check them against the profile's tables (shader_split.py) (a Vulkan game without SPIR-V files, Super Mario Galaxy, boots the same way to capture the SPIR-V shaders it generates;
 #   a game with Trinity packs, Pokémon Legends: Z-A, has them decoded for the split by its own Oodle decoder, run in the Mac host's tool mode)
 #   → iOS shader libraries (dmsh_build.py) → build_ipa.sh. A Vulkan game (main imports Vulkan, not NVN: Hades) skips the NVN shader steps: vk_shaders.py translates its SPIR-V shaders instead.
-#   Which of these steps a game needs follows from its files (dm/games/profile_guess.py shader_sources), not from its profile. A game with no matching profile is surveyed (<NSP folder>/<title ID>_survey/survey.md), then gets a provisional profile guessed from
+#   The game files and recorded runtime captures determine the shader steps (dm/games/profile_guess.py shader_sources). A game with no matching profile is surveyed (<NSP folder>/<title ID>_survey/survey.md), then gets a provisional profile guessed from
 #   the survey (<build folder>/profile/<title ID>/, the build folder being <NSP folder>/<title ID>_build unless --work-dir names another; outside the repository, found through DM_GAMES_DIR) and a best-effort IPA that may not boot; SURVEY_ONLY / --survey-only stops after the survey.
 # PLATFORM = 'mac' / --platform mac is a development option (the Mac is the development host, not a platform for players): the same steps up to the shaders, but only the Mac's
 #   (the shader build without IOSOUT, a Vulkan or GL game's libraries without --ios), then the Mac host for the profile and the button-icon font; no iOS shaders, Xcode project or IPA.
@@ -39,11 +39,14 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "dm/tools"))
 import romfs as rfs
 import romfs_image
-from tool_inputs import python_tool_files, shader_split_files
+from tool_inputs import missing_rewrite_outputs, python_tool_files, rewrite_outputs_complete, shader_split_files
+import basil_defaults
 import feral_defaults
 import kt_defaults
+import ue3_defaults
 import proc_group   # a tool's run in a process group of its own, stopped whole
 import run_saves   # cloud saves off for the build's host runs (tool_env, the prebuild)
+import exefs_patch   # ExeFS code patches of mods (IPS, IPS32, pchtxt) baked into modules before rewriting
 import nso   # the code module loader: nso.Error is a damaged module (its file cut short or not what its header says)
 import tree_tar   # one file in place of a build's folders of many small files
 import shader_lib   # the shader libraries as one file, read in place
@@ -78,6 +81,7 @@ LANGUAGE = ''                           # game language, a code or a name: 'ja',
                                         #   DM_LANG=<code> in the app's Documents/env.txt changes it without a rebuild
 KEEP_EXTRACTED = True                   # keep the extracted game files after the IPA is built (saves extraction next time; as big as the game files); False deletes them
 DM_ENV_FILE = ''                        # optional: environment switches for a diagnostic build (one KEY=VALUE per line)
+EXEFS_PATCHES = ''                      # optional: colon-separated folders of Atmosphère/IPSwitch ExeFS code patches (*.ips, *.pchtxt) baked into modules before rewriting (first folder wins)
 SEEN_SHADERS = False                    # PLATFORM 'mac' / 'mac-app': build only the shaders the profile's playtests used (shader_seen.tsv) and those the last runs' logs reported missing, not the whole map; areas the list does not cover draw without the rest until this runs again
 PREBAKE = True                          # PLATFORM 'mac-app', NVN games: also make the prewarm list's pipelines here, on this Mac (the host's prebuild tool, DM_PSO_PREBUILD=tool), and bundle them with the app after the pipeline archive,
                                         #   so the app's first start builds none (Ocarina of Time, 40,000-line list: about 6,400 bases, 450-475 s on an M5 Max); minutes to hours when its inputs changed, about 1.3 GB more app for that game; False = the app builds them on its first start
@@ -1033,6 +1037,7 @@ def survey(nsp_dir, app, fam, keys, repo, py, env):
     if rom['mags']['Trinity pack']: notes.append('Trinity packs (Game Freak, arc/data.trpfs with its index data.trpfd): the shaders are BNSH inside Oodle Mermaid streams; shader_split.py decodes them with the game\'s own OodleLZ_Decompress in the Mac host, which dm/host/hle_oodle.c finds by the library\'s name string')
     elif rom['mags']['PlatinumGames PKZ']: notes.append('PlatinumGames PKZ archives (pkzl; Bayonetta 3): DAT archives inside, compressed per entry (OodleKraken, ZStandard or None); the shaders are shader objects (VSO / PSO / CSO …) in DATs, which shader_split.py reads (pkz_entries, pg_shader), Oodle Kraken through the game\'s own streaming decoder in the Mac host (dm/host/hle_oodle.c)')
     elif rom['mags']['RE Engine PAK']: notes.append('RE Engine PAK archives (KPKA; Capcom: Monster Hunter Rise, Ghost Trick, PRAGMATA): file names only as hashes, entries zstd / deflate, PRAGMATA\'s large ones in a block table; the shaders are SDF definitions inside them, which kpka.py reads')
+    elif rom['mags']['id Tech IDCL']: notes.append('id Tech .resources archives (IDCL version 12): the split checks the directory for render programs and decodes their compressed entries with the game\'s Oodle decoder')
     elif rom['mags']['MT Framework ARC']: notes.append('MT Framework ARC archives (Capcom, The Great Ace Attorney Chronicles): the shaders are in a shader package (SPK) inside one of them, which shader_split.py reads (mtarc_members, mtspk_shaders)')
     elif rom['mags']['Bezel Engine archive']: notes.append('NintendoWare Bezel Engine archives (.bea, magic SCNE; Big Brain Academy: Brain vs. Brain): every entry is a zstd frame, and the shaders are BNSH in their .bfsha entries, which shader_split.py reads (bea_members)')
     elif rom['mags']['CRI CPK'] and not F['glslc']: notes.append('CRI CPK archives (Bayonetta 2; Vanillaware\'s and Atlus\'s games keep their shaders elsewhere): files compressed one by one with CRILAYLA; shader_split.py decodes every entry (dm/gfx/tools/cpk.py, cpk_jobs) and scans it as a loose file (Bayonetta 2: BNSH files in PlatinumGames DAT archives)')
@@ -1605,21 +1610,21 @@ def extract_nup(ex, name, k, base, app, n, total=None):   # one version of a NUP
     return dst
 
 
-def build_sources(repo, game, mods):
+def build_sources(repo, game, mods, *, captured_gl=False):
     """How an extraction's shaders are got (profile_guess.py build_sources, from its ExeFS and RomFS and the modules the profile loads), kept beside its RomFS image as RomFS.img.sources
-    while the image (its size and time, as check_formats takes it), the code modules, the module list and the readers are the same: it reads the head of every file of the RomFS,
+    while the image (its size and time, as check_formats takes it), the code modules, the module list, the capture evidence and the readers are the same: it reads the head of every file of the RomFS,
     several times over, which was 19 s of every build of Ocarina of Time (186,583 files), the builds that reuse every stage included. A RomFS in a folder is read each time"""
     exefs, img, memo = game / 'ExeFS', game / 'RomFS.img', game / 'RomFS.img.sources'
     key = None
     if img.is_file():
         st = img.stat()
-        key = fingerprint('sources 1', f'{st.st_size} {st.st_mtime_ns}', ('files', sorted(p for p in exefs.iterdir() if p.is_file())), list(mods),
+        key = fingerprint('sources 1', f'{st.st_size} {st.st_mtime_ns}', ('files', sorted(p for p in exefs.iterdir() if p.is_file())), list(mods), str(captured_gl),
                           ('files', python_tool_files(repo, 'dm/games/profile_guess.py', ('dm/games', 'dm/tools', 'dm/gfx/tools'))))
         try:
             k, _, text = memo.read_text().partition('\n')
             if k == key: return {name: tuple(v) for name, v in json.loads(text).items()}
         except (OSError, ValueError, AttributeError, TypeError): pass
-    src = pg.build_sources(exefs, rfs.source(game), mods)
+    src = pg.build_sources(exefs, rfs.source(game), mods, captured_gl=captured_gl)
     try: text = json.dumps(src) if key and json.loads(json.dumps(src)) == {name: list(v) for name, v in src.items()} else None   # only what reads back as it was
     except (TypeError, ValueError): text = None   # a value JSON cannot hold: found again each time
     with contextlib.suppress(OSError):
@@ -1651,23 +1656,42 @@ def dlc_decoder_sources(repo, work, game, dlc_roms):
     return src
 
 
+def _parse_formats_stamp(lines, ident):
+    if not lines or lines[0] != ident:
+        return None
+    bad = []
+    for ln in lines[1:]:
+        cols = ln.split('\t')
+        if len(cols) != 3 or not cols[1].isdigit():
+            return None
+        try: bytes.fromhex(cols[2])
+        except ValueError: return None
+        bad.append(cols)
+    return bad
+
+
 def check_formats(dirs):
     """Each extracted image's files whose bytes do not start as their names promise (romfs_image.format_mismatches: a .zs file that is not a zstd stream) stop the build, as a damaged
     NSP does: a NUP or a dump folder carries no NCA hashes, so this is where its damage shows. ALLOW_DAMAGED lists them and goes on. A NUP of Ocarina of Time held three .zs
     textures beginning with 12,288 zero bytes; the game asked for one again on every pass of its background loader (412% CPU on the Mac; PR #1530). The result is kept beside
-    the image (RomFS.img.formats) with its size and time, so an unchanged image is not read again (Ocarina of Time: 102,185 .zs files, 16 s from a USB SSD)"""
-    import romfs_image
+    the image (RomFS.img.formats) with its file identity, so an unchanged image is not read again (Ocarina of Time: 102,185 .zs files, 16 s from a USB SSD)"""
     for ver, img in ((ver, img) for ver, d in dirs.items() for img in [d / 'RomFS.img', *sorted((d / pack_nup.PROGRAMS).glob('*.img'))]):   # the other programs' RomFS too
         stamp = img.with_name(img.name + '.formats')
         if img.parent.name == pack_nup.PROGRAMS: ver = f'{ver} program {img.stem}'
-        st = img.stat(); ident = f'{st.st_size} {st.st_mtime_ns}'
+        before = romfs_image.file_identity(img)
+        ident = json.dumps(before)
         try: lines = stamp.read_text().splitlines()
         except OSError: lines = []
-        if lines and lines[0] == ident: bad = [ln.split('\t') for ln in lines[1:]]
-        else:
+        bad = _parse_formats_stamp(lines, ident)
+        if bad is None:
             PROG.add(1); PROG.stage(f'check {ver} files', step='reading file heads', unit='files')
             bad = [(p, str(size), head.hex()) for p, size, head in romfs_image.format_mismatches(img, lambda done, total: PROG.set(done=done, total=total))]
-            stamp.write_text('\n'.join([ident] + ['\t'.join(b) for b in bad]) + '\n')
+            try: after = romfs_image.file_identity(img)
+            except OSError: after = None
+            if after != before:
+                PROG.end(ok=False)
+                raise BuildError(f'{ver}: RomFS image changed while checking file formats: {img}')
+            atomic_text(stamp, '\n'.join([ident] + ['\t'.join(b) for b in bad]) + '\n')
             PROG.end(f'{len(bad)} damaged' if bad else 'ok')
         if not bad: continue
         rows = '\n'.join(f'  {p} ({int(size):,} bytes, starts {head or "(nothing)"})' for p, size, head in bad[:20]) + (f'\n  … {len(bad) - 20} more' if len(bad) > 20 else '')
@@ -1699,7 +1723,10 @@ def extract_dump(ex, name, src, app, total=None):   # one version of a dump fold
 def packed_romfs(repo, game, app):
     source = rfs.source(game)
     profile = repo / 'dm/games' / f'{app:016X}'
-    for name, adapter in (('feral_defaults.tsv', feral_defaults), ('kt_defaults.tsv', kt_defaults)):
+    for name, adapter, path in (('feral_defaults.tsv', feral_defaults, feral_defaults.PATH),
+                                ('kt_defaults.tsv', kt_defaults, kt_defaults.PATH),
+                                ('basil_defaults.tsv', basil_defaults, None),
+                                ('ue3_defaults.tsv', ue3_defaults, None)):
         rules = profile / name
         if rules.is_file():
             break
@@ -1716,27 +1743,38 @@ def packed_romfs(repo, game, app):
     inputs = fingerprint(source_id, ('files', [rules, Path(adapter_src), Path(romfs_image.__file__)]))
     if dst.is_file() and reused(stamp, fingerprint(inputs, romfs_image.file_identity(dst))) is not None:
         return rfs.Path(dst)
+    count = len(settings) - (path is None)
     try:
+        if adapter is ue3_defaults:
+            paths = ue3_defaults.archive_paths(source, settings)
+        else:
+            paths = [path if path is not None else basil_defaults.archive_path(settings)]
         image = rfs.Image(source)
-        key = image.find(adapter.PATH)
-        if image.entry(key)[-2:] != (1, 0):
-            raise ValueError('the game specification is not an intact file')
-        data = (source / adapter.PATH).read_bytes()
-        updated = adapter.apply(data, settings)
-    except (FileNotFoundError, ValueError) as error:
-        say(f'[RED] Cannot set native defaults in {adapter.PATH} ({error}). Using the original game image.')
+        changes = []
+        for path in paths:
+            key = image.find(path)
+            if image.entry(key)[-2:] != (1, 0):
+                raise ValueError('the game specification is not an intact file')
+            data = (source / path).read_bytes()
+            updated = adapter.apply(data, settings)
+            if updated != data:
+                changes.append((key, updated))
+    except (FileNotFoundError, NotADirectoryError, ValueError) as error:
+        say(f'[RED] Cannot set native defaults in {path or rules.name} ({error}). Using the original game image.')
         return source
-    if updated == data:
+    if not changes:
         return source
     with tempfile.TemporaryDirectory(prefix='romfs-defaults-', dir=game) as tmp:
         staged = Path(tmp) / dst.name
         pack_dump.clone(source, staged)
         if romfs_image.file_identity(source) != source_id:
             raise BuildError(f'RomFS changed while preparing game defaults: {source}')
-        romfs_image.replace_file(rfs.Image(staged), key, updated)
+        for key, updated in changes:
+            romfs_image.replace_file(rfs.Image(staged), key, updated)
         os.replace(staged, dst)
     atomic_text(stamp, fingerprint(inputs, romfs_image.file_identity(dst)) + '\n')
-    say(f'game defaults: applied {len(settings)} native settings in {adapter.PATH}')
+    location = paths[0] if len(paths) == 1 else f'{len(paths)} config archives'
+    say(f'game defaults: applied {count} native settings in {location}')
     return rfs.Path(dst)
 
 
@@ -1799,14 +1837,20 @@ def extract_aoc(nx, keys, repo, work, app, fam, logs):
             try: rfs.Image(img)
             except (OSError, ValueError, struct.error) as e: raise BuildError(f'{img}: invalid DLC RomFS image ({e})') from e
         return out
-    if not fam['dlc']: return None
+    if not fam['dlc']:
+        # Source inputs no longer carry DLC: retire any cached extraction so later repacks, bench.py and regress.py do not mount removed DLC.
+        for stale in ('aoc', 'aoc.key', 'aoc.partial', 'aoc.old.partial', 'aoc.sources'):
+            rmtree(work / stale)
+        return None
     if fam.get('nup'):
+        rmtree(work / 'aoc.key')
         PROG.stage('unpack DLC', step='unpacking')
         try: pack_nup.pack_dlc(fam['nup'], app, {tid: k for tid, _, k in fam['dlc']}, work / 'aoc', say=lambda s: None)
         except pack_nup.Error as e: raise BuildError(str(e)) from e
         PROG.end(f'{len(fam["dlc"])} DLC')
         return work / 'aoc'
     if fam.get('dump'):
+        rmtree(work / 'aoc.key')
         PROG.stage('pack DLC', step='packing')
         try: pack_dump.pack_dlc(app, {tid: roms for tid, _, roms in fam['dlc']}, work / 'aoc', say=lambda s: None, aoc_base=fam.get('aoc_base'))
         except pack_dump.Error as e: raise BuildError(str(e)) from e
@@ -1864,6 +1908,25 @@ def _nrr_files(romfs):
             p = rfs.Path(dp) / name
             if p.is_file(): out.append(p)
     return sorted(out)
+
+
+def resolve_exefs_patches(cli_dirs, setting_spec='', env_spec=''):
+    """Resolve and validate ExeFS code patch folders in priority order (CLI > setting > DM_EXEFS_PATCHES).
+
+    Returns a colon-separated string of resolved folder paths, or '' when none are configured."""
+    raw = []
+    if cli_dirs:
+        for item in cli_dirs:
+            raw.extend(exefs_patch.split_dirs(item))
+    else:
+        raw.extend(exefs_patch.split_dirs(setting_spec or env_spec))
+    resolved = []
+    for item in raw:
+        p = Path(item).expanduser().resolve()
+        if not p.is_dir():
+            raise BuildError(f'--exefs-patches / DM_EXEFS_PATCHES folder does not exist: {p}')
+        resolved.append(str(p))
+    return ':'.join(resolved)
 
 
 def collect_nros(py, repo, romfs, dst, env, logs):
@@ -1932,9 +1995,11 @@ def rewrite(py, repo, exe_dir, out, env, logs, g, provisional=False):
     # the repository profile's build rows decide which builds the rewriter treats as the game's own (SDK-wide function patches skip those), and its snowdrop_pools the sizes of those cuts, so they are inputs too
     try: own = [l for l in (repo / 'dm/games' / Path(env.get('DM_GAME') or '-').name / 'game.tsv').read_text(encoding='utf-8').splitlines() if l.startswith(('build\t', 'snowdrop_pools\t'))]
     except OSError: own = []
-    key = fingerprint(('files', [repo / 'dm/tools' / f for f in ('patch_nso.py', 'jump_solver.py', 'nso.py', 'mod_layout.py', 'nso_code.py', 'nso_asm.py', 'nso_syms.py', 'nso_match.py', 'ue_cvar.py', 'ue_malloc.py', 'ue_region.py', 'ue_ring.py', 'snowdrop_pools.py', 'loader_census.py', 'fps_target.py', 'monolith_fps.py', 'ue_fixed_rate.py', 'unity_fps.py', 'unity_bucket.py')] + patch_files(repo, exe_dir, mods, env.get('DM_GAME')) + list(src.values()) + ([manifest] if manifest.is_file() else [])), names, capstone.__version__,
-                      {k: env.get(k) for k in ('DM_PATCH_FRONT', 'DM_GAME')}, own)
-    if all((out / f'{m}.patched.bin').is_file() for m in names) and reused(kf, key) is not None:
+    exefs_files, exefs_entries = exefs_patch.folder_fingerprint_inputs(env.get('DM_EXEFS_PATCHES'))
+    key = fingerprint(('files', [repo / 'dm/tools' / f for f in ('patch_nso.py', 'exefs_patch.py', 'jump_solver.py', 'nso.py', 'mod_layout.py', 'nso_code.py', 'nso_asm.py', 'nso_syms.py', 'nso_match.py', 'ue_cvar.py', 'ue_malloc.py', 'ue_region.py', 'ue_ring.py', 'snowdrop_pools.py', 'loader_census.py', 'fps_target.py', 'monolith_fps.py', 'ue_fixed_rate.py', 'unity_fps.py', 'unity_bucket.py')] + patch_files(repo, exe_dir, mods, env.get('DM_GAME')) + list(src.values()) + ([manifest] if manifest.is_file() else [])), names, capstone.__version__,
+                      {k: env.get(k) for k in ('DM_PATCH_FRONT', 'DM_GAME', 'DM_EXEFS_PATCHES')}, own,
+                      ('files', exefs_files), exefs_entries)
+    if rewrite_outputs_complete(out, names, manifest.is_file()) and reused(kf, key) is not None:
         PROG.end(f'{", ".join(mods)}{f" and {len(nros)} NROs" if nros else ""}, reused (inputs unchanged)')
         return capture_nro(py, repo, exe_dir, out, nro_dir, env, logs, g, provisional)
     tmp = out.with_name(out.name + '.partial'); rmtree(tmp); tmp.mkdir(parents=True); logs.mkdir(parents=True, exist_ok=True)
@@ -1958,6 +2023,10 @@ def rewrite(py, repo, exe_dir, out, env, logs, g, provisional=False):
         why = (f'patch_nso.py exit code {e.returncode} on {e.item}' if e.returncode
                else f'patch_nso.py exited on {e.item}, but {proc_group.describe(e.stragglers)} still ran {e.drain:g} s later and was stopped: what it writes may be incomplete')
         raise BuildError(f'{why} (full output: {e.log})') from None
+    missing = missing_rewrite_outputs(tmp, names, manifest.is_file())
+    if missing:
+        PROG.end(ok=False)
+        raise BuildError(f'patch_nso.py finished without expected outputs: {", ".join(missing)}')
     rmtree(kf); swap_in(tmp, out); kf.write_text(f'{key}\n')
     PROG.end(', '.join(mods) + (f' and {len(nros)} NROs' if nros else ''))
     return capture_nro(py, repo, exe_dir, out, nro_dir, env, logs, g, provisional)
@@ -3426,6 +3495,23 @@ def build_env_file(work, env_file, motion):
     return str(f)
 
 
+def prepare_acnh_ios_variant(work, package, game, patched, speedfix, env):
+    from prepare_acnh_60 import PACING, prepare_payload
+
+    out = work / f'acnh-speedfix-{package}'
+    PROG.add(1); PROG.stage('prepare Animal Crossing 60 fps')
+    with tempfile.TemporaryDirectory(dir=work, prefix='.acnh-speedfix-') as tmp:
+        staged = Path(tmp) / 'variant'
+        try:
+            prepare_payload(game, patched, speedfix, staged, env)
+        except (OSError, ValueError, subprocess.CalledProcessError) as error:
+            raise BuildError(f'Animal Crossing 60 fps: {error}') from error
+        (staged / 'env.txt').write_text(''.join(f'{key}={value}\n' for key, value in PACING.items()))
+        swap_in(staged, out)
+    PROG.end(str(out))
+    return out
+
+
 def mac_host(py, repo, work, env, logs, g):
     """The stage "Mac host" of a Mac-only build or a Mac app (PLATFORM 'mac', 'mac-app'): the Mac host for the profile (build_mac_host, into <id>_build/tools/dmhost, where the run-time captures
     build it too; DM_GAMES_DIR / DM_GAMES_FIRST in env pick a provisional or derived profile) and the button-icon font the host gives a game for the Nintendo extension shared font
@@ -3681,6 +3767,8 @@ def parse_args(argv):
     ap.add_argument('--shader-files', action=argparse.BooleanOptionalAction, help='an NVN game\'s shader library goes into the IPA as its separate files, not as one file, for install tools that cannot copy '
                     'a large file (AltServer: 2 GiB; the game files then need --romfs separate too) (default: the SHADER_FILES setting, off)')
     ap.add_argument('--prepare-xcode', action='store_true', help='prepare a per-game Xcode project and add it to the shared workspace instead of packing an IPA (requires keeping extracted files)')
+    ap.add_argument('--acnh-speedfix', type=Path, metavar='DIR', help='opt in to Animal Crossing 60 fps on iOS using a checkout of tmouh/acnh-60fps v1.4.6')
+    ap.add_argument('--exefs-patches', action='append', metavar='DIR', help='folder(s) of Atmosphère/IPSwitch ExeFS code patches (*.ips, *.pchtxt) to bake into modules before rewriting, in priority order (repeatable or :-separated; default: EXEFS_PATCHES / DM_EXEFS_PATCHES)')
     ap.add_argument('--platform', choices=('ios', 'mac', 'mac-app'), help='ios = the IPA (or the Xcode project); mac = for development: build only what running the game on this Mac needs (the Mac shaders and the Mac host, '
                     'no iOS shaders, Xcode project or IPA), keep the extracted files and print the command that runs the game; mac-app = what mac builds, then a self-contained, double-clickable '
                     'Mac app of the game (default: <game name>.app in the NSP folder, -o names another) (default: the PLATFORM setting, ios)')
@@ -3923,6 +4011,11 @@ def _main(args, cleanup):
     if platform not in ('ios', 'mac', 'mac-app'): raise BuildError(f'PLATFORM / --platform must be ios, mac or mac-app: {platform}')
     mac = platform in ('mac', 'mac-app')   # the Mac's shaders and host only: no iOS shaders, Xcode project or IPA (mac_run prints the command; mac-app packs a Mac app, mac_app)
     mac_pack = platform == 'mac-app'
+    speedfix = getattr(args, 'acnh_speedfix', None)
+    if speedfix is not None:
+        if mac: raise BuildError('--acnh-speedfix needs --platform ios. Use scripts/prepare_acnh_60.py for the Mac.')
+        speedfix = speedfix.expanduser().resolve()
+        if not speedfix.is_dir(): raise BuildError(f'--acnh-speedfix checkout does not exist: {speedfix}')
     seen_shaders = SEEN_SHADERS if args.seen_shaders is None else args.seen_shaders
     if seen_shaders and not mac: raise BuildError('--seen-shaders / SEEN_SHADERS builds a partial library of Mac shaders: it needs --platform mac or mac-app')
     if args.mac_sign and not mac_pack: raise BuildError('--mac-sign signs the Mac app: it needs --platform mac-app')
@@ -3975,6 +4068,12 @@ def _main(args, cleanup):
     env.setdefault('J', str(os.cpu_count() or 8))   # shader_split.py's and dmsh_build.py's workers (their default is 8)
     py = sys.executable
     env['DM_PYTHON'] = py
+    exefs_spec = resolve_exefs_patches(getattr(args, 'exefs_patches', None), EXEFS_PATCHES, env.get('DM_EXEFS_PATCHES'))
+    if exefs_spec:
+        env['DM_EXEFS_PATCHES'] = exefs_spec
+        say(f'ExeFS code patches: {exefs_spec}')
+    else:
+        env.pop('DM_EXEFS_PATCHES', None)
     want = args.title_id or TITLE_ID
     if want and not re.fullmatch(r'[0-9A-Fa-f]{16}', want): raise BuildError(f'--title-id / TITLE_ID takes a title ID, 16 hex digits: {want}')
     if PROGRAM_INDEX and (dump == 'folder' or existing):
@@ -4032,6 +4131,10 @@ def _main(args, cleanup):
         g, provisional = gamemod.load(f'{app:016X}'), True
         say('[RED] provisional game profile: values guessed from the survey, the game may not boot; bring it up per docs/agents after packing')
     say(f'game profile: {g.id}{" (provisional: " + str(g.dir) + ")" if provisional else ""}')
+    if speedfix is not None:
+        from prepare_acnh_60 import GAME as ACNH
+        if app != int(ACNH, 16) or g.id != ACNH:
+            raise BuildError('--acnh-speedfix is for Animal Crossing: New Horizons')
     if seen_shaders and not g.table('shader_seen.tsv').is_file(): raise BuildError(f'--seen-shaders: game profile {g.id} has no list of the shaders its playtests used ({g.table("shader_seen.tsv")}): build the whole map, without this option')
     builds, need = g.builds(), g.words('shader_versions')
     have, derived = nsp_versions(fam), False
@@ -4048,6 +4151,8 @@ def _main(args, cleanup):
     work = build_folder(args, nsp_dir, g.id); BUILD_FOLDERS.add(work)
     out_ipa = Path(os.path.expanduser(args.out or OUT_IPA)).resolve() if (args.out or OUT_IPA) else work.parent / g.get('ipa')   # by default next to the build folder (the NSP folder, beside the NSPs and <id>_build/, unless --work-dir moved it)
     if shadowed and not (args.out or OUT_IPA): out_ipa = out_ipa.with_name(out_ipa.stem + '-provisional.ipa')   # never over the IPA of the game's real profile
+    if speedfix is not None and not (args.out or OUT_IPA):
+        out_ipa = out_ipa.with_name(out_ipa.stem + '-60fps.ipa')
     if mac_pack and (args.out or OUT_IPA) and out_ipa.suffix != '.app': raise BuildError(f'the Mac app (-o / OUT_IPA) must end in .app: {out_ipa}')
     project = work / 'xcode/DmIOS.xcodeproj'
     workspace = Path(os.path.expanduser(args.xcode_workspace or XCODE_WORKSPACE)).resolve() if (args.xcode_workspace or XCODE_WORKSPACE) else nsp_dir.parent / 'NxNative.xcworkspace'
@@ -4107,8 +4212,9 @@ def _main(args, cleanup):
     sv = versions if (derived or not has_committed_map) else need   # the versions whose files the shaders come from
     game = dirs[pkg_ver]
     if provisional: g = reconcile_provisional_marker(g, rfs.source(game))
-    # how the shaders are got follows from the packed version's files (profile_guess.py shader_sources): the graphics API, and the shaders made only at run time
-    src = build_sources(repo, game, g.modules_in(game / 'ExeFS'))
+    # The packed files and any recorded shader capture identify the renderer and the shaders it makes at run time.
+    gl_want, vk_want = capture_wanted(g, 'gl'), capture_wanted(g, 'vk')
+    src = build_sources(repo, game, g.modules_in(game / 'ExeFS'), captured_gl=bool(gl_want and not vk_want))
     gfx = src['graphics'][0]   # nvn, vulkan (Hades: the host's Vulkan layer, SPIR-V shaders) or gl (Digimon Story Cyber Sleuth: the host's GL layer, GLSL sources)
     play = getattr(args, 'glslc_play', None) or ()
     if play and gfx != 'nvn': raise BuildError('--glslc-play requires an NVN game')
@@ -4119,8 +4225,7 @@ def _main(args, cleanup):
     if runtime_python and (platform != 'mac-app' or gfx != 'nvn'):
         raise BuildError('--nvn-runtime-python requires --platform mac-app and an NVN game')
     glslc = gfx == 'nvn' and src['glslc_capture'][0]   # shaders the game compiles at run time, captured in the Mac host (capture_glslc)
-    vkcap = gfx == 'vulkan' and (src['vk_capture'][0] or bool(capture_wanted(g, 'vk')))   # SPIR-V shaders the game generates at run time, captured in the Mac host (capture_shaders)
-    gl_want = capture_wanted(g, 'gl')
+    vkcap = gfx == 'vulkan' and (src['vk_capture'][0] or bool(vk_want))   # SPIR-V shaders the game generates at run time, captured in the Mac host (capture_shaders)
     glcap = gfx == 'gl' and not src.get('gl_fixed', (False,))[0] and (src['gl_capture'][0] or bool(gl_want))
     nvn_gl = gfx == 'nvn' and bool(gl_want)   # NVN presents, with run-time GLSL for a second renderer in the same program
     uedec = gfx == 'nvn' and src['ue_decode'][0]   # Unreal Engine shaders, Oodle-compressed in the paks' shader code archives, decoded in the Mac host (decode_ue_shaders)
@@ -4163,6 +4268,7 @@ def _main(args, cleanup):
 
     patched = work / f'patched_{pkg_ver}'
     g = rewrite(py, repo, game / 'ExeFS', patched, env, logs, g, provisional)
+    ios_variant = prepare_acnh_ios_variant(work, pkg_ver, game, patched, speedfix, env) if speedfix is not None else None
     if nd := captured_nros(patched): env = dict(env, DM_NRO_DIR=str(nd))
     chain_header(py, repo, env, logs)   # before any host is built
     if provisional or derived:   # (provisional) the heap check, then the region check (both only change keys the host is built with, not the rewrite or the shader steps)
@@ -4303,7 +4409,10 @@ def _main(args, cleanup):
     if programs and romfs_mode == 'separate': raise BuildError('a game of several programs keeps its files in the app (ROMFS / --romfs bundle): Documents holds one RomFS image, one program\'s')
     if not prepare_xcode and free_gb(out_ipa.parent) < 5: raise BuildError(f'less than 5 GB free on the volume of {out_ipa.parent}')
     say('preparing the Xcode project' if prepare_xcode else f'building the IPA → {out_ipa}')
-    ipa_env = dict(env, GAME=g.id, W=str(work / 'ipa'), PATCHED=str(patched), ROMFS=str(romfs), MSL_IOS=str(ios), GFXAPI=gfx, DM_PYTHON=py, DM_DISPLAY_NAME=app_name, DM_BUNDLE_ID=bundle_id, AOC=str(aoc or ''), DM_XCODE_DERIVED_DATA=str(work / 'xcode-derived-data'), DM_TEAM_ID=team_id, DM_LANG=lang, CONTROL=str(control))
+    ipa_work = work / ('ipa-speedfix' if ios_variant else 'ipa')
+    ipa_env = dict(env, GAME=g.id, W=str(ipa_work), PATCHED=str(patched), ROMFS=str(romfs), MSL_IOS=str(ios), GFXAPI=gfx, DM_PYTHON=py, DM_DISPLAY_NAME=app_name, DM_BUNDLE_ID=bundle_id, AOC=str(aoc or ''), DM_XCODE_DERIVED_DATA=str(work / 'xcode-derived-data'), DM_TEAM_ID=team_id, DM_LANG=lang, CONTROL=str(control))
+    if ios_variant:
+        ipa_env.update(DM_IOS_VARIANT=str(ios_variant), PATCHED=str(ios_variant / 'patched'))
     ipa_env.pop('FONT_PY', None)
     if prepare_xcode: ipa_env['DM_XCODE_PROJECT_DIR'] = str(project.parent)
     separate = romfs_mode == 'separate'
@@ -4341,9 +4450,9 @@ def _main(args, cleanup):
         say('choose the game scheme in Xcode, select your Team and iPhone or iPad, then Run (Release)')
         report_profile_status(g, reg, pkg_ver, derived, provisional, 'Xcode project', patched)
         return
-    watch = IpaWatch(repo, work / 'ipa', out_ipa)
+    watch = IpaWatch(repo, ipa_work, out_ipa)
     PROG.stage('app build', poll=watch.poll, step='starting')   # build_ipa.sh's "pack IPA" line starts the stage "IPA pack"
-    xcode_data = work / 'ipa/build/ios/pkg/dd'   # one file between builds (tree_tar.py); the app in it goes into the IPA, so it is packed after
+    xcode_data = ipa_work / 'build/ios/pkg/dd'   # one file between builds (tree_tar.py); the app in it goes into the IPA, so it is packed after
     tree_tar.unpack(xcode_data, say)
     run(['bash', repo / 'dm/ios/tools/build_ipa.sh', out_ipa], logs / 'build_ipa.log', env=ipa_env, on_line=watch.line)
     if not out_ipa.is_file(): raise BuildError(f'no IPA at {out_ipa}')

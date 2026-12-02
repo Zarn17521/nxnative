@@ -145,6 +145,11 @@ class PackReuse(unittest.TestCase):
         }
         for n in pack_app.TABLES: files['profile/' + n] = n.encode()
         for n, content in files.items(): (t / n).write_bytes(content)
+        # launcher_sources() is the reuse key's list. A name this fixture already wrote keeps that local stub; anything else is copied from the checkout, including a unit or header added later.
+        dm = pack_app.HERE.parent
+        for src in pack_app.launcher_sources():
+            dest = t / 'source' / src.relative_to(pack_app.HERE) if src.is_relative_to(pack_app.HERE) else t / src.relative_to(dm)
+            if not dest.exists(): dest.parent.mkdir(parents=True, exist_ok=True); dest.write_bytes(src.read_bytes())
         for tool in ('clang', 'swiftc', 'codesign', 'other-codesign'):
             (t / 'bin' / tool).write_text('fake ' + tool); (t / 'bin' / tool).chmod(0o755)
         self.args = pack_app.parse([str(t / 'Game.app'), '--host', str(t / 'dmhost'), '--patched', str(t / 'patched'),
@@ -495,6 +500,11 @@ class PackReuse(unittest.TestCase):
             ('_ZN2nn5audio12ListAudioInsEPNS0_11AudioInInfoEi', False, False),
             (pack_app.nso_syms._INPUT_STREAM_OPEN, True, False),
             (pack_app.nso_syms._INPUT_STREAM_OPEN, False, True),
+            ('_ZN2nn5audio11OpenAudioInEPNS0_7AudioInEPNS_2os11SystemEventEPKcRKNS0_16AudioInParameterE', True, False),
+            ('_ZN2nn5audio11OpenAudioInEPNS0_7AudioInEPNS_2os11SystemEventEPKcRKNS0_16AudioInParameterE', False, True),
+            ('_ZN2nn5audio11OpenAudioInEPNS0_7AudioInEPKcRKNS0_16AudioInParameterE', False, True),
+            ('_ZN2nn5audio18OpenDefaultAudioInEPNS0_7AudioInEPNS_2os11SystemEventERKNS0_16AudioInParameterE', False, True),
+            ('_ZN2nn5audio18OpenDefaultAudioInEPNS0_7AudioInERKNS0_16AudioInParameterE', False, True),
         )
         for name, defined, supported in cases:
             with self.subTest(name=name, defined=defined):

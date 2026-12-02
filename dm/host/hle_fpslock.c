@@ -23,7 +23,7 @@
 // frame for two, so a shorter time showed some frames for one (30.4 fps); 30 writes the game's own 33.333 ms
 // Also: a frame time in ticks as a uint32 (scale / frame rate: 19,200,000 for the Switch's 19.2 MHz system tick), a frame step in seconds as a float (1 / frame rate), and a mode
 // switch an engine reads before it takes those fields at all (written 1 at any target)
-enum { FPS_F32, VSYNCS_I32, MS_F32, FPS_I32, TICKS_U32, SECS_F32, MODE_U32, FPS_F64, VSYNCS_DEFAULT2_I32 };
+enum { FPS_F32, VSYNCS_I32, MS_F32, FPS_I32, TICKS_U32, SECS_F32, MODE_U32, FPS_F64, VSYNCS_DEFAULT2_I32, SINGLE_VBLANK_SECS_F32, VSYNCS_U8 };
 #define MS_MARGIN 0.5f
 static float ms_want(int fps) { return 1000.0f / (float)fps - (fps == 60 ? MS_MARGIN : 0); }
 typedef struct { const char *build, *what; uint64_t ptr_off; uint32_t field; uint8_t kind, copies; uint32_t scale; uint32_t flag; } lock_t;   // flag: byte offset << 8 | bit mask the object must have set for the write (0: none)
@@ -235,8 +235,17 @@ static void fb_tick(int target, const char *src) {
     }
 }
 
-// The rewriter supplies the clock's target field and identifies whether it is a float or an integer.
+// The rewriter supplies a period, a live interval in vblanks, or a rate in fps.
 static int target_row(const module_t *m, lock_t *out) {
+    if (m->liquid_render_period) {
+        *out = (lock_t){ "", "Liquid Engine render period", 0, (uint32_t)m->liquid_render_period, MS_F32, 1 };
+        return 1;
+    }
+    uint64_t interval = m->fps_interval_u8;
+    if (interval && interval >= m->data_off && interval < m->guest_size && interval <= UINT32_MAX) {
+        *out = (lock_t){ "", "native frame interval", 0, (uint32_t)interval, VSYNCS_U8, 1 };
+        return 1;
+    }
     if (!m->fps_target_ptr) return 0;
     *out = (lock_t){ "", "target frame rate", m->fps_target_ptr, m->fps_target_field,
         m->fps_target_f32 ? FPS_F32 : FPS_I32, 1, 0 };
@@ -297,7 +306,8 @@ static void lock_find(void) {
         if (g_mod[i].unity_nvn_count && g_mod[i].unity_nvn_period) {
             // The NVN device caches both values in SetVSyncCount. The main thread uses the period to wait for the next vblank.
             unity_nvn[0] = (lock_t){ "", "Unity NVN vSyncCount", 0, g_mod[i].unity_nvn_count, VSYNCS_I32, 1, 0 };
-            unity_nvn[1] = (lock_t){ "", "Unity NVN vblank wait", 0, g_mod[i].unity_nvn_period, SECS_F32, 1, 0 };
+            unity_nvn[1] = (lock_t){ "", "Unity NVN vblank wait", 0, g_mod[i].unity_nvn_period,
+                                    g_mod[i].unity_nvn_single_vblank ? SINGLE_VBLANK_SECS_F32 : SECS_F32, 1, 0 };
             rows[nrow++] = &unity_nvn[0]; rows[nrow++] = &unity_nvn[1]; base = g_mod[i].base;
         }
         if (g_mod[i].unity_qs_ptr && g_mod[i].unity_qs_size) {
@@ -363,6 +373,15 @@ void dm_fps_lock_tick(void) {
         const lock_t *L = rows[r]; uint64_t obj = (uint64_t)(uintptr_t)base;
         if (L->ptr_off && (!rd((uint64_t)(uintptr_t)(base + L->ptr_off), &obj, sizeof obj) || !obj)) continue;   // not created yet
         if (L->flag) { uint8_t b; if (!rd(obj + (L->flag >> 8), &b, 1) || !(b & (L->flag & 0xff))) continue; }   // the object's flag is off (Unreal: no fixed frame rate in use)
+        if (L->kind == VSYNCS_U8) {
+            uint64_t a = obj + L->field;
+            uint8_t cur, want = target >= 60 ? 1 : 2;
+            if (!rd(a, &cur, sizeof cur) || cur == want || (cur != 1 && cur != 2)) continue;
+            uint8_t *p = (uint8_t *)(uintptr_t)a;
+            dm_guest_write_prepare(p, sizeof *p); __atomic_store_n(p, want, __ATOMIC_RELAXED);
+            if (nlog[r] < 8) { nlog[r]++; LOG("main: %s %u → %u vsyncs (%d fps; %s)", L->what, cur, want, target, src); }
+            continue;
+        }
         if (L->kind == FPS_F64) {
             for (int c = 0; c < L->copies; c++) {
                 uint64_t a = obj + L->field + 8 * (uint64_t)c; double cur, want = target;
@@ -381,8 +400,11 @@ void dm_fps_lock_tick(void) {
                 int ms = L->kind == MS_F32; float f, w = ms ? ms_want(target) : (float)target; memcpy(&f, &cur, sizeof f); memcpy(&want, &w, sizeof want);
                 if (cur == want || !(ms ? f >= 8 && f <= 100 : f >= 10 && f <= 120)) continue;   // already set, or not set yet (RE Engine: 6000 at boot; Unreal: 0 = no limit until the config sets it)
                 snprintf(was, sizeof was, ms ? "%.3f ms" : "%g", f);
-            } else if (L->kind == SECS_F32) {
-                float f, w = 1.0f / (float)target; memcpy(&f, &cur, sizeof f); memcpy(&want, &w, sizeof want);
+            } else if (L->kind == SECS_F32 || L->kind == SINGLE_VBLANK_SECS_F32) {
+                // A verified fresh-stamp wait already waits once. At one vblank
+                // per frame, the elapsed-time test can only reject an early wake.
+                float f, w = L->kind == SINGLE_VBLANK_SECS_F32 && target >= 60 ? 0.0f : 1.0f / (float)target;
+                memcpy(&f, &cur, sizeof f); memcpy(&want, &w, sizeof want);
                 if (cur == want || !(f >= 1.0f / 120 && f <= 0.1f)) continue;   // not set yet (0 before the game's first frame)
                 snprintf(was, sizeof was, "%.5f s", f);
             } else if (L->kind == TICKS_U32) {
@@ -404,7 +426,11 @@ void dm_fps_lock_tick(void) {
             dm_guest_write_prepare(p, sizeof *p); __atomic_store_n(p, want, __ATOMIC_RELAXED);
             if (nlog[r] < 8) { nlog[r]++; char now[24];
                 if (L->kind == MS_F32) snprintf(now, sizeof now, "%.3f ms (%d fps)", ms_want(target), target);
-                else if (L->kind == SECS_F32) snprintf(now, sizeof now, "%.5f s (%d fps)", 1.0 / target, target);
+                else if (L->kind == SECS_F32 || L->kind == SINGLE_VBLANK_SECS_F32) {
+                    float secs; memcpy(&secs, &want, sizeof secs);
+                    if (secs == 0) snprintf(now, sizeof now, "one vblank (%d fps)", target);
+                    else snprintf(now, sizeof now, "%.5f s (%d fps)", secs, target);
+                }
                 else if (L->kind == TICKS_U32) snprintf(now, sizeof now, "%u (%d fps)", want, target);
                 else if (L->kind == MODE_U32) snprintf(now, sizeof now, "1 (%d fps)", target);
                 else snprintf(now, sizeof now, "%u%s", L->kind == FPS_F32 ? (unsigned)target : want, L->kind == FPS_F32 || L->kind == FPS_I32 ? " fps" : " vsyncs");
