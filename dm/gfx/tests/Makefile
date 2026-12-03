@@ -32,11 +32,24 @@ REGISTRATION_SRC=../gl/hle_gl.m ../../host/hle.c ../../host/hle_table.c ../../ho
 REGISTRATION_DEP=Makefile t_registration.m ../vk/hle_vk.m $(REGISTRATION_SRC) $(MTL_T_DEP)
 t_registration: $(REGISTRATION_DEP)
 	clang $(CFLAGS) -I../../third_party/vulkan-headers/include -fobjc-arc -o $@ t_registration.m $(REGISTRATION_SRC) $(FW)
+t_registration_host: Makefile t_registration.m ../../host/registration.h
+	clang -O1 -g -Wall -Werror -DDM_REGISTRATION_HOST -x c -o $@ t_registration.m
+libt_registration.dylib: $(REGISTRATION_DEP)
+	clang $(CFLAGS) -dynamiclib -DDM_REGISTRATION_DYLIB -I../../third_party/vulkan-headers/include -fobjc-arc -o $@ t_registration.m $(REGISTRATION_SRC) $(FW)
+.PHONY: check_t_registration
+check_t_registration: t_registration t_registration_host libt_registration.dylib
+	./t_registration
+	./t_registration_host ./libt_registration.dylib
 t_registration_asan: $(REGISTRATION_DEP)
 	clang $(CFLAGS) -fsanitize=address,undefined -fno-omit-frame-pointer -I../../third_party/vulkan-headers/include -fobjc-arc -o $@ t_registration.m $(REGISTRATION_SRC) $(FW)
+t_registration_asan_host: Makefile t_registration.m ../../host/registration.h
+	clang -O1 -g -Wall -Werror -fsanitize=address,undefined -fno-omit-frame-pointer -DDM_REGISTRATION_HOST -x c -o $@ t_registration.m
+libt_registration_asan.dylib: $(REGISTRATION_DEP)
+	clang $(CFLAGS) -dynamiclib -DDM_REGISTRATION_DYLIB -fsanitize=address,undefined -fno-omit-frame-pointer -I../../third_party/vulkan-headers/include -fobjc-arc -o $@ t_registration.m $(REGISTRATION_SRC) $(FW)
 .PHONY: registration-asan
-registration-asan: t_registration_asan
+registration-asan: t_registration_asan t_registration_asan_host libt_registration_asan.dylib
 	ASAN_OPTIONS=halt_on_error=1 UBSAN_OPTIONS=halt_on_error=1 ./t_registration_asan
+	ASAN_OPTIONS=halt_on_error=1 UBSAN_OPTIONS=halt_on_error=1 ./t_registration_asan_host ./libt_registration_asan.dylib
 t_rt_unbind: t_rt_unbind.m $(MTL_T_DEP)
 	clang $(CFLAGS) -fobjc-arc -o $@ t_rt_unbind.m $(MTL_T_SRC) $(FW)
 .PHONY: check_t_rt_unbind
@@ -472,6 +485,14 @@ t_dispatch_barrier: t_dispatch_barrier.m $(MTL_T_DEP)
 	clang $(CFLAGS) -fobjc-arc -o $@ t_dispatch_barrier.m $(MTL_T_SRC) $(FW)
 t_compute_loops: t_compute_loops.m $(MTL_T_DEP)
 	clang $(CFLAGS) -fobjc-arc -o $@ t_compute_loops.m $(MTL_T_SRC) $(FW)
+# Compute loop hit readback under DM_NVN_FAST_WAKE arena reuse, and deferred OP_UPDATE_UB ordering before NVN_RB_SBUFQ / NVN_RB_SBUFU dispatches
+t_loop_state: t_loop_state.m $(MTL_T_DEP)
+	clang $(CFLAGS) -fobjc-arc -o $@ t_loop_state.m $(MTL_T_SRC) $(FW)
+.PHONY: check_t_loop_state
+check_t_loop_state: t_loop_state
+	MTL_DEBUG_LAYER=1 DM_NVN_ENC_THREAD=0 DM_NVN_ARENA_SHARE=0 ./t_loop_state
+	MTL_DEBUG_LAYER=1 DM_NVN_ENC_THREAD=1 DM_NVN_ARENA_SHARE=0 ./t_loop_state
+	MTL_DEBUG_LAYER=1 DM_NVN_ENC_THREAD=1 ./t_loop_state
 .PHONY: check_t_dispatch_barrier
 check_t_dispatch_barrier: t_dispatch_barrier
 	@set -e; for mode in full game; do for enc in 0 1; do \

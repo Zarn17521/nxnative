@@ -99,7 +99,7 @@ static void nobc_whole_carry(id<MTLTexture> old, id<MTLTexture> nt) { NvWholeByt
 // unchanged. `scratch` (a tile's worth: the look's tile buffer, free once the tile is deswizzled) holds the result on its way back
 static void nobc_bc_to_astc(const tex_t *t, uint8_t *scratch, uint8_t *blocks, size_t pitch, uint32_t w, uint32_t h) {
     size_t n = pitch * ((h + 3) / 4);
-    if (n > SP_TILE || nvn_bc2astc((uint32_t)t->d.format, blocks, pitch, w, h, scratch, pitch)) { RED_ONCE(188, "sparse tile of format %#x not converted to ASTC (%ux%u texels, %zu bytes): left as it is", t->d.format, w, h, n); return; }
+    if (n > SP_TILE || nvn_bc2astc((uint32_t)t->d.format, blocks, pitch, w, h, scratch, pitch)) { RED_ONCE(190, "sparse tile of format %#x not converted to ASTC (%ux%u texels, %zu bytes): left as it is", t->d.format, w, h, n); return; }
     memcpy(blocks, scratch, n);
 }
 // A placement heap of `bytes` for sparse tiles, made when no free tile is left: 1 = do not make it (sp_slot / sp16_slot then give no tile, the log line RED_ONCE(144), and the tile stays unmapped and reads 0). Without BC
