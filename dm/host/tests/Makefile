@@ -594,6 +594,14 @@ $(B)/t_pad_pro: t_pad_pro.c ../pad_pro.h ../dm_input.h | $(B)
 $(B)/t_switch2: t_switch2.c ../switch2_proto.h ../dm_input.h | $(B)
 	$(CLANG) -O1 -g -Wall -Werror -Wno-unused-function -fsanitize=address,undefined -I.. -o $@ t_switch2.c
 
+# Isolated allocator over an already-mapped, caller-owned Donor region (no IPC or mapping ownership here).
+.PHONY: donor-pool
+donor-pool: $(B)/t_donor_pool
+	$(B)/t_donor_pool
+run: donor-pool
+$(B)/t_donor_pool: t_donor_pool.c ../hle_donor_pool.c ../hle_donor_pool.h | $(B)
+	$(CLANG) -O1 -g -Wall -Werror -fsanitize=address,undefined -I.. -o $@ t_donor_pool.c ../hle_donor_pool.c -pthread
+
 # Line coverage (../../sanitizers/coverage.mk): make coverage builds every test of run into $(B)/cov with COV_FLAGS, runs them and writes $(B)/cov/coverage.lcov.
 # It measures, it does not test: make -i runs every test even after one fails (the plain run reports that), so the coverage of the others is kept.
 include ../../sanitizers/coverage.mk

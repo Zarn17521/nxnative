@@ -862,3 +862,14 @@ The guest address space, heaps, pools, virtual address memory and the allocators
 - **Where it does not help:** a game that renders into a depth attachment this large: the same standalone program fails a load-and-draw pass into 12288x12288, scissored or not. Ocarina of Time only samples its 12288x12288 texture.
 - **Check:** `t_zero_depth` (Depth16 and Depth32F from 17x5 to 16384x129, with levels, layers and a cube, poisoned and read back as zero on the GPU, and the number of copies a level takes; under the Metal validation layer). With the clear pass, its copy counts fail.
 - **Found on:** [The Legend of Zelda: Ocarina of Time](../../dm/games/0400486024DEC000/README.md) (PR #2306: an M3 Pro, where about half the save loads ended at the 32-failures stop; 203 runs on its build with copies for depth textures of 16 MB and more, and a retry throttle not landed here, none failed).
+
+
+### Opt-in LiveProcess bridge smoke test
+
+The draft integration now adds an explicit handoff instead of guessing an App Group path or environment variable:
+
+- Strata's LiveProcess extension exposes the already-authenticated NSXPCListenerEndpoint, selected guest bundle ID, and App Group ID through the process-local Objective-C runtime class ZNLiveProcessDonorBootstrap. The bootstrap is available only when the Host's ZN_RAM_DONOR_TEST_ARMED opt-in is set.
+- NxNative's dm/ios/Sources/zn_donor_bridge.m looks up that class, opens the versioned XPC session, requests a 16 MiB region, validates the relative path and UUID filename, opens each App Group directory with openat(..., O_NOFOLLOW | O_DIRECTORY), checks the backing file type/size, maps it, and sends the explicit map acknowledgement.
+- It then runs 64 aligned allocate/write/read/ownership/free cycles through the isolated Donor pool, checks the pool is empty, unmaps, sends the release acknowledgement, and closes the session. Failure paths avoid acknowledging release if munmap fails; XPC invalidation remains the Host's final cleanup path.
+
+This is a draft implementation, not a verified runtime result: both the Strata Host/LiveProcess changes and the NxNative iOS changes must be built and installed together, then the opt-in smoke test must pass on-device. It validates the cross-process transport and allocator primitive only. It does not redirect Switch heap allocations, NVN pools, Metal resources, or BOTW/TOTK game allocations, and it does not create extra physical RAM.

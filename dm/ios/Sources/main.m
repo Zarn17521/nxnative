@@ -22,6 +22,7 @@
 extern char **environ;
 
 int dm_main(int argc, char **argv);   // dm/host/main.c compiled in with -Dmain=dm_main
+void dm_zn_donor_startup_smoke_test(void);  // opt-in LiveProcess <-> NxNative Donor bridge test
 UIViewController *front_ios_root(void);
 UIInterfaceOrientationMask front_ios_app_orientations(void);   // front_ios.m: the orientations Rotation allows (DM_ROTATION)
 void front_ios_focus_event(int ev);
@@ -245,6 +246,7 @@ static int g_boot_ok;
 static void *boot_thread(void *p) {
     (void)p;
     static char alt[65536]; stack_t ss = {.ss_sp = alt, .ss_size = sizeof alt}; sigaltstack(&ss, 0);   // crash printing must work on the host thread too
+    dm_zn_donor_startup_smoke_test(); // no-op outside an armed Strata LiveProcess guest session
     int rc = dm_main(g_argc, g_argv);
     fprintf(stderr, "boot: dm_main returned %d\n", rc);
     return NULL;

@@ -21,10 +21,10 @@ jobs:
       PROD_KEYS_B64: ${{ secrets.PROD_KEYS_B64 }}
 
     steps:
-      - name: Checkout No-BC branch
+      - name: Checkout selected No-BC feature branch
         uses: actions/checkout@v4
         with:
-          ref: no-bc
+          ref: ${{ github.ref_name }}
           submodules: recursive
           persist-credentials: false
 
@@ -32,7 +32,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          test "$GITHUB_REF_NAME" = "no-bc"
+          case "$GITHUB_REF_NAME" in
+            no-bc|codex/zn-universal-ram-donor-adapter) ;;
+            *) echo "This workflow supports no-bc and the ZN Donor adapter branch only." >&2; exit 1 ;;
+          esac
           test -f "dm/games/$GAME/game.tsv"
           test -f "dm/games/$GAME/patches.py"
           grep -q '^package[[:space:]]*v1114112$' "dm/games/$GAME/game.tsv"
