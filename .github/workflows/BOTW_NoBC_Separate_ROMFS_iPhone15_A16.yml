@@ -14,6 +14,7 @@ jobs:
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
       GAME: "01007EF00011E000"
+      DM_ZN_LAUNCHER_GROUP: group.com.zarn17521.znuniversallauncher
       BASE_URL: ${{ secrets.BOTW_BASE_URL }}
       UPDATE_URL: ${{ secrets.BOTW_UPDATE_URL }}
       KEYS_URL: ${{ secrets.BOTW_KEYS_URL }}

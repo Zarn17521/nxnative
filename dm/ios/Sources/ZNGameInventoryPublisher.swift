@@ -11,7 +11,8 @@ public func dmZNPublishGameInventory() {
           titleID.count == 16,
           titleID.allSatisfy({ $0.isHexDigit }),
           let bundleID = Bundle.main.bundleIdentifier,
-          !bundleID.isEmpty else {
+          !bundleID.isEmpty,
+          bundleID.allSatisfy({ $0.isLetter || $0.isNumber || $0 == "." || $0 == "-" }) else {
         fputs("[ZN Inventory] skipped: missing/invalid App Group, title ID, or bundle ID\n", stderr)
         return
     }
