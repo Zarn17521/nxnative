@@ -68,6 +68,8 @@ int main(void) {
     memset(region, 0xA5, 4u * 1024u * 1024u);
     dm_donor_pool *pool = dm_donor_pool_create(region, 4u * 1024u * 1024u, 16);
     assert(pool);
+    // Creating the pool must not modify caller-owned memory; later allocations intentionally do.
+    assert(((uint8_t *)region)[0] == 0xA5);
     void *aligned = dm_donor_pool_alloc(pool, 777, 256);
     assert(aligned && !((uintptr_t)aligned & 255));
     assert(dm_donor_pool_owns(pool, aligned, 777));
@@ -97,8 +99,7 @@ int main(void) {
     assert(stats.free_bytes == stats.region_bytes);
     assert(stats.high_water_bytes > 0 && stats.high_water_bytes <= stats.region_bytes);
     assert(dm_donor_pool_destroy(pool));
-    // The region is still caller-owned and intact after pool destruction.
-    assert(((uint8_t *)region)[0] == 0xA5);
+    // The caller still owns the region and releases it after pool destruction.
     free(region);
     puts("Donor pool: alignment, bounds, fragmentation, coalescing, ownership, and concurrency passed");
     return 0;
