@@ -30,7 +30,27 @@ case ${DM_ENTITLEMENTS-} in
 esac
 cd "$(dirname "$0")/.." || exit 1
 IOS_SOURCE=$PWD; IOS=$PWD; DM=$(cd .. && pwd)
-t() { echo "[$(date +%T)] $*"; }; die() { t "FAIL: $*"; exit 1; }
+t() { echo "[$(date +%T)] $*"; }; die() { t "FAIL: $*"; exit 1; }\n
+# Add the optional ZN Launcher App Group while preserving existing entitlements.
+add_zn_launcher_group_entitlement() {
+  [ -n "${DM_ZN_LAUNCHER_GROUP:-}" ] || return 0
+  case "$DM_ZN_LAUNCHER_GROUP" in group.*) ;; *) die "DM_ZN_LAUNCHER_GROUP must start with group." ;; esac
+  "${DM_PYTHON:-python3}" - "$1" "$DM_ZN_LAUNCHER_GROUP" <<'PY'
+import plistlib, sys
+path, group = sys.argv[1], sys.argv[2]
+with open(path, "rb") as stream:
+    data = plistlib.load(stream)
+groups = data.setdefault("com.apple.security.application-groups", [])
+if not isinstance(groups, list):
+    raise SystemExit("application-groups entitlement must be an array")
+if group not in groups:
+    groups.append(group)
+with open(path, "wb") as stream:
+    plistlib.dump(data, stream, fmt=plistlib.FMT_XML, sort_keys=True)
+PY
+  [ "$?" -eq 0 ] || die "merge ZN Launcher App Group entitlement"
+}
+
 [ -n "${GAME:-}" ] || die "GAME is not set: GAME=<base game title ID> $0; profiles: $("${DM_PYTHON:-python3}" "$DM/games/game.py" list | awk -F'\t' '{printf "%s (%s)  ", $1, $3}')"
 export GAME; GD=$("${DM_PYTHON:-python3}" "$DM/games/game.py" dir "$GAME") || die "no game profile $GAME"   # dm/games/<id>, or a profile in DM_GAMES_DIR (the NSP script's provisional one); the make that gen_build.py runs uses the same GAME
 gp() { "${DM_PYTHON:-python3}" "$DM/games/game.py" "$GAME" "$1" || die "game profile $GD: $1"; }   # read a key of the game profile
@@ -213,12 +233,12 @@ if [ "$PREPARE_XCODE" = YES ] && [ -n "${DM_ENTITLEMENTS-default}" ]; then
   else printf '%s\n' '<?xml version="1.0" encoding="UTF-8"?>' '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">' \
     '<plist version="1.0"><dict><key>com.apple.developer.kernel.increased-memory-limit</key><true/></dict></plist>' > Gen/DmIOS.entitlements || die "entitlements"; fi
   echo "CODE_SIGN_ENTITLEMENTS = Gen/DmIOS.entitlements" >> Gen/dm.xcconfig
-  t "entitlements: $(plutil -convert json -o - Gen/DmIOS.entitlements)"
+  add_zn_launcher_group_entitlement Gen/DmIOS.entitlements\n  t "entitlements: $(plutil -convert json -o - Gen/DmIOS.entitlements)"
 fi
 # DM_COPY_ROMFS=NO also for the prepared project: its Copy game resources phase (stage_resources.sh) then leaves the game files out and writes the image's identity; Gen/dm.xcconfig is made again by every run
 [ "${DM_COPY_ROMFS:-YES}" != NO ] || [ "$PREPARE_XCODE" != YES ] || echo "DM_COPY_ROMFS = NO" >> Gen/dm.xcconfig
 xcodegen generate -q > /dev/null || die "xcodegen"
-plutil -replace DMTitleID -string "$GAME" -- Gen/Info.plist || die "DMTitleID"
+plutil -replace DMTitleID -string "$GAME" -- Gen/Info.plist || die "DMTitleID"\nif [ -n "${DM_ZN_LAUNCHER_GROUP:-}" ]; then plutil -insert ZNLauncherAppGroup -string "$DM_ZN_LAUNCHER_GROUP" -- Gen/Info.plist 2>/dev/null || plutil -replace ZNLauncherAppGroup -string "$DM_ZN_LAUNCHER_GROUP" -- Gen/Info.plist || die "ZNLauncherAppGroup"; fi
 PREWARM_URL=${DM_PREWARM_UPLOAD_URL-}
 if [ -z "${DM_PREWARM_UPLOAD_URL+x}" ] && [ -f "$DM/services/prewarm-inbox/endpoint.txt" ]; then
   PREWARM_URL=$(<"$DM/services/prewarm-inbox/endpoint.txt")
@@ -270,7 +290,7 @@ if [ -n "${DM_ENTITLEMENTS-default}" ]; then
     '<plist version="1.0"><dict><key>com.apple.developer.kernel.increased-memory-limit</key><true/></dict></plist>' > "$ENT" || die "entitlements"; fi
   EXE=$APP/DmIOS; [ ! -f "$APP/Info.plist" ] || EXE=$APP/$(/usr/libexec/PlistBuddy -c "Print :CFBundleExecutable" "$APP/Info.plist") || die "CFBundleExecutable of $APP"
   xattr -cr "$EXE" 2> /dev/null   # codesign refuses a file with a resource fork, Finder information or quarantine attributes
-  codesign --force --sign - --entitlements "$ENT" "$EXE" || die "ad-hoc signature with the entitlements"
+  add_zn_launcher_group_entitlement "$ENT"\n  codesign --force --sign - --entitlements "$ENT" "$EXE" || die "ad-hoc signature with the entitlements"
   codesign -d --entitlements - "$EXE" > /dev/null 2>&1 || die "the executable's signature has no entitlements"
   t "entitlements in the executable's ad-hoc signature (the install tool re-signs and keeps them)"
 fi

@@ -182,3 +182,25 @@ This project is built on other people's work ([licenses](dm/third_party/README.m
 ## License
 
 MIT ([LICENSE](LICENSE)). Third-party code keeps its own license ([dm/third_party](dm/third_party/README.md)).
+
+
+## ZN Universal Launcher inventory publisher
+
+Set `DM_ZN_LAUNCHER_GROUP` to the same provisioned App Group identifier used by
+ZN Universal Launcher. The build script adds the group to the generated entitlement
+file without discarding existing entitlements, and writes it to
+`ZNLauncherAppGroup` in the generated app Info.plist.
+
+When the in-game launcher is presented, NxNative atomically publishes a one-game
+`NxNativeInventory` document to `ZNGameInventory/v1/<bundle-id>.json` in the
+shared container. Each game app writes only its own file, avoiding concurrent
+read/modify/write races. The registry contains metadata only; it does not expose
+RomFS, saves, private Documents, or process memory. If the App Group is missing
+or unavailable to the signed app, publishing is skipped and normal game launch
+continues.
+
+This opt-in is not enabled unless `DM_ZN_LAUNCHER_GROUP` is supplied. The group
+must be allowed by the signing team and provisioning profile for both apps.
+A registry entry means the game app has registered before; it does not yet prove
+the app is currently installed. Verified launch and stale-record handling are
+reserved for the next integration stage.
