@@ -95,6 +95,14 @@ class LauncherSettingsTests(unittest.TestCase):
                 names = set(re.findall(r"""['"](_ZN2nn2vi\d+QueryDisplayHdr\w*)['"]""", (ROOT / path).read_text(encoding='utf-8')))
                 self.assertEqual(names, {prefix})
 
+    def test_rumble_strength_stops_at_the_hosts_ceiling(self):   # settings.tsv's slider and haptics_apple.m's RUMBLE_GAIN_MAX (issue #2148)
+        host = re.search(r'#define RUMBLE_GAIN_MAX (\d+(?:\.\d+)?)f', (ROOT / 'dm/host/haptics_apple.m').read_text(encoding='utf-8'))
+        if host is None: self.fail('haptics_apple.m defines no RUMBLE_GAIN_MAX')
+        row = next(line.split('\t') for line in (ROOT / 'dm/games/settings.tsv').read_text(encoding='utf-8').splitlines() if line.startswith('DM_RUMBLE_GAIN\t'))
+        low, high, _ = (float(v) for v in row[2].split(':'))
+        self.assertEqual((row[1], low, high), ('range', 0, float(host.group(1))))
+        self.assertGreaterEqual(high, 12)   # the gain that felt right in Ocarina of Time on a genuine Pro Controller
+
     def test_tv_resolution_is_listed_only_when_modules_query_switch2_display_resolution(self):
         """vi-res: main or an NRO imports QueryDisplayBufferMaxResolution, or ListDisplays alongside an Ounce SDK module"""
         schema = json.loads((ROOT / 'docs/launcher.schema.json').read_text(encoding='utf-8'))
@@ -194,16 +202,31 @@ class LauncherSettingsTests(unittest.TestCase):
         s = build(BOTW, 'nvn')['DM_SHOW_FPS']
         self.assertEqual((s['on'], s['off']), ('1', '0'))
 
-    def test_iphone_switches_only_on_the_iphone(self):   # the frame-rate counter and touch feedback are the iOS front end's (front_ios.m, DmGamepad.m)
+    def test_iphone_switches_only_on_the_iphone(self):   # the frame-rate counter, touch feedback and menu button are the iOS front end's (front_ios.m, DmGamepad.m)
         ios, mac = build(BOTW, 'nvn'), build(BOTW, 'nvn', 'mac')
         self.assertEqual(build(BOTW, 'nvn', 'ios').keys(), ios.keys())   # ios when unset
-        self.assertEqual(set(ios) - set(mac), {'DM_SHOW_FPS', 'DM_TOUCH_HAPTICS', 'DM_MOTION', 'DM_ROTATION'})   # DM_PICTURE_FIT is on the Mac now (fill), so it is no longer iOS-only
+        self.assertEqual(set(ios) - set(mac), {'DM_SHOW_FPS', 'DM_TOUCH_HAPTICS', 'DM_MENU_BUTTON', 'DM_MOTION', 'DM_ROTATION', 'DM_VIEWPORT_CUSTOM', 'DM_VIEWPORT_SCALE', 'DM_VIEWPORT_X', 'DM_VIEWPORT_Y'})
+        menu = ios['DM_MENU_BUTTON']
+        self.assertEqual((menu['section'], menu['kind'], menu['default']), ('Controls', 'choice', 'dim'))
+        self.assertEqual(menu['options'], [['dim', 'Dimmed'], ['fade', 'Auto-hide'], ['off', 'Off']])
         self.assertIn('DM_RUMBLE', mac); self.assertIn('DM_METAL_HUD', mac)
         self.assertEqual(set(mac) - set(ios), {'DM_FULLSCREEN', 'DM_NVN_ANISO'})   # Mac-only Display mode and NVN texture filtering
         self.assertNotIn('DM_NVN_ANISO', build('0100535012974000', 'vulkan', 'mac'))
         self.assertNotIn('DM_NVN_ANISO', build('010014E00DB56000', 'gl', 'mac'))
         s = mac['DM_FULLSCREEN']
         self.assertEqual((s['kind'], s['default'], s['options'], s['level']), ('choice', '0', [['0', 'Window'], ['1', 'Fullscreen']], 'basic'))
+
+    def test_custom_viewport_is_an_ios_only_toggle_with_dependent_ranges(self):
+        ios = build(BOTW, 'nvn', 'ios')
+        mac = build(BOTW, 'nvn', 'mac')
+        for key in ('DM_VIEWPORT_CUSTOM', 'DM_VIEWPORT_SCALE', 'DM_VIEWPORT_X', 'DM_VIEWPORT_Y'):
+            self.assertNotIn(key, mac)
+        toggle = ios['DM_VIEWPORT_CUSTOM']
+        self.assertEqual((toggle['kind'], toggle['default'], toggle['on'], toggle['off'], toggle['section']), ('toggle', '0', '1', '0', 'Game'))
+        for key, lo, default, step in (('SCALE', 0.6, '1.00', 0.05), ('X', -1, '0', 0.25), ('Y', -1, '0', 0.25)):
+            row = ios[f'DM_VIEWPORT_{key}']
+            self.assertEqual((row['kind'], row['min'], row['max'], row['default'], row['step']), ('range', lo, 1, default, step))
+            self.assertEqual(row['needs'], 'DM_VIEWPORT_CUSTOM=1')
 
     def test_defaults_follow_each_platform_host(self):
         # nvn_mtl.m pso4_on: Mac defaults on, iOS follows the profile. nvn_rec.h rec_on: on by default on both iOS and Mac.

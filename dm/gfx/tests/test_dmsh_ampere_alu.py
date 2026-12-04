@@ -546,10 +546,135 @@ class I2iSat(Alu):
         self.assertEqual(m[-1] if m else None, '4294967168u')
 
 
+class Plop3Sign(Alu):
+    """PLOP3.LUT on register sign bits (0x21f): rejects non-register forms and unverified modifier, Pd1, and lut1 fields."""
+    # PLOP3.LUT P0, PT, R19.SIGN, R20.SIGN, R21.SIGN, 0x2, 0x0
+    BASE_HI = 0x000fe20000700215
+    BASE_LO = 0x000000141300721f
+    SEL_P0 = CarriesAndModifiers.SEL_P0
+
+    def test_unverified_fields_are_rejected(self):
+        cases = (
+            ('bits_16_23', (self.BASE_HI, self.BASE_LO | (0x40 << 16))),
+            ('bit_40', (self.BASE_HI, self.BASE_LO | (1 << 40))),
+            ('bit_63', (self.BASE_HI, self.BASE_LO | (1 << 63))),
+            ('bit_80', (self.BASE_HI | (1 << 16), self.BASE_LO)),
+            ('pd1_p1', ((self.BASE_HI & ~(7 << 20)) | (1 << 20), self.BASE_LO)),
+            ('bits_87_90', (self.BASE_HI | (1 << 23), self.BASE_LO)),
+            ('pd0_pt_with_lut1', (self.BASE_HI | (7 << 17), self.BASE_LO | (0x02 << 16))),
+        )
+        for name, op in cases:
+            with self.subTest(case=name):
+                with self.assertRaises(AssertionError) as ctx:
+                    self.kept(op, self.SEL_P0, srcs=(19, 20, 21))
+                self.assertIn('PLOP3.SIGN with fields', str(ctx.exception))
+
+    def test_non_register_forms_are_rejected(self):
+        for form in (0, 2, 3, 4, 5, 6, 7):
+            with self.subTest(form=form):
+                lo = (self.BASE_LO & ~(7 << 9)) | (form << 9)
+                with self.assertRaises(AssertionError) as ctx:
+                    self.kept((self.BASE_HI, lo), self.SEL_P0, srcs=(19, 20, 21))
+                self.assertIn('is not implemented', str(ctx.exception))
+
+
+class Hmnmx2Modifiers(Alu):
+    """HMNMX2.NAN / .BF16_V2 modifier guards: unsupported .F32 / .XORSIGN, bf16 .FTZ, bf16 .F32 source swizzles,
+    and HFMA2.BF16_V2 stay refused while form-4 bf16 immediates with bits 60..61 == 1 and plain f16 HMNMX2 translate."""
+    # HMNMX2 R6, R19, R20, PT
+    BASE_HI = 0x000fe20003800000
+    BASE_LO = 0x0000001413067240
+    BF16 = 1 << 21  # bit 85
+
+    def test_unsupported_hmnmx2_modifiers_are_rejected(self):
+        cases = (
+            ('f16_f32_dst', (self.BASE_HI | (1 << 14), self.BASE_LO), 'HMNMX2 .F32 / .XORSIGN'),
+            ('f16_xorsign', (self.BASE_HI | (1 << 18), self.BASE_LO), 'HMNMX2 .F32 / .XORSIGN'),
+            ('bf16_f32_dst', (self.BASE_HI | self.BF16 | (1 << 14), self.BASE_LO), 'HMNMX2 .F32 / .XORSIGN'),
+            ('bf16_xorsign', (self.BASE_HI | self.BF16 | (1 << 18), self.BASE_LO), 'HMNMX2 .F32 / .XORSIGN'),
+            ('bf16_ftz', (self.BASE_HI | self.BF16 | (1 << 16), self.BASE_LO), 'HMNMX2 .BF16 .FTZ'),
+            ('bf16_swizzle_a_f32', (self.BASE_HI | self.BF16 | (1 << 10), self.BASE_LO), 'BF16 .F32 source swizzle'),
+            ('bf16_swizzle_b_f32', (self.BASE_HI | self.BF16, self.BASE_LO | (1 << 60)), 'BF16 .F32 source swizzle'),
+        )
+        for name, op, expected in cases:
+            with self.subTest(case=name):
+                with self.assertRaises(AssertionError) as ctx:
+                    self.kept(op, srcs=(19, 20))
+                self.assertIn(expected, str(ctx.exception))
+
+    def test_bf16_immediate_bits_60_61_are_not_rejected(self):
+        # Form 4 immediate 0x1f800001 has bits 60..61 == 1 and must translate as a bf16 pair (0x00010000 / 0x1f800000), not .F32 swizzle.
+        lo = (self.BASE_LO & ~(7 << 9) & ~(0xffffffff << 32)) | (4 << 9) | (0x1f800001 << 32)
+        msl = self.kept((self.BASE_HI | self.BF16, lo), srcs=(19,))
+        self.assertIn('65536', msl)
+        self.assertIn('528482304', msl)
+
+    def test_hfma2_bf16_stays_rejected(self):
+        op = (0x000fe20000200006, 0x0000001413067231)  # HFMA2.BF16_V2 R6, R19, R20, R6
+        with self.assertRaises(AssertionError) as ctx:
+            self.kept(op, srcs=(19, 20, 6))
+        self.assertIn('BF16 half pair', str(ctx.exception))
+
+    def test_plain_f16_hmnmx2_emits_no_nan_override(self):
+        msl = self.kept((self.BASE_HI, self.BASE_LO), srcs=(19, 20))
+        self.assertNotIn('isnan(', msl)
+        self.assertNotIn('32767', msl)
+
+
+class Imma(Alu):
+    """IMMA (0x237): rejects unsupported shapes, 4-bit sources, sparse/layout/reserved fields (even with Rd = RZ), and non-register forms."""
+    # IMMA.16832.S8.S8 R6, R8.ROW, R12.COL, R16
+    BASE_HI = 0x000fe20000405c10
+    BASE_LO = 0x0000000c08067237
+
+    def test_unsupported_shapes_and_4bit_sources_are_rejected(self):
+        cases = []
+        for size in (1, 2, 3, 6, 7):
+            hi = (self.BASE_HI & ~((1 << (75 - 64)) | (3 << (85 - 64)))) | ((size & 1) << (75 - 64)) | ((size >> 1) << (85 - 64))
+            cases.append((f'size_{size}', (hi, self.BASE_LO)))
+        cases.append(('a_4bit', (self.BASE_HI | (1 << (83 - 64)), self.BASE_LO)))
+        cases.append(('b_4bit', (self.BASE_HI | (1 << (84 - 64)), self.BASE_LO)))
+        for name, op in cases:
+            with self.subTest(case=name):
+                with self.assertRaises(AssertionError) as ctx:
+                    self.kept(op, srcs=(8, 9, 10, 11, 12, 13, 16, 17, 18, 19))
+                self.assertIn('IMMA size', str(ctx.exception))
+
+    def test_unverified_fields_are_rejected(self):
+        cases = (
+            ('bits_40_63', (self.BASE_HI, self.BASE_LO | (0x08 << 40))),
+            ('sparse_bit_72', (self.BASE_HI | (1 << (72 - 64)), self.BASE_LO)),
+            ('a_col_bit_73', (self.BASE_HI | (1 << (73 - 64)), self.BASE_LO)),
+            ('b_row_bit_74_clear', (self.BASE_HI & ~(1 << (74 - 64)), self.BASE_LO)),
+            ('bit_77', (self.BASE_HI | (1 << (77 - 64)), self.BASE_LO)),
+            ('bit_79', (self.BASE_HI | (1 << (79 - 64)), self.BASE_LO)),
+            ('bit_80', (self.BASE_HI | (1 << (80 - 64)), self.BASE_LO)),
+            ('bit_81', (self.BASE_HI | (1 << (81 - 64)), self.BASE_LO)),
+            ('bit_87', (self.BASE_HI | (1 << (87 - 64)), self.BASE_LO)),
+            ('bit_91', (self.BASE_HI | (1 << (91 - 64)), self.BASE_LO)),
+            ('rd_rz_with_sparse', (self.BASE_HI | (1 << (72 - 64)), (self.BASE_LO & ~(0xff << 16)) | (255 << 16))),
+        )
+        for name, op in cases:
+            with self.subTest(case=name):
+                with self.assertRaises(AssertionError) as ctx:
+                    self.kept(op, srcs=(8, 9, 10, 11, 12, 13, 16, 17, 18, 19))
+                self.assertIn('IMMA with fields', str(ctx.exception))
+
+    def test_non_register_forms_are_rejected(self):
+        for form in (0, 2, 3, 4, 5, 6, 7):
+            with self.subTest(form=form):
+                lo = (self.BASE_LO & ~(7 << 9)) | (form << 9)
+                with self.assertRaises(AssertionError) as ctx:
+                    self.kept((self.BASE_HI, lo), srcs=(8, 9, 10, 11, 12, 13, 16, 17, 18, 19))
+                self.assertIn('is not implemented', str(ctx.exception))
+
+
 class NarrowFmulRz(Alu):
     """Narrowed directed f32 FMUL.RZ: skip software .RZ emulation for compiler-boilerplate IPA perspective divides
-    (centre or exact EmitIpa pixel-offset form) and 1/(2pi) MUFU.SIN/COS pre-multiplies, while keeping directed .RZ
-    for general multiplies, arbitrary FADD chains, mismatched IPA forms, and stored 1/(2pi) products."""
+    (centre or exact EmitIpa pixel-offset form), while keeping directed .RZ for general multiplies, arbitrary FADD chains,
+    mismatched IPA forms and every 1/(2pi) product, the MUFU.SIN/COS pre-multiply included: games draw the same geometry with
+    several shaders and need the same rounding in each (OoT's debris pebbles drew white when a depth pre-pass kept .RZ and
+    its EQUAL colour pass did not)."""
     FMUL_TRIG_IMM_RZ = (0x000fe2000041c000, 0x3e22f98307067820)  # FMUL.FTZ.RZ R6, R7, 0x3e22f983
     FMUL_REG_RZ = (0x000fe2000041c000, 0x0000000807067220)       # FMUL.FTZ.RZ R6, R7, R8
     MUFU_SIN_R6 = (0x000fe20000000400, 0x0000000600067308)       # MUFU.SIN R6, R6
@@ -557,6 +682,7 @@ class NarrowFmulRz(Alu):
     MUFU_COS_R9_R6 = (0x000fe20000000000, 0x0000000600097308)    # MUFU.COS R9, R6
     FADD_R6_R8_R9 = (0x000fe20000010000, 0x0000000908067221)     # FADD.FTZ R6, R8, R9
     STORE_R8 = (STORE[0], 0x0000080809008388)                    # STS.U32 [R9 * 16 + 8], R8
+    MOV_R10_R6 = (0x000fe20000000f00, 0x00000006000a7202)        # MOV R10, R6: a copy nothing reads (dead until a later pass)
 
     # Fragment shader helpers (loc0 perspective, color0 RGBA in R0..R3)
     PS_SPH = struct.pack('<32I', *([0x000c5482] + [0] * 5 + [0x000000aa] + [0] * 11 + [0xf] + [0] * 13))
@@ -579,16 +705,24 @@ class NarrowFmulRz(Alu):
         self.assertIsNotNone(msl, log)
         return msl
 
-    def test_trig_premul_skips_software_rz(self):
+    def test_trig_premul_keeps_software_rz(self):
         msl = self.kept(self.FMUL_TRIG_IMM_RZ, self.MUFU_SIN_R6, srcs=(7,))
         self.assertIn('sin(', msl)
-        self.assertNotIn('2139095039u', msl)
+        self.assertIn('2139095039u', msl)
 
-    def test_trig_premul_shared_sin_cos_skips_software_rz(self):
+    def test_trig_premul_shared_sin_cos_keeps_software_rz(self):
         msl = self.kept(self.FMUL_TRIG_IMM_RZ, self.MUFU_SIN_R8_R6, self.MUFU_COS_R9_R6, self.FADD_R6_R8_R9, srcs=(7,))
         self.assertIn('sin(', msl)
         self.assertIn('cos(', msl)
-        self.assertNotIn('2139095039u', msl)
+        self.assertIn('2139095039u', msl)
+
+    def test_trig_premul_rounds_the_same_with_a_dead_copy(self):
+        # the narrowing this replaced looked at the product's uses before dead code was removed: a leftover register copy made the same
+        # FMUL.RZ round toward zero in one shader and to nearest in another (OoT's debris, mesh shaders e6df2f14 and bc9d26e2)
+        plain = self.kept(self.FMUL_TRIG_IMM_RZ, self.MUFU_SIN_R6, srcs=(7,))
+        copied = self.kept(self.FMUL_TRIG_IMM_RZ, self.MOV_R10_R6, self.MUFU_SIN_R6, srcs=(7,))
+        self.assertIn('2139095039u', plain)
+        self.assertIn('2139095039u', copied)
 
     def test_trig_literal_stored_keeps_software_rz(self):
         msl = self.kept(self.FMUL_TRIG_IMM_RZ, srcs=(7,))
@@ -639,7 +773,7 @@ class NarrowFmulRz(Alu):
                 + b''.join(inst(*waiting(i)) for i in (self.FMUL_TRIG_IMM_RZ, self.MUFU_SIN_R6, stg_r6))
                 + inst(*EXIT))
         msl = self.translate(code, nvn2_cs=[0, 1, 0, 0x20, 0])
-        self.assertNotIn('2139095039u', msl)
+        self.assertIn('2139095039u', msl)
         x = 1.25
         x_bits = struct.unpack('<I', struct.pack('<f', x))[0]
         out_bits = metal_kernel.run(msl, 'main0', [0, x_bits], 1, argument_buffer=True)[0]

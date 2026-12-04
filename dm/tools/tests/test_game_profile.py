@@ -72,10 +72,6 @@ class UpscalerKeys(unittest.TestCase):
         self.assertEqual(macros(MAP), ['#define DM_GAME_UPSCALER_KEYS "7629d857a0a93833,805f2de96bd6d78d,c2fc2ddd604c25e7,c56db3d5a0f1b5af,ddc729bcdb4c8df9,fa3033d05c0a41d6"', '#define DM_GAME_UPSCALER_N 6'])
 
 
-if __name__ == '__main__':
-    unittest.main()
-
-
 class BuildModules(unittest.TestCase):
     """Versions of a game with different modules (Mario Kart World: the base game has main subsdk0 sdk, 1.8.0 main subsdk0 subsdk1 sdk): each build row's own modules, in the load order
     of modules, go into the header for the host (main.c profile_modules picks the row of main's build), `game.py modules` gives the same list for a folder of rewritten modules, and a
@@ -187,3 +183,35 @@ class ShaderCovers(unittest.TestCase):
             for v in cov:
                 self.assertIn(v, builds, f'{g.id}: shader_covers {v} is not a registered build')
                 self.assertNotIn(v, sv, f'{g.id}: shader_covers repeats shader_versions {v}')
+
+
+class RepositoryProfileTables(unittest.TestCase):
+    GENERATED_SPLIT_TABLES = (
+        'shader_map.tsv',
+        'shader_map.tsv.conflicts.tsv',
+        'shader_facts.tsv',
+        'shader_pairs.tsv',
+        'pso_pairs.tsv',
+        'geo_pairs.tsv',
+        'mesh_pairs.tsv',
+        'bf_want.tsv',
+    )
+
+    def test_repository_profiles_omit_generated_shader_tables_and_plain_manifests(self):
+        forbidden = (*self.GENERATED_SPLIT_TABLES, 'pso_manifest.tsv')
+        found = []
+        for d in sorted((REPO / 'dm/games').iterdir()):
+            if not d.is_dir(): continue
+            for name in forbidden:
+                if (d / name).exists():
+                    found.append(f'dm/games/{d.name}/{name}')
+        self.assertEqual(
+            found,
+            [],
+            'generated shader split tables belong in <id>_build/profile/<id>/ and prewarm manifests must be pso_manifest.tsv.gz: '
+            + ', '.join(found),
+        )
+
+
+if __name__ == '__main__':
+    unittest.main()
