@@ -233,12 +233,14 @@ if [ "$PREPARE_XCODE" = YES ] && [ -n "${DM_ENTITLEMENTS-default}" ]; then
   else printf '%s\n' '<?xml version="1.0" encoding="UTF-8"?>' '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">' \
     '<plist version="1.0"><dict><key>com.apple.developer.kernel.increased-memory-limit</key><true/></dict></plist>' > Gen/DmIOS.entitlements || die "entitlements"; fi
   echo "CODE_SIGN_ENTITLEMENTS = Gen/DmIOS.entitlements" >> Gen/dm.xcconfig
-  add_zn_launcher_group_entitlement Gen/DmIOS.entitlements\n  t "entitlements: $(plutil -convert json -o - Gen/DmIOS.entitlements)"
+  add_zn_launcher_group_entitlement Gen/DmIOS.entitlements
+  t "entitlements: $(plutil -convert json -o - Gen/DmIOS.entitlements)"
 fi
 # DM_COPY_ROMFS=NO also for the prepared project: its Copy game resources phase (stage_resources.sh) then leaves the game files out and writes the image's identity; Gen/dm.xcconfig is made again by every run
 [ "${DM_COPY_ROMFS:-YES}" != NO ] || [ "$PREPARE_XCODE" != YES ] || echo "DM_COPY_ROMFS = NO" >> Gen/dm.xcconfig
 xcodegen generate -q > /dev/null || die "xcodegen"
-plutil -replace DMTitleID -string "$GAME" -- Gen/Info.plist || die "DMTitleID"\nif [ -n "${DM_ZN_LAUNCHER_GROUP:-}" ]; then plutil -insert ZNLauncherAppGroup -string "$DM_ZN_LAUNCHER_GROUP" -- Gen/Info.plist 2>/dev/null || plutil -replace ZNLauncherAppGroup -string "$DM_ZN_LAUNCHER_GROUP" -- Gen/Info.plist || die "ZNLauncherAppGroup"; fi
+plutil -replace DMTitleID -string "$GAME" -- Gen/Info.plist || die "DMTitleID"
+if [ -n "${DM_ZN_LAUNCHER_GROUP:-}" ]; then plutil -insert ZNLauncherAppGroup -string "$DM_ZN_LAUNCHER_GROUP" -- Gen/Info.plist 2>/dev/null || plutil -replace ZNLauncherAppGroup -string "$DM_ZN_LAUNCHER_GROUP" -- Gen/Info.plist || die "ZNLauncherAppGroup"; fi
 PREWARM_URL=${DM_PREWARM_UPLOAD_URL-}
 if [ -z "${DM_PREWARM_UPLOAD_URL+x}" ] && [ -f "$DM/services/prewarm-inbox/endpoint.txt" ]; then
   PREWARM_URL=$(<"$DM/services/prewarm-inbox/endpoint.txt")
@@ -290,7 +292,8 @@ if [ -n "${DM_ENTITLEMENTS-default}" ]; then
     '<plist version="1.0"><dict><key>com.apple.developer.kernel.increased-memory-limit</key><true/></dict></plist>' > "$ENT" || die "entitlements"; fi
   EXE=$APP/DmIOS; [ ! -f "$APP/Info.plist" ] || EXE=$APP/$(/usr/libexec/PlistBuddy -c "Print :CFBundleExecutable" "$APP/Info.plist") || die "CFBundleExecutable of $APP"
   xattr -cr "$EXE" 2> /dev/null   # codesign refuses a file with a resource fork, Finder information or quarantine attributes
-  add_zn_launcher_group_entitlement "$ENT"\n  codesign --force --sign - --entitlements "$ENT" "$EXE" || die "ad-hoc signature with the entitlements"
+  add_zn_launcher_group_entitlement "$ENT"
+  codesign --force --sign - --entitlements "$ENT" "$EXE" || die "ad-hoc signature with the entitlements"
   codesign -d --entitlements - "$EXE" > /dev/null 2>&1 || die "the executable's signature has no entitlements"
   t "entitlements in the executable's ad-hoc signature (the install tool re-signs and keeps them)"
 fi
