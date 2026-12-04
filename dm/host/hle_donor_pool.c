@@ -185,6 +185,20 @@ int dm_donor_pool_owns(dm_donor_pool *pool, const void *address, size_t size) {
     return owned;
 }
 
+size_t dm_donor_pool_allocation_size(dm_donor_pool *pool, const void *address) {
+    if (!pool || !address) return 0;
+    uintptr_t p = (uintptr_t)address, base = (uintptr_t)pool->base;
+    if (p < base || p - base >= pool->size) return 0;
+    size_t offset = (size_t)(p - base);
+    size_t size = 0;
+    pthread_mutex_lock(&pool->mutex);
+    for (dm_donor_block *block = pool->allocations; block; block = block->next) {
+        if (block->offset == offset) { size = block->size; break; }
+    }
+    pthread_mutex_unlock(&pool->mutex);
+    return size;
+}
+
 int dm_donor_pool_get_stats(dm_donor_pool *pool, dm_donor_pool_stats *stats) {
     if (!pool || !stats) return 0;
     pthread_mutex_lock(&pool->mutex);

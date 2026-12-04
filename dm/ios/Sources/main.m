@@ -22,7 +22,9 @@
 extern char **environ;
 
 int dm_main(int argc, char **argv);   // dm/host/main.c compiled in with -Dmain=dm_main
-void dm_zn_donor_startup_smoke_test(void);  // opt-in LiveProcess <-> NxNative Donor bridge test
+void dm_zn_donor_startup_smoke_test(void);  // diagnostic-only bridge lifecycle and pool smoke test
+void dm_zn_donor_runtime_startup(void);      // persistent, Launcher-opt-in allocator session
+void dm_zn_donor_runtime_shutdown(void);
 UIViewController *front_ios_root(void);
 UIInterfaceOrientationMask front_ios_app_orientations(void);   // front_ios.m: the orientations Rotation allows (DM_ROTATION)
 void front_ios_focus_event(int ev);

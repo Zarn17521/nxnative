@@ -7,6 +7,7 @@
 #include <unistd.h>
 #include <errno.h>
 #include <stdint.h>
+#include <pthread.h>
 #include <stdio.h>
 #include <string.h>
 #include "hle_donor_pool.h"
@@ -283,6 +284,55 @@ static BOOL DMDonorWait(dispatch_semaphore_t semaphore) {
     return YES;
 }
 
+- (BOOL)startPersistentWithBootstrap:(NSDictionary *)bootstrap {
+    NSXPCListenerEndpoint *endpoint = bootstrap[@"endpoint"];
+    NSString *guest = bootstrap[@"guest"];
+    self.groupID = bootstrap[@"group"];
+    if (![endpoint isKindOfClass:NSXPCListenerEndpoint.class] || !guest.length || !self.groupID.length) return NO;
+    self.connection = [[NSXPCConnection alloc] initWithListenerEndpoint:endpoint];
+    self.connection.remoteObjectInterface = [NSXPCInterface interfaceWithProtocol:@protocol(DMZNRAMDonorGuestBridgeV1)];
+    [self.connection resume];
+
+    NSString *error = nil;
+    if (![self openSessionForGuest:guest error:&error] ||
+        ![self requestRegion:&error] ||
+        ![self confirmMapping:&error]) {
+        fprintf(stderr, "[ZN Donor] runtime session startup failed: %s\n", error.UTF8String ?: "unknown");
+        [self cleanup];
+        return NO;
+    }
+    self.pool = dm_donor_pool_create(self.mapping, self.mappingSize, 16);
+    if (!self.pool) {
+        fprintf(stderr, "[ZN Donor] could not initialize the persistent allocator pool.\n");
+        [self cleanup];
+        return NO;
+    }
+    fprintf(stderr, "[ZN Donor] persistent allocator pool ready: %zu bytes; Unreal allocations may use it with normal malloc fallback.\n", self.mappingSize);
+    return YES;
+}
+
+- (void)stopPersistent {
+    if (!self.connection) return;
+    dm_donor_pool_stats stats = {0};
+    BOOL statsAvailable = self.pool && dm_donor_pool_get_stats(self.pool, &stats);
+    if (statsAvailable && stats.allocation_count == 0 && dm_donor_pool_destroy(self.pool)) {
+        self.pool = NULL;
+        NSString *error = nil;
+        if ([self releaseRegion:&error]) {
+            [self closeSession:&error];
+        } else {
+            fprintf(stderr, "[ZN Donor] runtime release incomplete: %s\n", error.UTF8String ?: "unknown");
+        }
+    } else if (statsAvailable) {
+        // Never unmap storage while the allocator still owns live pointers. The
+        // process is exiting; Host invalidation cleanup retires its mapping/file.
+        fprintf(stderr, "[ZN Donor] leaving %zu live allocations (%zu bytes) mapped until process exit; Host will clean up the session.\n",
+                stats.allocation_count, stats.allocated_bytes);
+    }
+    [self.connection invalidate];
+    self.connection = nil;
+}
+
 - (void)cleanup {
     if (self.pool) {
         // The smoke test owns every allocation it creates; a failed test may leave one,
@@ -321,15 +371,69 @@ static BOOL DMDonorWait(dispatch_semaphore_t semaphore) {
 }
 @end
 
-void dm_zn_donor_startup_smoke_test(void) {
+static pthread_mutex_t gZNDonorRuntimeLock = PTHREAD_MUTEX_INITIALIZER;
+static DMZNRAMDonorSmoke *gZNDonorRuntime;
+
+static NSDictionary *DMZNCopyDonorBootstrap(void) {
     Class provider = NSClassFromString(@"ZNLiveProcessDonorBootstrap");
     SEL selector = NSSelectorFromString(@"copyBootstrap");
-    if (!provider || ![provider respondsToSelector:selector]) return;
+    if (!provider || ![provider respondsToSelector:selector]) return nil;
     NSDictionary *(*sendBootstrap)(id, SEL) = (NSDictionary *(*)(id, SEL))objc_msgSend;
-    NSDictionary *bootstrap = sendBootstrap(provider, selector);
-    if (!bootstrap) return; // normal standalone NxNative launch or Donor test not armed
+    return sendBootstrap(provider, selector);
+}
+
+void dm_zn_donor_startup_smoke_test(void) {
+    NSDictionary *bootstrap = DMZNCopyDonorBootstrap();
+    if (!bootstrap || ![bootstrap[@"test"] boolValue]) return;
     @autoreleasepool {
         DMZNRAMDonorSmoke *test = [DMZNRAMDonorSmoke new];
         [test runWithBootstrap:bootstrap];
     }
+}
+
+void dm_zn_donor_runtime_startup(void) {
+    NSDictionary *bootstrap = DMZNCopyDonorBootstrap();
+    if (!bootstrap || ![bootstrap[@"enabled"] boolValue]) return;
+    pthread_mutex_lock(&gZNDonorRuntimeLock);
+    if (!gZNDonorRuntime) {
+        DMZNRAMDonorSmoke *runtime = [DMZNRAMDonorSmoke new];
+        if ([runtime startPersistentWithBootstrap:bootstrap]) gZNDonorRuntime = runtime;
+    }
+    pthread_mutex_unlock(&gZNDonorRuntimeLock);
+}
+
+void dm_zn_donor_runtime_shutdown(void) {
+    pthread_mutex_lock(&gZNDonorRuntimeLock);
+    DMZNRAMDonorSmoke *runtime = gZNDonorRuntime;
+    if (runtime) [runtime stopPersistent];
+    gZNDonorRuntime = nil;
+    pthread_mutex_unlock(&gZNDonorRuntimeLock);
+}
+
+void *dm_zn_donor_alloc(size_t size, size_t alignment) {
+    pthread_mutex_lock(&gZNDonorRuntimeLock);
+    void *result = gZNDonorRuntime.pool ? dm_donor_pool_alloc(gZNDonorRuntime.pool, size, alignment) : NULL;
+    pthread_mutex_unlock(&gZNDonorRuntimeLock);
+    return result;
+}
+
+void dm_zn_donor_free(void *address) {
+    if (!address) return;
+    pthread_mutex_lock(&gZNDonorRuntimeLock);
+    if (gZNDonorRuntime.pool) dm_donor_pool_free(gZNDonorRuntime.pool, address);
+    pthread_mutex_unlock(&gZNDonorRuntimeLock);
+}
+
+int dm_zn_donor_owns(const void *address) {
+    pthread_mutex_lock(&gZNDonorRuntimeLock);
+    int result = gZNDonorRuntime.pool ? dm_donor_pool_owns(gZNDonorRuntime.pool, address, 1) : 0;
+    pthread_mutex_unlock(&gZNDonorRuntimeLock);
+    return result;
+}
+
+size_t dm_zn_donor_allocation_size(const void *address) {
+    pthread_mutex_lock(&gZNDonorRuntimeLock);
+    size_t result = gZNDonorRuntime.pool ? dm_donor_pool_allocation_size(gZNDonorRuntime.pool, address) : 0;
+    pthread_mutex_unlock(&gZNDonorRuntimeLock);
+    return result;
 }

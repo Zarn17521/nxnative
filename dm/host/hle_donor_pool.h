@@ -25,6 +25,7 @@ dm_donor_pool *dm_donor_pool_create(void *region, size_t region_size, size_t min
 void *dm_donor_pool_alloc(dm_donor_pool *pool, size_t size, size_t alignment);
 int dm_donor_pool_free(dm_donor_pool *pool, void *address);
 int dm_donor_pool_owns(dm_donor_pool *pool, const void *address, size_t size);
+size_t dm_donor_pool_allocation_size(dm_donor_pool *pool, const void *address);
 int dm_donor_pool_get_stats(dm_donor_pool *pool, dm_donor_pool_stats *stats);
 // Fails while any allocations remain. Call only after all allocator users are quiescent; it never unmaps the caller's region.
 int dm_donor_pool_destroy(dm_donor_pool *pool);

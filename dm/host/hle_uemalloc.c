@@ -34,6 +34,27 @@
 #include <pthread.h>
 #include <stdatomic.h>
 
+/* Optional iOS Donor allocator hooks. On macOS and ordinary launches these
+ * weak imports are absent, so the existing host malloc zone remains unchanged. */
+extern void *dm_zn_donor_alloc(size_t size, size_t alignment) __attribute__((weak_import));
+extern void dm_zn_donor_free(void *address) __attribute__((weak_import));
+extern int dm_zn_donor_owns(const void *address) __attribute__((weak_import));
+extern size_t dm_zn_donor_allocation_size(const void *address) __attribute__((weak_import));
+
+static int donor_owns(const void *p) {
+    return p && dm_zn_donor_owns && dm_zn_donor_owns(p);
+}
+static size_t allocation_size(const void *p) {
+    if (!p) return 0;
+    if (donor_owns(p) && dm_zn_donor_allocation_size) return dm_zn_donor_allocation_size(p);
+    return malloc_size((void *)p);
+}
+static void free_immediate(void *p) {
+    if (!p) return;
+    if (donor_owns(p) && dm_zn_donor_free) dm_zn_donor_free(p);
+    else malloc_zone_free(g_zone, p);
+}
+
 // Slot layouts: which slots the host fills, which drain the thread's freed ring, and which do nothing (0 ends either list); the others keep the guest's own functions
 enum { UE5, UE4_27, UE5_6, UE3, UE4_24, UE4_27_ASYNC_TRIM };
 // name: the slot of the name getter, which the rewriter reports (UE_MALLOC_SLOT); size32: the size arguments and results are 32-bit (UE3); try_malloc / try_realloc 0: no such slot
@@ -66,7 +87,13 @@ static size_t align_of(size_t n, uint32_t a) {
 }
 static void *alloc(size_t n, uint32_t a) {
     size_t alignment = align_of(n, a);
-    void *p = alignment == 16 ? malloc_zone_malloc(g_zone, n ? n : 1) : malloc_zone_memalign(g_zone, alignment, n ? n : 1);
+    void *p = dm_zn_donor_alloc ? dm_zn_donor_alloc(n ? n : 1, alignment) : NULL;
+    if (p) {
+        size_t actual = allocation_size(p);
+        if (actual) used((int64_t)actual);
+        return p;
+    }
+    p = alignment == 16 ? malloc_zone_malloc(g_zone, n ? n : 1) : malloc_zone_memalign(g_zone, alignment, n ? n : 1);
     if (p) used((int64_t)malloc_size(p));
     return p;
 }
@@ -82,7 +109,7 @@ static int g_freed_key_ready;
 static void freed_ring_destroy(void *arg) {
     ue_freed_ring_t *r = arg;
     if (g_zone) {
-        for (unsigned i = 0; i < FREED_RING; i++) if (r->slots[i]) malloc_zone_free(g_zone, r->slots[i]);
+        for (unsigned i = 0; i < FREED_RING; i++) if (r->slots[i]) free_immediate(r->slots[i]);
     }
     free(r);
 }
@@ -105,7 +132,7 @@ static void ue_freed_drain_thread(void) {
 }
 static void release(void *p) {
     if (!p) return;
-    size_t n = malloc_size(p);
+    size_t n = allocation_size(p);
     used(-(int64_t)n);
     if (n <= FREED_MAX) {
         ue_freed_ring_t *r = freed_ring_get(true);
@@ -116,18 +143,27 @@ static void release(void *p) {
             p = old;
         }
     }
-    if (p) malloc_zone_free(g_zone, p);
+    if (p) free_immediate(p);
 }
 static void *realloc_aligned(void *p, size_t n, uint32_t a) {
     if (!p) return alloc(n, a);
     if (!n) { release(p); return NULL; }
-    size_t old = malloc_size(p), alignment = align_of(n, a);
+    size_t old = allocation_size(p), alignment = align_of(n, a);
     if (old <= FREED_MAX) {   // the zone's realloc would free the old block before the caller's last read of it: move by hand, unless the block still fits (a shrink past half gives it back when it can actually shrink)
         if (n <= old && (n > old / 2 || malloc_good_size(n) >= old) && !((uintptr_t)p & (alignment - 1))) return p;
         void *moved = alloc(n, a); if (!moved) return NULL;
         memcpy(moved, p, old < n ? old : n); release(p); return moved;
     }
-    // A larger block: the zone's realloc first. It grows in place and gives back what a shrink leaves, and an in-place block keeps its boundary. Only a block it leaves off the boundary is copied
+    // A Donor block cannot be passed to malloc_zone_realloc. Move it through the
+    // same allocator selection path; normal host-zone blocks retain zone realloc.
+    if (donor_owns(p)) {
+        void *moved = alloc(n, a);
+        if (!moved) return NULL;
+        memcpy(moved, p, old < n ? old : n);
+        release(p);
+        return moved;
+    }
+    // A larger host-zone block: the zone's realloc first. It grows in place and gives back what a shrink leaves, and an in-place block keeps its boundary. Only a block it leaves off the boundary is copied
     void *q = malloc_zone_realloc(g_zone, p, n); if (!q) return NULL;
     used((int64_t)malloc_size(q) - (int64_t)old);
     if (!((uintptr_t)q & (alignment - 1))) return q;
@@ -153,7 +189,7 @@ static void *m_Realloc(void *self, void *p, size_t n, uint32_t a) {
 static void *m_TryRealloc(void *self, void *p, size_t n, uint32_t a) { (void)self; return realloc_aligned(p, n, a); }
 static void m_Free(void *self, void *p) { (void)self; release(p); }
 static size_t m_QuantizeSize(void *self, size_t n, uint32_t a) { (void)self; (void)a; return malloc_good_size(n); }
-static bool m_GetAllocationSize(void *self, void *p, size_t *out) { (void)self; if (!p) return false; *out = malloc_size(p); return true; }
+static bool m_GetAllocationSize(void *self, void *p, size_t *out) { (void)self; if (!p) return false; *out = allocation_size(p); return *out != 0; }
 static void *m_Malloc32(void *self, uint32_t n, uint32_t a) { return m_Malloc(self, n, a); }
 static void *m_Realloc32(void *self, void *p, uint32_t n, uint32_t a) { return m_Realloc(self, p, n, a); }
 static uint32_t m_QuantizeSize32(void *self, uint32_t n, uint32_t a) { (void)self; (void)a; size_t q = malloc_good_size(n); return q > UINT32_MAX ? n : (uint32_t)q; }
