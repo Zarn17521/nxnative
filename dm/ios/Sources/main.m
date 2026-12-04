@@ -249,6 +249,11 @@ static void *boot_thread(void *p) {
     (void)p;
     static char alt[65536]; stack_t ss = {.ss_sp = alt, .ss_size = sizeof alt}; sigaltstack(&ss, 0);   // crash printing must work on the host thread too
     dm_zn_donor_startup_smoke_test(); // only runs when the Host explicitly arms diagnostics
+    // Start the persistent Donor session for every opted-in Guest before game
+    // startup. UE's allocator installer may call this again; startup is idempotent.
+    // Non-UE games get a ready bounded Donor pool, but are not transparently
+    // redirected: their native allocator needs a game-specific adapter.
+    dm_zn_donor_runtime_startup();
     int rc = dm_main(g_argc, g_argv);
     dm_zn_donor_runtime_shutdown();    // release only after the game has stopped using allocator pointers
     fprintf(stderr, "boot: dm_main returned %d\n", rc);
