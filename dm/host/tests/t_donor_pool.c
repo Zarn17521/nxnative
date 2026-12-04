@@ -71,10 +71,13 @@ int main(void) {
     void *aligned = dm_donor_pool_alloc(pool, 777, 256);
     assert(aligned && !((uintptr_t)aligned & 255));
     assert(dm_donor_pool_owns(pool, aligned, 777));
+    assert(dm_donor_pool_allocation_size(pool, aligned) == 777);
+    assert(dm_donor_pool_allocation_size(pool, (uint8_t *)aligned + 1) == 0);
     assert(!dm_donor_pool_owns(pool, aligned, 778));
     assert(!dm_donor_pool_owns(pool, (uint8_t *)aligned + 1, 1)); // only exact allocation starts are owned
     assert(!dm_donor_pool_destroy(pool)); // outstanding allocations keep the pool alive
     assert(dm_donor_pool_free(pool, aligned));
+    assert(dm_donor_pool_allocation_size(pool, aligned) == 0);
 
     enum { THREADS = 8 };
     pthread_t threads[THREADS];
