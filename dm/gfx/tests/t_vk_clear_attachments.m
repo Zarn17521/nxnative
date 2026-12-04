@@ -26,7 +26,7 @@ static target make_target(VkFormat format, uint32_t size, uint32_t mips, uint32_
     VkImageViewCreateInfo vi = {.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO, .image = t.im, .viewType = count > 1 ? VK_IMAGE_VIEW_TYPE_2D_ARRAY : VK_IMAGE_VIEW_TYPE_2D,
         .format = format, .subresourceRange = {aspects, mip, 1, base, count}};
     assert(h_vkCreateImageView(&g_device, &vi, NULL, &t.view) == VK_SUCCESS && t.view->tex);
-    t.rp = (struct VkRenderPass_T){.natt = 1, .ncol = ds ? 0 : 1, .depth = ds ? 0 : -1, .col = {0}, .res = {-1},
+    t.rp = (struct VkRenderPass_T){.natt = 1, .nsub = 1, .sub = {{.ncol = ds ? 0 : 1, .depth = ds ? 0 : -1, .col = {0}, .res = {-1}}},
         .att = {{.fmt = format, .load = VK_ATTACHMENT_LOAD_OP_CLEAR, .store = VK_ATTACHMENT_STORE_OP_STORE,
                  .sload = VK_ATTACHMENT_LOAD_OP_CLEAR, .sstore = VK_ATTACHMENT_STORE_OP_STORE}}};
     t.fb = (struct VkFramebuffer_T){.n = 1, .w = size >> mip, .h = size >> mip, .layers = count, .v = {t.view}};
@@ -101,7 +101,7 @@ static void typed_colors(void) {
 static void attachments_and_rectangles(void) {
     target a = make_target(VK_FORMAT_R32_UINT, 4, 1, 1, 0, 0, 1, VK_SAMPLE_COUNT_1_BIT);
     target b = make_target(VK_FORMAT_R32_UINT, 4, 1, 1, 0, 0, 1, VK_SAMPLE_COUNT_1_BIT);
-    a.rp.natt = 2; a.rp.ncol = 3; a.rp.col[1] = -1; a.rp.col[2] = 1; a.rp.res[1] = a.rp.res[2] = -1; a.rp.att[1] = a.rp.att[0];
+    a.rp.natt = 2; a.rp.sub[0].ncol = 3; a.rp.sub[0].col[1] = -1; a.rp.sub[0].col[2] = 1; a.rp.sub[0].res[1] = a.rp.sub[0].res[2] = -1; a.rp.att[1] = a.rp.att[0];
     a.fb.n = 2; a.fb.v[1] = b.view;
     VkCommandBuffer cb = commands(VK_COMMAND_BUFFER_LEVEL_PRIMARY, NULL, NULL);
     VkClearValue initial[] = {{.color.uint32 = {11}}, {.color.uint32 = {22}}};
@@ -304,7 +304,7 @@ static void partial_render_area_discard_and_resolve(void) {
         cb = begin(&res, (VkClearValue){.color.float32 = {0, 1, 0, 1}});                   // green (0xff00ff00)
         h_vkCmdEndRenderPass(cb); submit(cb);
 
-        msaa.rp.natt = 2; msaa.rp.res[0] = 1; msaa.rp.att[1] = res.rp.att[0];
+        msaa.rp.natt = 2; msaa.rp.sub[0].res[0] = 1; msaa.rp.att[1] = res.rp.att[0];
         msaa.rp.att[0].load = VK_ATTACHMENT_LOAD_OP_CLEAR;
         msaa.rp.att[0].store = mode == 1 ? VK_ATTACHMENT_STORE_OP_DONT_CARE : VK_ATTACHMENT_STORE_OP_STORE;
         msaa.fb.n = 2; msaa.fb.v[1] = res.view;

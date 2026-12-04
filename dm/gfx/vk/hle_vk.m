@@ -27,8 +27,6 @@
 #import <Metal/Metal.h>
 #include <CommonCrypto/CommonDigest.h>
 #include <CoreFoundation/CoreFoundation.h>
-#include <mach-o/getsect.h>
-#include <mach-o/ldsyms.h>
 #include <math.h>
 #include <stdatomic.h>
 #include <time.h>
@@ -71,8 +69,9 @@ typedef struct { VkFormat vk; MTLPixelFormat pf; MTLVertexFormat vf; uint8_t byt
 #define FV(v, x, b) {VK_FORMAT_##v, MTLPixelFormatInvalid, MTLVertexFormat##x, b, 1, 1, K_COLOR}
 // Packed formats Metal has no texture for: the texture is the wider format and the host unpacks the texels into it (conv_unpack for linear images the CPU fills
 // through their memory, GPU compute conv_b2i / conv_i2b for buffer <-> image copies). Super Mario 3D All-Stars' Super Mario 64 keeps its N64 textures so, R4G4 among them
-enum { CV_NONE, CV_R4G4, CV_B4G4R4A4, CV_B5G6R5, CV_B5G5R5A1, CV_A4R4G4B4, CV_A4B4G4R4 };
+enum { CV_NONE, CV_R4G4, CV_B4G4R4A4, CV_B5G6R5, CV_B5G5R5A1, CV_A4R4G4B4, CV_A4B4G4R4, CV_D24 };
 #define FX(v, p, b, c) {VK_FORMAT_##v, MTLPixelFormat##p, MTLVertexFormatInvalid, b, 1, 1, K_COLOR, c}
+#define FDX(v, p, b, k, c) {VK_FORMAT_##v, MTLPixelFormat##p, MTLVertexFormatInvalid, b, 1, 1, k, c}
 static const fmt_t g_fmts[] = {
     FC(R8_UNORM, R8Unorm, UCharNormalized, 1), FC(R8_SNORM, R8Snorm, CharNormalized, 1), FI(R8_UINT, R8Uint, UChar, 1), FI(R8_SINT, R8Sint, Char, 1),
     FC(R8G8_UNORM, RG8Unorm, UChar2Normalized, 2), FC(R8G8_SNORM, RG8Snorm, Char2Normalized, 2), FI(R8G8_UINT, RG8Uint, UChar2, 2), FI(R8G8_SINT, RG8Sint, Char2, 2),
@@ -96,8 +95,8 @@ static const fmt_t g_fmts[] = {
     FI(R32G32_UINT, RG32Uint, UInt2, 8), FI(R32G32_SINT, RG32Sint, Int2, 8), FC(R32G32_SFLOAT, RG32Float, Float2, 8),
     FI(R32G32B32_UINT, Invalid, UInt3, 12), FI(R32G32B32_SINT, Invalid, Int3, 12), FC(R32G32B32_SFLOAT, Invalid, Float3, 12),
     FI(R32G32B32A32_UINT, RGBA32Uint, UInt4, 16), FI(R32G32B32A32_SINT, RGBA32Sint, Int4, 16), FC(R32G32B32A32_SFLOAT, RGBA32Float, Float4, 16),
-    FD(D16_UNORM, Depth16Unorm, 2, K_DEPTH), FD(X8_D24_UNORM_PACK32, Depth32Float, 4, K_DEPTH), FD(D32_SFLOAT, Depth32Float, 4, K_DEPTH),
-    FD(S8_UINT, Stencil8, 1, K_STENCIL), FD(D24_UNORM_S8_UINT, Depth32Float_Stencil8, 4, K_DS), FD(D32_SFLOAT_S8_UINT, Depth32Float_Stencil8, 8, K_DS),
+    FD(D16_UNORM, Depth16Unorm, 2, K_DEPTH), FDX(X8_D24_UNORM_PACK32, Depth32Float, 4, K_DEPTH, CV_D24), FD(D32_SFLOAT, Depth32Float, 4, K_DEPTH),
+    FD(S8_UINT, Stencil8, 1, K_STENCIL), FDX(D24_UNORM_S8_UINT, Depth32Float_Stencil8, 4, K_DS, CV_D24), FD(D32_SFLOAT_S8_UINT, Depth32Float_Stencil8, 8, K_DS),
     FB(BC1_RGB_UNORM_BLOCK, BC1_RGBA, 8, 4, 4), FB(BC1_RGB_SRGB_BLOCK, BC1_RGBA_sRGB, 8, 4, 4), FB(BC1_RGBA_UNORM_BLOCK, BC1_RGBA, 8, 4, 4),
     FB(BC1_RGBA_SRGB_BLOCK, BC1_RGBA_sRGB, 8, 4, 4), FB(BC2_UNORM_BLOCK, BC2_RGBA, 16, 4, 4), FB(BC2_SRGB_BLOCK, BC2_RGBA_sRGB, 16, 4, 4),
     FB(BC3_UNORM_BLOCK, BC3_RGBA, 16, 4, 4), FB(BC3_SRGB_BLOCK, BC3_RGBA_sRGB, 16, 4, 4), FB(BC4_UNORM_BLOCK, BC4_RUnorm, 8, 4, 4),
@@ -278,16 +277,18 @@ static int sh_read_resources(shinfo *s, char *res) {
     s->res = entries; return 1;
 }
 static void sh_read_table(FILE *f) {
-    char *line = NULL; size_t length = 0; int cap = 0;
-    while (getline(&line, &length, f) >= 0) {
-        if (line[0] == '#' || line[0] == '\n') continue;
-        char *rest = line, *key = strsep(&rest, "\t"), *stage = strsep(&rest, "\t"), *res = strsep(&rest, "\t\n");   // strsep keeps the empty resource field of a shader without resources
+    char *line = NULL; size_t length = 0; int cap = g_nsh;
+    ssize_t n;
+    while ((n = getline(&line, &length, f)) >= 0) {
+        if (n && line[n - 1] == '\n') { line[--n] = 0; if (n && line[n - 1] == '\r') line[--n] = 0; }
+        if (!n || line[0] == '#') continue;
+        char *rest = line, *key = strsep(&rest, "\t"), *stage = strsep(&rest, "\t"), *res = strsep(&rest, "\t");   // strsep keeps the empty resource field of a shader without resources
         if (!key || !stage || !res || strlen(key) != 16) { LOG("[vk] [RED] malformed shader table row; shader refused"); continue; }
         shinfo s = {0}; memcpy(s.key, key, 16); s.frag = !strcmp(stage, "frag");
         if (rest) {
-            strsep(&rest, "\t\n");   // source path, present in both table formats
-            const char *entry = strsep(&rest, "\t\n"), *metal = strsep(&rest, "\t\r\n");
-            if (entry && metal && strlen(entry) == 16 && strlen(metal) < sizeof s.metal) {
+            strsep(&rest, "\t");   // source path, present in both table formats
+            const char *entry = strsep(&rest, "\t"), *metal = strsep(&rest, "\t");
+            if (entry && metal && strlen(entry) == 16 && metal[0] && strlen(metal) < sizeof s.metal) {
                 strlcpy(s.entry, entry, sizeof s.entry); strlcpy(s.metal, metal, sizeof s.metal);
             }
         }
@@ -442,7 +443,11 @@ struct VkDescriptorUpdateTemplate_T { uint32_t n; VkPipelineBindPoint bp; VkDesc
 struct VkPipelineLayout_T { uint32_t nset, pc_size; VkDescriptorSetLayout set[8]; uint64_t compat[8]; };   // compat: keys for the successive prefixes of the layout
 
 typedef struct { VkFormat fmt; VkAttachmentLoadOp load, sload; VkAttachmentStoreOp store, sstore; } ratt;
-struct VkRenderPass_T { uint32_t natt, ncol; ratt att[16]; int col[8], res[8], depth; };
+// One subpass's attachments (indices into att, -1 unused). first / last: the first and last subpass that uses an attachment (colour, resolve, depth / stencil or input), -1 for none:
+// its load op applies at the first, and it is stored for a later one (begin_sub)
+typedef struct { uint32_t ncol; int col[8], res[8], depth; } rsub;
+#define RP_SUBPASSES 8
+struct VkRenderPass_T { uint32_t natt, nsub; ratt att[16]; rsub sub[RP_SUBPASSES]; int8_t first[16], last[16]; };
 struct VkFramebuffer_T { uint32_t n, w, h, layers; VkImageView v[16]; };
 // Each stage's argument buffer is encoded from one set; keep its resources alive and resident once per encoder.
 typedef struct { uint8_t slot, set; __strong id<MTLArgumentEncoder> enc; VkDescriptorSet s; uint64_t gen, enc_id; __strong id<MTLBuffer> buf; __strong NSArray *keep;
@@ -1281,20 +1286,34 @@ VK(vkDestroyPipelineLayout, void, VkDevice d, VkPipelineLayout l, const VkAlloca
 VK(vkCreateRenderPass, VkResult, VkDevice d, const VkRenderPassCreateInfo *ci, const VkAllocationCallbacks *a, VkRenderPass *out) {
     (void)d; (void)a;
     if (ci->attachmentCount > 16 || !ci->subpassCount) { LOG("[vk] [RED] render pass: %u attachments, %u subpasses", ci->attachmentCount, ci->subpassCount); return VK_ERROR_OUT_OF_HOST_MEMORY; }
-    if (ci->subpassCount > 1) RED1("render pass has %u subpasses: only the first is used", ci->subpassCount);
-    VkRenderPass rp = zalloc(sizeof *rp); rp->natt = ci->attachmentCount;
+    // Each subpass is a Metal render pass of its own (begin_sub): its input attachments are textures the translated shader reads at the fragment's position (spirv-cross without
+    // framebuffer fetch), which a later encoder may read once the one that drew them has ended. Godot's mobile renderer tonemaps in subpass 1 from subpass 0's HDR colour into the
+    // image that is presented; with only subpass 0 kept, that draw went into the HDR image and the presented one stayed at its clear colour (Until Then, chapter 3: a black screen)
+    if (ci->subpassCount > RP_SUBPASSES) RED1("render pass has %u subpasses: only the first %d are used", ci->subpassCount, RP_SUBPASSES);
+    VkRenderPass rp = zalloc(sizeof *rp); rp->natt = ci->attachmentCount; rp->nsub = umin(ci->subpassCount, RP_SUBPASSES);
     for (uint32_t i = 0; i < rp->natt; i++) {
         const VkAttachmentDescription *at = &ci->pAttachments[i];
         rp->att[i] = (ratt){at->format, at->loadOp, at->stencilLoadOp, at->storeOp, at->stencilStoreOp};
+        rp->first[i] = rp->last[i] = -1;
     }
-    const VkSubpassDescription *sp = &ci->pSubpasses[0];
-    rp->ncol = umin(sp->colorAttachmentCount, 8);
-    for (uint32_t i = 0; i < rp->ncol; i++) {
-        uint32_t c = sp->pColorAttachments[i].attachment, r = sp->pResolveAttachments ? sp->pResolveAttachments[i].attachment : VK_ATTACHMENT_UNUSED;
-        rp->col[i] = c == VK_ATTACHMENT_UNUSED ? -1 : (int)c; rp->res[i] = r == VK_ATTACHMENT_UNUSED ? -1 : (int)r;
+    for (uint32_t k = 0; k < rp->nsub; k++) {
+        const VkSubpassDescription *sp = &ci->pSubpasses[k]; rsub *q = &rp->sub[k];
+        #define RP_USE(a) do { uint32_t a_ = (a); if (a_ < rp->natt) { if (rp->first[a_] < 0) rp->first[a_] = (int8_t)k; rp->last[a_] = (int8_t)k; } } while (0)
+        q->ncol = umin(sp->colorAttachmentCount, 8);
+        for (uint32_t i = 0; i < q->ncol; i++) {
+            uint32_t c = sp->pColorAttachments[i].attachment, r = sp->pResolveAttachments ? sp->pResolveAttachments[i].attachment : VK_ATTACHMENT_UNUSED;
+            q->col[i] = c == VK_ATTACHMENT_UNUSED ? -1 : (int)c; q->res[i] = r == VK_ATTACHMENT_UNUSED ? -1 : (int)r;
+            RP_USE(c); RP_USE(r);
+        }
+        q->depth = sp->pDepthStencilAttachment && sp->pDepthStencilAttachment->attachment != VK_ATTACHMENT_UNUSED ? (int)sp->pDepthStencilAttachment->attachment : -1;
+        if (q->depth >= 0) RP_USE((uint32_t)q->depth);
+        for (uint32_t i = 0; i < sp->inputAttachmentCount; i++) RP_USE(sp->pInputAttachments[i].attachment);
+        for (uint32_t i = 0; i < sp->inputAttachmentCount; i++) {   // read and drawn into by the same subpass: Metal would need framebuffer fetch for that
+            uint32_t a = sp->pInputAttachments[i].attachment; if (a == VK_ATTACHMENT_UNUSED) continue;
+            for (uint32_t j = 0; j < q->ncol; j++) if (q->col[j] == (int)a) RED1("render pass subpass %u reads colour attachment %u it draws into: not implemented", k, a);
+        }
+        #undef RP_USE
     }
-    rp->depth = sp->pDepthStencilAttachment && sp->pDepthStencilAttachment->attachment != VK_ATTACHMENT_UNUSED ? (int)sp->pDepthStencilAttachment->attachment : -1;
-    if (sp->inputAttachmentCount) RED1("input attachments not implemented");
     *out = rp; return VK_SUCCESS;
 }
 // Commands are replayed at vkQueueSubmit and pipelines copy the formats, so nothing reads a render pass after its destroy: a command buffer that recorded it may not be submitted again (Vulkan), as for framebuffers
@@ -1563,11 +1582,11 @@ static VkPipeline pipe_make(const VkGraphicsPipelineCreateInfo *ci) {
         const VkPipelineMultisampleStateCreateInfo *ms = ci->pMultisampleState;
         pd.rasterSampleCount = ms ? umax(1, ms->rasterizationSamples) : 1; pd.alphaToCoverageEnabled = ms && ms->alphaToCoverageEnable;
         VkRenderPass rp = ci->renderPass;
-        if (ci->subpass) RED1("pipeline uses subpass %u", ci->subpass);
+        const rsub *sub = &rp->sub[umin(ci->subpass, rp->nsub - 1)];   // the formats of the subpass the pipeline draws in
         const VkPipelineColorBlendStateCreateInfo *cb = ci->pColorBlendState;
         if (cb && cb->logicOpEnable && cb->logicOp != VK_LOGIC_OP_COPY) p->logic = cb->logicOp;   // reported when it draws (pre_draw): Hagi creates every pipeline of its database at boot
-        for (uint32_t i = 0; i < rp->ncol; i++) {
-            int at = rp->col[i]; if (at < 0) continue;
+        for (uint32_t i = 0; i < sub->ncol; i++) {
+            int at = sub->col[i]; if (at < 0) continue;
             const fmt_t *f = fmt_of(rp->att[at].fmt); MTLRenderPipelineColorAttachmentDescriptor *ca = pd.colorAttachments[i];
             ca.pixelFormat = f ? f->pf : MTLPixelFormatInvalid;
             if (cb && i < cb->attachmentCount) {
@@ -1581,7 +1600,7 @@ static VkPipeline pipe_make(const VkGraphicsPipelineCreateInfo *ci) {
             }
         }
         if (cb) memcpy(p->blend, cb->blendConstants, sizeof p->blend);
-        const fmt_t *df = rp->depth >= 0 ? fmt_of(rp->att[rp->depth].fmt) : NULL;
+        const fmt_t *df = sub->depth >= 0 ? fmt_of(rp->att[sub->depth].fmt) : NULL;
         p->has_depth = fmt_has_depth(df); p->has_stencil = fmt_has_stencil(df);
         if (p->has_depth) pd.depthAttachmentPixelFormat = df->pf;
         if (p->has_stencil) pd.stencilAttachmentPixelFormat = df->pf;
@@ -1683,9 +1702,9 @@ VKB(vkDestroyPipeline, void, VkDevice d, VkPipeline p, const VkAllocationCallbac
 
 // ---------- Command buffers: recording ----------
 enum { C_BRP = 1, C_ERP, C_PIPE, C_SETS, C_VB, C_IB, C_VP, C_SC, C_DRAWI, C_COPYB, C_COPYB2I, C_DRAW, C_PUSH, C_COPYI, C_COPYI2B, C_QRESET, C_QTS, C_QBEGIN, C_QEND, C_CLEARI, C_STENCIL,
-       C_DISPATCH, C_DYN, C_DRAWIND, C_FILL, C_UPDATE, C_RESOLVE, C_BLIT, C_EV, C_EXEC, C_QCOPY, C_CLEARA, C_BARRIER, C_VPC, C_SCC, C_EDS };
+       C_DISPATCH, C_DYN, C_DRAWIND, C_FILL, C_UPDATE, C_RESOLVE, C_BLIT, C_EV, C_EXEC, C_QCOPY, C_CLEARA, C_BARRIER, C_VPC, C_SCC, C_EDS, C_NSUB };
 typedef struct { uint32_t op, size; } chdr;
-typedef struct { VkRenderPass rp; VkFramebuffer fb; VkRect2D area; uint32_t nclear; VkClearValue clear[]; } c_brp;
+typedef struct c_brp_s { VkRenderPass rp; VkFramebuffer fb; VkRect2D area; uint32_t nclear; VkClearValue clear[]; } c_brp;
 typedef struct { VkPipeline p; int compute; } c_pipe;
 typedef struct { uint32_t first, n, ndyn; int compute; VkDescriptorSet s[8]; uint64_t compat[8]; uint32_t dyn[]; } c_sets;
 typedef struct { uint32_t first, n; VkBuffer b[14]; VkDeviceSize o[14]; VkDeviceSize s[14]; uint32_t smask; } c_vb;   // s/smask: strides from vkCmdBindVertexBuffers2EXT
@@ -1944,7 +1963,7 @@ VK(vkCmdClearAttachments, void, VkCommandBuffer cb, uint32_t n, const VkClearAtt
     c_cleara *c = rec(cb, C_CLEARA, sizeof *c + n * sizeof *a + nr * sizeof *r);
     c->n = n; c->rects = nr; memcpy(c->attachments, a, n * sizeof *a); memcpy(c->attachments + n, r, nr * sizeof *r);
 }
-VK(vkCmdNextSubpass, void, VkCommandBuffer cb, VkSubpassContents sc) { (void)cb; (void)sc; RED1("render passes with several subpasses not implemented: the next subpass draws into the first one's attachments"); }
+VK(vkCmdNextSubpass, void, VkCommandBuffer cb, VkSubpassContents sc) { (void)sc; rec(cb, C_NSUB, 0); }
 // Events: one serial queue runs every command in order, so a wait on an event set earlier on the queue is already met; the event's state is for the host to read
 VK(vkCreateEvent, VkResult, VkDevice d, const VkEventCreateInfo *ci, const VkAllocationCallbacks *a, VkEvent *out) {
     (void)d; (void)ci; (void)a; VkEvent e = zalloc(sizeof *e); atomic_store(&e->val, FENCE_NONE); *out = e; return VK_SUCCESS;
@@ -2044,6 +2063,7 @@ typedef struct {
     // for a copy or dispatch in the middle of the pass and is resumed (loading the attachments) at the next draw
     MTLRenderPassDescriptor *rpd; const fmt_t *rt_color[8]; MTLStoreAction st_col[8], st_d, st_s; int cut;
     VkRect2D rp_area; id<MTLTexture> rp_res[8];   // deferred partial resolves until final end_rp
+    const struct c_brp_s *rp_begin; uint32_t rp_sub;   // the vkCmdBeginRenderPass being replayed (its clear values, area, framebuffer) and the subpass running
     VkQueryPool aq; uint32_t aq_first;   // the occlusion query running (occ_start)
     uint32_t sdyn[3][2]; int sdyn_set[3], s_dirty;   // dynamic stencil compare mask / write mask / reference, front and back (C_STENCIL)
     float blend[4], bias[3], db[2], db_cur[2]; int have_blend, have_bias, have_db, db_live, d_dirty;   // dynamic blend constants, depth bias and depth bounds (C_DYN); db_live/db_cur: encoder's active bounds
@@ -2183,68 +2203,74 @@ static void resume_rp(rs_t *s) { load_rp(s); reopen_rp(s); }
 // DontCare load stores whatever the tiles held (t_vk_dontcare; docs/reference/rendering.md, "Attachments opened with LOAD_OP_DONT_CARE")
 static void clear_attachment_rects(rs_t *s, const VkClearAttachment *a, const VkClearRect *rects, uint32_t n);
 static MTLStoreAction store_a(VkAttachmentStoreOp o) { return o == VK_ATTACHMENT_STORE_OP_DONT_CARE ? MTLStoreActionDontCare : MTLStoreActionStore; }
-static void begin_rp(rs_t *s, const c_brp *c) {
+// Subpass k of the pass c begins: an attachment takes its load op at the first subpass that uses it and is loaded after that; it ends with its store op only at the last one
+// (a later subpass reads or draws into it, so until then it is stored)
+static void begin_sub(rs_t *s, const c_brp *c, uint32_t k) {
     end_blit(s); end_comp(s);
     end_rp(s, 1); s->cut = 0;
     for (int i = 0; i < 8; i++) s->rp_res[i] = nil;
-    s->rp_area = c->area;
-    VkRenderPass rp = c->rp; VkFramebuffer fb = c->fb;
+    s->rp_area = c->area; s->rp_begin = c; s->rp_sub = k;
+    VkRenderPass rp = c->rp; VkFramebuffer fb = c->fb; const rsub *sub = &rp->sub[k];
+    #define SUB_FIRST(a) (rp->first[a] == (int8_t)k)
+    #define SUB_STORE(a, op) (rp->last[a] > (int8_t)k ? MTLStoreActionStore : store_a(op))
     MTLRenderPassDescriptor *d = [MTLRenderPassDescriptor renderPassDescriptor];
     uint32_t w = fb->w, h = fb->h;
     VkClearAttachment pclears[9]; uint32_t npclear = 0;
-    for (uint32_t i = 0; i < rp->ncol; i++) {
-        int a = rp->col[i]; if (a < 0 || (uint32_t)a >= fb->n) continue;
+    for (uint32_t i = 0; i < sub->ncol; i++) {
+        int a = sub->col[i]; if (a < 0 || (uint32_t)a >= fb->n) continue;
         const ratt *at = &rp->att[a]; MTLRenderPassColorAttachmentDescriptor *ca = d.colorAttachments[i];
         ca.texture = fb->v[a]->tex; w = umin(w, (uint32_t)ca.texture.width); h = umin(h, (uint32_t)ca.texture.height);
         int full_c = fb->layers == 1 && rect_covers_tex(c->area, ca.texture, ca.level);
         s->rt_color[i] = fmt_of(at->fmt);
-        if (at->load == VK_ATTACHMENT_LOAD_OP_CLEAR && (uint32_t)a < c->nclear) {
+        if (SUB_FIRST(a) && at->load == VK_ATTACHMENT_LOAD_OP_CLEAR && (uint32_t)a < c->nclear) {
             if (full_c) { ca.loadAction = MTLLoadActionClear; ca.clearColor = fmt_clear_color(s->rt_color[i], &c->clear[a].color); }
             else { ca.loadAction = MTLLoadActionLoad; pclears[npclear++] = (VkClearAttachment){.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT, .colorAttachment = i, .clearValue.color = c->clear[a].color}; }
         } else {
             ca.loadAction = MTLLoadActionLoad;
         }
         // Preserve pixels outside renderArea when store op is DONT_CARE.
-        s->st_col[i] = full_c ? store_a(at->store) : MTLStoreActionStore;
+        s->st_col[i] = full_c ? SUB_STORE(a, at->store) : MTLStoreActionStore;
         ca.storeAction = MTLStoreActionUnknown;
-        int r = rp->res[i];
+        int r = sub->res[i];
         if (r >= 0 && (uint32_t)r < fb->n) {
             id<MTLTexture> rt = fb->v[r]->tex;
             if (full_c && rect_covers_tex(c->area, rt, 0)) {
                 ca.resolveTexture = rt;
-                s->st_col[i] = at->store == VK_ATTACHMENT_STORE_OP_DONT_CARE ? MTLStoreActionMultisampleResolve : MTLStoreActionStoreAndMultisampleResolve;
+                s->st_col[i] = SUB_STORE(a, at->store) == MTLStoreActionDontCare ? MTLStoreActionMultisampleResolve : MTLStoreActionStoreAndMultisampleResolve;
             } else {
                 s->st_col[i] = MTLStoreActionStore;
                 s->rp_res[i] = rt;
             }
         }
     }
-    if (rp->depth >= 0 && (uint32_t)rp->depth < fb->n) {
-        int a = rp->depth; const ratt *at = &rp->att[a]; const fmt_t *f = fmt_of(at->fmt); id<MTLTexture> t = fb->v[a]->tex;
+    if (sub->depth >= 0 && (uint32_t)sub->depth < fb->n) {
+        int a = sub->depth; const ratt *at = &rp->att[a]; const fmt_t *f = fmt_of(at->fmt); id<MTLTexture> t = fb->v[a]->tex;
         w = umin(w, (uint32_t)t.width); h = umin(h, (uint32_t)t.height);
         int full_ds = fb->layers == 1 && rect_covers_tex(c->area, t, 0);
         VkImageAspectFlags ds_partial = 0;
         if (fmt_has_depth(f)) {
-            if (at->load == VK_ATTACHMENT_LOAD_OP_CLEAR && (uint32_t)a < c->nclear) {
+            if (SUB_FIRST(a) && at->load == VK_ATTACHMENT_LOAD_OP_CLEAR && (uint32_t)a < c->nclear) {
                 if (full_ds) { d.depthAttachment.loadAction = MTLLoadActionClear; d.depthAttachment.clearDepth = c->clear[a].depthStencil.depth; }
                 else { d.depthAttachment.loadAction = MTLLoadActionLoad; ds_partial |= VK_IMAGE_ASPECT_DEPTH_BIT; }
             } else {
                 d.depthAttachment.loadAction = MTLLoadActionLoad;
             }
-            d.depthAttachment.texture = t; s->st_d = full_ds ? store_a(at->store) : MTLStoreActionStore; d.depthAttachment.storeAction = MTLStoreActionUnknown;
+            d.depthAttachment.texture = t; s->st_d = full_ds ? SUB_STORE(a, at->store) : MTLStoreActionStore; d.depthAttachment.storeAction = MTLStoreActionUnknown;
         }
         if (fmt_has_stencil(f)) {
-            if (at->sload == VK_ATTACHMENT_LOAD_OP_CLEAR && (uint32_t)a < c->nclear) {
+            if (SUB_FIRST(a) && at->sload == VK_ATTACHMENT_LOAD_OP_CLEAR && (uint32_t)a < c->nclear) {
                 if (full_ds) { d.stencilAttachment.loadAction = MTLLoadActionClear; d.stencilAttachment.clearStencil = c->clear[a].depthStencil.stencil; }
                 else { d.stencilAttachment.loadAction = MTLLoadActionLoad; ds_partial |= VK_IMAGE_ASPECT_STENCIL_BIT; }
             } else {
                 d.stencilAttachment.loadAction = MTLLoadActionLoad;
             }
-            d.stencilAttachment.texture = t; s->st_s = full_ds ? store_a(at->sstore) : MTLStoreActionStore; d.stencilAttachment.storeAction = MTLStoreActionUnknown;
+            d.stencilAttachment.texture = t; s->st_s = full_ds ? SUB_STORE(a, at->sstore) : MTLStoreActionStore; d.stencilAttachment.storeAction = MTLStoreActionUnknown;
         }
         if (ds_partial) pclears[npclear++] = (VkClearAttachment){.aspectMask = ds_partial, .clearValue.depthStencil = c->clear[a].depthStencil};
     }
-    if (!rp->ncol && rp->depth < 0) { d.renderTargetWidth = fb->w; d.renderTargetHeight = fb->h; d.defaultRasterSampleCount = 1; }
+    #undef SUB_FIRST
+    #undef SUB_STORE
+    if (!sub->ncol && sub->depth < 0) { d.renderTargetWidth = fb->w; d.renderTargetHeight = fb->h; d.defaultRasterSampleCount = 1; }
     if (s->sq->vis) {
         d.visibilityResultBuffer = s->sq->vis;
         d.visibilityResultType = MTLVisibilityResultTypeAccumulate;   // Reset clears earlier encoders' slots too; the submit initialized this buffer to zero
@@ -2260,8 +2286,15 @@ static void begin_rp(rs_t *s, const c_brp *c) {
     // Dynamic viewport and scissor persist across render passes within a command buffer, as in Vulkan; the render target's size stands in only until the game sets them.
     // Resetting them at every pass drew Super Mario Galaxy's handheld UI 1.5x too big: it sets a 1280x720 viewport once and then draws through several passes into its 1920x1080 swapchain
     s->vp_dirty = s->sc_dirty = 1;
-    g_n_pass++;
+    if (!k) g_n_pass++;
     occ_start(s);
+}
+static void begin_rp(rs_t *s, const c_brp *c) { begin_sub(s, c, 0); }
+// vkCmdNextSubpass: the subpass running ends with its store actions (an attachment a later subpass uses is stored) and the next begins on the same framebuffer
+static void next_sub(rs_t *s) {
+    const c_brp *c = s->rp_begin;
+    if (!c || !s->rpd || s->rp_sub + 1 >= c->rp->nsub) { RED1("vkCmdNextSubpass past the render pass's last subpass"); return; }
+    begin_sub(s, c, s->rp_sub + 1);
 }
 // Bind the resources a shader's table row lists, for one stage (ST_*)
 static void put_buf(rs_t *s, int st, id<MTLBuffer> b, NSUInteger off, NSUInteger i) {
@@ -3039,8 +3072,8 @@ static void clear_attachments(rs_t *s, const c_cleara *x) {
 }
 // GPU compute unpack/pack for converted formats (fmt_t.conv) in buffer <-> image copies: executes on the command buffer's serial Metal queue so
 // GPU-written staging buffers and render-target readbacks observe exact submission order with no pipeline stall.
-_Static_assert(CV_R4G4 == 1 && CV_B4G4R4A4 == 2 && CV_B5G6R5 == 3 && CV_B5G5R5A1 == 4 && CV_A4R4G4B4 == 5 && CV_A4B4G4R4 == 6,
-               "conv_msl expects CV_* enum values 1..6");
+_Static_assert(CV_R4G4 == 1 && CV_B4G4R4A4 == 2 && CV_B5G6R5 == 3 && CV_B5G5R5A1 == 4 && CV_A4R4G4B4 == 5 && CV_A4B4G4R4 == 6 && CV_D24 == 7,
+               "conv_msl expects CV_* enum values 1..7");
 typedef struct {
     uint64_t pack_off, pack_bpr, pack_bpi, exp_bpr, exp_bpi;
     uint32_t conv, w, h, d, ob, pad;
@@ -3063,6 +3096,13 @@ static const char conv_msl[] =
     "    ulong so = p.pack_off + ulong(gid.z) * p.pack_bpi + ulong(gid.y) * p.pack_bpr;\n"
     "    ulong eo = ulong(gid.z) * p.exp_bpi + ulong(gid.y) * p.exp_bpr + ulong(gid.x) * p.ob;\n"
     "    if (p.conv == 1u) { uchar b = src[so + gid.x]; dst[eo] = uchar(cx4(b >> 4)); dst[eo + 1] = uchar(cx4(b & 15u)); return; }\n"
+    "    if (p.conv == 7u) {\n"
+    "        ulong sp = so + ulong(gid.x) * 4u;\n"
+    "        uint w = uint(src[sp]) | (uint(src[sp + 1]) << 8) | (uint(src[sp + 2]) << 16);\n"
+    "        uint bits = as_type<uint>(float(w) / 16777215.0f);\n"
+    "        dst[eo] = uchar(bits); dst[eo + 1] = uchar(bits >> 8); dst[eo + 2] = uchar(bits >> 16); dst[eo + 3] = uchar(bits >> 24);\n"
+    "        return;\n"
+    "    }\n"
     "    ulong sp = so + ulong(gid.x) * 2u;\n"
     "    uint v = uint(src[sp]) | (uint(src[sp + 1]) << 8);\n"
     "    uint r = 0, g = 0, b = 0, a = 255;\n"
@@ -3079,6 +3119,15 @@ static const char conv_msl[] =
     "    ulong eo = ulong(gid.z) * p.exp_bpi + ulong(gid.y) * p.exp_bpr + ulong(gid.x) * p.ob;\n"
     "    ulong so = p.pack_off + ulong(gid.z) * p.pack_bpi + ulong(gid.y) * p.pack_bpr;\n"
     "    if (p.conv == 1u) { dst[so + gid.x] = uchar((cp4(src[eo]) << 4) | cp4(src[eo + 1])); return; }\n"
+    "    if (p.conv == 7u) {\n"
+    "        uint bits = uint(src[eo]) | (uint(src[eo + 1]) << 8) | (uint(src[eo + 2]) << 16) | (uint(src[eo + 3]) << 24);\n"
+    "        float d = as_type<float>(bits);\n"
+    "        float c = isnan(d) ? 0.0f : clamp(d, 0.0f, 1.0f);\n"
+    "        uint v = min(uint(rint(c * 16777215.0f)), 0xffffffu);\n"
+    "        ulong dp = so + ulong(gid.x) * 4u;\n"
+    "        dst[dp] = uchar(v); dst[dp + 1] = uchar(v >> 8); dst[dp + 2] = uchar(v >> 16); dst[dp + 3] = 0u;\n"
+    "        return;\n"
+    "    }\n"
     "    uint r = src[eo], g = src[eo + 1], b = src[eo + 2], a = src[eo + 3], v = 0;\n"
     "    if (p.conv == 2u) v = (cp4(b) << 12) | (cp4(g) << 8) | (cp4(r) << 4) | cp4(a);\n"
     "    else if (p.conv == 3u) v = (cp5(b) << 11) | (cp6(g) << 5) | cp5(r);\n"
@@ -3094,7 +3143,18 @@ static id<MTLComputePipelineState> conv_copy_pso(int pack) {
     static int failed;
     if (psos[pack] || failed) return psos[pack];
     NSError *err = nil;
-    if (!lib) lib = [g_dev newLibraryWithSource:@(conv_msl) options:nil error:&err];
+    if (!lib) {
+        MTLCompileOptions *opts = [MTLCompileOptions new];
+        if (@available(macOS 15.0, iOS 18.0, *)) {
+            opts.mathMode = MTLMathModeSafe;
+        } else {
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+            opts.fastMathEnabled = NO;
+#pragma clang diagnostic pop
+        }
+        lib = [g_dev newLibraryWithSource:@(conv_msl) options:opts error:&err];
+    }
     if (lib) {
         id<MTLFunction> fn = [lib newFunctionWithName:pack ? @"conv_pack_buf" : @"conv_unpack_buf"];
         if (fn) psos[pack] = [g_dev newComputePipelineStateWithFunction:fn error:&err];
@@ -3140,7 +3200,7 @@ static void conv_copy_dispatch(rs_t *s, id<MTLComputePipelineState> pso, id<MTLB
     [ce dispatchThreadgroups:MTLSizeMake((p->w + 15) / 16, (p->h + 15) / 16, p->d) threadsPerThreadgroup:MTLSizeMake(16, 16, 1)];
     [ce endEncoding];
 }
-static void conv_b2i(rs_t *s, id<MTLBuffer> sb, uint64_t src_off, VkImage im, const VkBufferImageCopy *r, NSUInteger pitch, NSUInteger bpi) {
+static void conv_b2i(rs_t *s, id<MTLBuffer> sb, uint64_t src_off, VkImage im, const VkBufferImageCopy *r, NSUInteger pitch, NSUInteger bpi, MTLBlitOption opt) {
     conv_copy_params_t p; uint64_t total_exp = 0;
     if (!conv_copy_setup(im, sb, src_off, r, pitch, bpi, &p, &total_exp)) return;
     id<MTLComputePipelineState> pso = conv_copy_pso(0);
@@ -3154,17 +3214,17 @@ static void conv_b2i(rs_t *s, id<MTLBuffer> sb, uint64_t src_off, VkImage im, co
         [be copyFromBuffer:tb sourceOffset:0 sourceBytesPerRow:(NSUInteger)p.exp_bpr sourceBytesPerImage:(NSUInteger)p.exp_bpi
                 sourceSize:MTLSizeMake(p.w, p.h, p.d) toTexture:im->tex
           destinationSlice:0 destinationLevel:r->imageSubresource.mipLevel
-         destinationOrigin:MTLOriginMake(r->imageOffset.x, r->imageOffset.y, r->imageOffset.z)];
+         destinationOrigin:MTLOriginMake(r->imageOffset.x, r->imageOffset.y, r->imageOffset.z) options:opt];
     } else {
         for (uint32_t l = 0; l < p.d; l++)
             [be copyFromBuffer:tb sourceOffset:(NSUInteger)(l * p.exp_bpi) sourceBytesPerRow:(NSUInteger)p.exp_bpr
            sourceBytesPerImage:im->layers > 1 ? (NSUInteger)p.exp_bpi : 0
                     sourceSize:MTLSizeMake(p.w, p.h, 1) toTexture:im->tex
               destinationSlice:r->imageSubresource.baseArrayLayer + l destinationLevel:r->imageSubresource.mipLevel
-             destinationOrigin:MTLOriginMake(r->imageOffset.x, r->imageOffset.y, 0)];
+             destinationOrigin:MTLOriginMake(r->imageOffset.x, r->imageOffset.y, 0) options:opt];
     }
 }
-static void conv_i2b(rs_t *s, VkImage im, id<MTLBuffer> db, uint64_t dst_off, const VkBufferImageCopy *r, NSUInteger pitch, NSUInteger bpi) {
+static void conv_i2b(rs_t *s, VkImage im, id<MTLBuffer> db, uint64_t dst_off, const VkBufferImageCopy *r, NSUInteger pitch, NSUInteger bpi, MTLBlitOption opt) {
     conv_copy_params_t p; uint64_t total_exp = 0;
     if (!conv_copy_setup(im, db, dst_off, r, pitch, bpi, &p, &total_exp)) return;
     id<MTLComputePipelineState> pso = conv_copy_pso(1);
@@ -3177,13 +3237,13 @@ static void conv_i2b(rs_t *s, VkImage im, id<MTLBuffer> db, uint64_t dst_off, co
         [be copyFromTexture:im->tex sourceSlice:0 sourceLevel:r->imageSubresource.mipLevel
                sourceOrigin:MTLOriginMake(r->imageOffset.x, r->imageOffset.y, r->imageOffset.z)
                  sourceSize:MTLSizeMake(p.w, p.h, p.d)
-                   toBuffer:tb destinationOffset:0 destinationBytesPerRow:(NSUInteger)p.exp_bpr destinationBytesPerImage:(NSUInteger)p.exp_bpi];
+                   toBuffer:tb destinationOffset:0 destinationBytesPerRow:(NSUInteger)p.exp_bpr destinationBytesPerImage:(NSUInteger)p.exp_bpi options:opt];
     } else {
         for (uint32_t l = 0; l < p.d; l++)
             [be copyFromTexture:im->tex sourceSlice:r->imageSubresource.baseArrayLayer + l sourceLevel:r->imageSubresource.mipLevel
                    sourceOrigin:MTLOriginMake(r->imageOffset.x, r->imageOffset.y, 0)
                      sourceSize:MTLSizeMake(p.w, p.h, 1)
-                       toBuffer:tb destinationOffset:(NSUInteger)(l * p.exp_bpi) destinationBytesPerRow:(NSUInteger)p.exp_bpr destinationBytesPerImage:(NSUInteger)p.exp_bpi];
+                       toBuffer:tb destinationOffset:(NSUInteger)(l * p.exp_bpi) destinationBytesPerRow:(NSUInteger)p.exp_bpr destinationBytesPerImage:(NSUInteger)p.exp_bpi options:opt];
     }
     conv_copy_dispatch(s, pso, tb, db, &p);
 }
@@ -3248,7 +3308,8 @@ static void replay_ops(rs_t *s, VkCommandBuffer cb) {
         const chdr *h = (const chdr *)(cb->buf + o); const void *c = h + 1; o += h->size; s->cmd = h;
         switch (h->op) {
             case C_BRP: begin_rp(s, c); break;
-            case C_ERP: end_rp(s, 1); s->cut = 0; s->rpd = nil; break;
+            case C_ERP: end_rp(s, 1); s->cut = 0; s->rpd = nil; s->rp_begin = NULL; break;
+            case C_NSUB: next_sub(s); break;
             case C_PIPE: { const c_pipe *x = c; if (x->compute) s->cpipe = x->p; else s->pipe = x->p; break; }
             case C_SETS: {
                 const c_sets *x = c; uint32_t k = 0; replay_set *sets = x->compute ? s->cset : s->set;
@@ -3431,7 +3492,7 @@ static void replay_ops(rs_t *s, VkCommandBuffer cb) {
                     const VkBufferImageCopy *r = &x->r[i];
                     NSUInteger bpr, bpi; MTLBlitOption opt;
                     buf_img_layout(f, r, &bpr, &bpi, &opt);
-                    if (f->conv) { conv_b2i(s, sb, x->src->off + r->bufferOffset, im, r, bpr, bpi); continue; }
+                    if (f->conv && opt != MTLBlitOptionStencilFromDepthStencil) { conv_b2i(s, sb, x->src->off + r->bufferOffset, im, r, bpr, bpi, opt); continue; }
                     id<MTLBlitCommandEncoder> be = blit(s, h->op);
                     int is3d = im->type == VK_IMAGE_TYPE_3D;
                     if (im->bcm) { copy_bc_to_image(be, im, sb, x->src->off + r->bufferOffset, bpr, bpi, r); continue; }
@@ -3486,7 +3547,7 @@ static void replay_ops(rs_t *s, VkCommandBuffer cb) {
                     const VkBufferImageCopy *r = &x->r[i]; int is3d = im->type == VK_IMAGE_TYPE_3D;
                     NSUInteger bpr, bpi; MTLBlitOption opt;
                     buf_img_layout(f, r, &bpr, &bpi, &opt);
-                    if (f->conv) { conv_i2b(s, im, db, x->dst->off + r->bufferOffset, r, bpr, bpi); continue; }
+                    if (f->conv && opt != MTLBlitOptionStencilFromDepthStencil) { conv_i2b(s, im, db, x->dst->off + r->bufferOffset, r, bpr, bpi, opt); continue; }
                     id<MTLBlitCommandEncoder> be = blit(s, h->op);
                     for (uint32_t l = 0; l < (is3d ? 1 : r->imageSubresource.layerCount); l++)
                         [be copyFromTexture:im->tex sourceSlice:is3d ? 0 : r->imageSubresource.baseArrayLayer + l sourceLevel:r->imageSubresource.mipLevel
@@ -3511,35 +3572,49 @@ static void replay_ops(rs_t *s, VkCommandBuffer cb) {
             }
             case C_STENCIL: { const c_stencil *x = c; if (x->faces & VK_STENCIL_FACE_FRONT_BIT) s->sdyn[x->what][0] = x->v; if (x->faces & VK_STENCIL_FACE_BACK_BIT) s->sdyn[x->what][1] = x->v;
                               s->sdyn_set[x->what] = 1; s->s_dirty = 1; break; }
-            case C_CLEARI: {   // an image cleared outside a render pass (Super Mario 3D All-Stars' Super Mario 64 clears its depth buffer so): a pass per level and layer that only clears
+            case C_CLEARI: {   // an image cleared outside a render pass (Super Mario 3D All-Stars' Super Mario 64 clears its depth buffer so): a pass per level and layer/depth plane that only clears
                 const c_cleari *x = c; VkImage im = x->im;
                 if (!im || !im->tex) { RED1("a cleared image was not created"); break; }
                 if (s->re) { end_rp(s, 0); s->cut = 1; }
                 end_blit(s); end_comp(s);
+                int is3d = im->type == VK_IMAGE_TYPE_3D;
                 for (uint32_t i = 0; i < x->n; i++) {
                     const VkImageSubresourceRange *r = &x->r[i];
-                    uint32_t nm = r->levelCount == VK_REMAINING_MIP_LEVELS ? im->mips - r->baseMipLevel : r->levelCount;
-                    uint32_t nl = im->type == VK_IMAGE_TYPE_3D ? 1 : r->layerCount == VK_REMAINING_ARRAY_LAYERS ? im->layers - r->baseArrayLayer : r->layerCount;
-                    for (uint32_t m = 0; m < nm; m++)
+                    if (r->baseMipLevel >= im->mips) continue;
+                    uint32_t rem_m = im->mips - r->baseMipLevel;
+                    uint32_t nm = r->levelCount == VK_REMAINING_MIP_LEVELS ? rem_m : umin(r->levelCount, rem_m);
+                    uint32_t nl_arr = 0;
+                    if (!is3d) {
+                        if (r->baseArrayLayer >= im->layers) continue;
+                        uint32_t rem_l = im->layers - r->baseArrayLayer;
+                        nl_arr = r->layerCount == VK_REMAINING_ARRAY_LAYERS ? rem_l : umin(r->layerCount, rem_l);
+                    }
+                    for (uint32_t m = 0; m < nm; m++) {
+                        uint32_t level = r->baseMipLevel + m;
+                        uint32_t nl = is3d ? mip_dim(im->d, level) : nl_arr;
                         for (uint32_t l = 0; l < nl; l++) {
                             MTLRenderPassDescriptor *d = [MTLRenderPassDescriptor renderPassDescriptor];
                             if (!x->ds) {
-                                MTLRenderPassColorAttachmentDescriptor *a = d.colorAttachments[0]; a.texture = im->tex; a.level = r->baseMipLevel + m; a.slice = r->baseArrayLayer + l;
+                                MTLRenderPassColorAttachmentDescriptor *a = d.colorAttachments[0]; a.texture = im->tex; a.level = level;
+                                if (is3d) { a.slice = 0; a.depthPlane = l; } else a.slice = r->baseArrayLayer + l;
                                 a.loadAction = MTLLoadActionClear; a.storeAction = MTLStoreActionStore;
                                 a.clearColor = fmt_clear_color(im->f, &x->v.color);
                             } else {
                                 if (fmt_has_depth(im->f) && (r->aspectMask & VK_IMAGE_ASPECT_DEPTH_BIT)) {
-                                    MTLRenderPassDepthAttachmentDescriptor *a = d.depthAttachment; a.texture = im->tex; a.level = r->baseMipLevel + m; a.slice = r->baseArrayLayer + l;
+                                    MTLRenderPassDepthAttachmentDescriptor *a = d.depthAttachment; a.texture = im->tex; a.level = level;
+                                    if (is3d) { a.slice = 0; a.depthPlane = l; } else a.slice = r->baseArrayLayer + l;
                                     a.loadAction = MTLLoadActionClear; a.storeAction = MTLStoreActionStore; a.clearDepth = x->v.depthStencil.depth;
                                 }
                                 if (fmt_has_stencil(im->f) && (r->aspectMask & VK_IMAGE_ASPECT_STENCIL_BIT)) {
-                                    MTLRenderPassStencilAttachmentDescriptor *a = d.stencilAttachment; a.texture = im->tex; a.level = r->baseMipLevel + m; a.slice = r->baseArrayLayer + l;
+                                    MTLRenderPassStencilAttachmentDescriptor *a = d.stencilAttachment; a.texture = im->tex; a.level = level;
+                                    if (is3d) { a.slice = 0; a.depthPlane = l; } else a.slice = r->baseArrayLayer + l;
                                     a.loadAction = MTLLoadActionClear; a.storeAction = MTLStoreActionStore; a.clearStencil = x->v.depthStencil.stencil;
                                 }
                                 if (!d.depthAttachment.texture && !d.stencilAttachment.texture) continue;
                             }
                             [[s->cb renderCommandEncoderWithDescriptor:d] endEncoding];
                         }
+                    }
                 }
                 break;
             }
@@ -3915,7 +3990,7 @@ VKB(vkQueuePresentKHR, VkResult, VkQueue q, const VkPresentInfoKHR *pi) {
 static void *vk_lookup(const char *name) {
     static const hle_ent *sec; static unsigned long sz;
     if (!name || strncmp(name, "vk", 2)) return NULL;
-    if (!sec) sec = (const hle_ent *)getsectiondata(&_mh_execute_header, "__DATA", "swhle", &sz);
+    if (!sec) sec = (const hle_ent *)getsectiondata(DM_HOST_IMAGE, "__DATA", "swhle", &sz);
     void *fn = NULL; size_t n = strlen(name);
     for (int pass = 0; pass < 2 && !fn; pass++) {
         size_t len = pass ? n - 3 : n;
