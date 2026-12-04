@@ -273,7 +273,7 @@ void dm_ue_malloc_install(void) {
         }
         for (int k = 0; k < (int)(sizeof k_ue / sizeof k_ue[0]); k++) if (!strcmp(m->build_id, k_ue[k].build)) {
             if (*(uint32_t *)(b + k_ue[k].cut) != (k_ue[k].cut_insn ? k_ue[k].cut_insn : 0xd503201f)) { LOG("[RED] %s: main is rewritten without the allocator cut (its patches.py): Unreal's own allocator runs", k_ue[k].what); return; }
-            if (dm_zn_donor_runtime_startup) dm_zn_donor_runtime_startup();
+            donor_startup();
             fill(b + k_ue[k].vtable, k_ue[k].layout, k_ue[k].what);
             *(void **)(b + k_ue[k].obj) = g_vtable.slots;
             LOG("%s: Unreal's allocator (main+%#llx) runs on a host malloc zone", k_ue[k].what, (unsigned long long)k_ue[k].obj);
