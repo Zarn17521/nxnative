@@ -248,8 +248,10 @@ static int g_boot_ok;
 static void *boot_thread(void *p) {
     (void)p;
     static char alt[65536]; stack_t ss = {.ss_sp = alt, .ss_size = sizeof alt}; sigaltstack(&ss, 0);   // crash printing must work on the host thread too
-    dm_zn_donor_startup_smoke_test(); // no-op outside an armed Strata LiveProcess guest session
+    dm_zn_donor_startup_smoke_test(); // only runs when the Host explicitly arms diagnostics
+    dm_zn_donor_runtime_startup();     // starts a persistent allocator session only after Launcher opt-in
     int rc = dm_main(g_argc, g_argv);
+    dm_zn_donor_runtime_shutdown();    // release only after the game has stopped using allocator pointers
     fprintf(stderr, "boot: dm_main returned %d\n", rc);
     return NULL;
 }

@@ -34,6 +34,8 @@
 #include <pthread.h>
 #include <stdatomic.h>
 
+static malloc_zone_t *g_zone;
+
 /* Optional iOS Donor allocator hooks. On macOS and ordinary launches these
  * weak imports are absent, so the existing host malloc zone remains unchanged. */
 extern void *dm_zn_donor_alloc(size_t size, size_t alignment) __attribute__((weak_import));
@@ -72,7 +74,6 @@ static const struct { const char *build, *what; int layout; uint64_t obj, vtable
 };
 enum { NSLOT = 32 };
 
-static malloc_zone_t *g_zone;
 static _Atomic int64_t g_used, g_peak;   // bytes in use (usable sizes) and their high-water mark, for the [mem] line (one per 256 MB of new peak)
 static void used(int64_t d) {
     int64_t after = atomic_fetch_add(&g_used, d) + d, peak = atomic_load(&g_peak);
