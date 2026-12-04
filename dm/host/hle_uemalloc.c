@@ -45,25 +45,32 @@ extern void dm_zn_donor_free(void *address);
 extern int dm_zn_donor_owns(const void *address);
 extern size_t dm_zn_donor_allocation_size(const void *address);
 extern void dm_zn_donor_runtime_startup(void);
+static void *donor_alloc(size_t size, size_t alignment) { return dm_zn_donor_alloc(size, alignment); }
+static void donor_free(void *address) { dm_zn_donor_free(address); }
+static int donor_owns_address(const void *address) { return dm_zn_donor_owns(address); }
+static size_t donor_size(const void *address) { return dm_zn_donor_allocation_size(address); }
+static void donor_startup(void) { dm_zn_donor_runtime_startup(); }
 #else
-#define dm_zn_donor_alloc NULL
-#define dm_zn_donor_free NULL
-#define dm_zn_donor_owns NULL
-#define dm_zn_donor_allocation_size NULL
-#define dm_zn_donor_runtime_startup NULL
+// Host tests and macOS builds have no LiveProcess Donor bridge. Use callable
+// stubs rather than NULL function-like macros so shared allocator code compiles.
+static void *donor_alloc(size_t size, size_t alignment) { (void)size; (void)alignment; return NULL; }
+static void donor_free(void *address) { (void)address; }
+static int donor_owns_address(const void *address) { (void)address; return 0; }
+static size_t donor_size(const void *address) { (void)address; return 0; }
+static void donor_startup(void) {}
 #endif
 
 static int donor_owns(const void *p) {
-    return p && dm_zn_donor_owns && dm_zn_donor_owns(p);
+    return p && donor_owns_address(p);
 }
 static size_t allocation_size(const void *p) {
     if (!p) return 0;
-    if (donor_owns(p) && dm_zn_donor_allocation_size) return dm_zn_donor_allocation_size(p);
+    if (donor_owns(p)) return donor_size(p);
     return malloc_size((void *)p);
 }
 static void free_immediate(void *p) {
     if (!p) return;
-    if (donor_owns(p) && dm_zn_donor_free) dm_zn_donor_free(p);
+    if (donor_owns(p)) donor_free(p);
     else malloc_zone_free(g_zone, p);
 }
 
@@ -98,7 +105,7 @@ static size_t align_of(size_t n, uint32_t a) {
 }
 static void *alloc(size_t n, uint32_t a) {
     size_t alignment = align_of(n, a);
-    void *p = dm_zn_donor_alloc ? dm_zn_donor_alloc(n ? n : 1, alignment) : NULL;
+    void *p = donor_alloc(n ? n : 1, alignment);
     if (p) {
         size_t actual = allocation_size(p);
         if (actual) used((int64_t)actual);
@@ -259,7 +266,7 @@ void dm_ue_malloc_install(void) {
             if (L < 0) { LOG("[RED] main: Unreal's FMallocBinned3 has its name getter at slot %u, a layout the host does not know: Unreal's own allocator runs on cut code", m->ue_malloc_slot); return; }
             if (!gate_obs_present(OBS_UE_MALLOC)) { LOG("[RED] main: the fixups name Unreal's FMallocBinned3 but main has no allocator gate: the allocator would have no vtable"); return; }
             static char what[64]; snprintf(what, sizeof what, "main %.8s", m->build_id);
-            if (dm_zn_donor_runtime_startup) dm_zn_donor_runtime_startup();
+            donor_startup();
             fill(b + m->ue_malloc_vt, L, what);
             gate_obs_set(OBS_UE_MALLOC, obj_made);
             return;
