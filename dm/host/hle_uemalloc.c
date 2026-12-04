@@ -36,13 +36,22 @@
 
 static malloc_zone_t *g_zone;
 
-/* Optional iOS Donor allocator hooks. On macOS and ordinary launches these
- * weak imports are absent, so the existing host malloc zone remains unchanged. */
-extern void *dm_zn_donor_alloc(size_t size, size_t alignment) __attribute__((weak_import));
-extern void dm_zn_donor_free(void *address) __attribute__((weak_import));
-extern int dm_zn_donor_owns(const void *address) __attribute__((weak_import));
-extern size_t dm_zn_donor_allocation_size(const void *address) __attribute__((weak_import));
-extern void dm_zn_donor_runtime_startup(void) __attribute__((weak_import));
+/* The Donor bridge is linked only into the iOS LiveProcess build. The Mac
+ * host and host unit tests keep their existing malloc-zone-only behavior. */
+#include <TargetConditionals.h>
+#if TARGET_OS_IPHONE
+extern void *dm_zn_donor_alloc(size_t size, size_t alignment);
+extern void dm_zn_donor_free(void *address);
+extern int dm_zn_donor_owns(const void *address);
+extern size_t dm_zn_donor_allocation_size(const void *address);
+extern void dm_zn_donor_runtime_startup(void);
+#else
+#define dm_zn_donor_alloc NULL
+#define dm_zn_donor_free NULL
+#define dm_zn_donor_owns NULL
+#define dm_zn_donor_allocation_size NULL
+#define dm_zn_donor_runtime_startup NULL
+#endif
 
 static int donor_owns(const void *p) {
     return p && dm_zn_donor_owns && dm_zn_donor_owns(p);
