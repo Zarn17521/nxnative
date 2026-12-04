@@ -42,6 +42,7 @@ extern void *dm_zn_donor_alloc(size_t size, size_t alignment) __attribute__((wea
 extern void dm_zn_donor_free(void *address) __attribute__((weak_import));
 extern int dm_zn_donor_owns(const void *address) __attribute__((weak_import));
 extern size_t dm_zn_donor_allocation_size(const void *address) __attribute__((weak_import));
+extern void dm_zn_donor_runtime_startup(void) __attribute__((weak_import));
 
 static int donor_owns(const void *p) {
     return p && dm_zn_donor_owns && dm_zn_donor_owns(p);
@@ -249,12 +250,14 @@ void dm_ue_malloc_install(void) {
             if (L < 0) { LOG("[RED] main: Unreal's FMallocBinned3 has its name getter at slot %u, a layout the host does not know: Unreal's own allocator runs on cut code", m->ue_malloc_slot); return; }
             if (!gate_obs_present(OBS_UE_MALLOC)) { LOG("[RED] main: the fixups name Unreal's FMallocBinned3 but main has no allocator gate: the allocator would have no vtable"); return; }
             static char what[64]; snprintf(what, sizeof what, "main %.8s", m->build_id);
+            if (dm_zn_donor_runtime_startup) dm_zn_donor_runtime_startup();
             fill(b + m->ue_malloc_vt, L, what);
             gate_obs_set(OBS_UE_MALLOC, obj_made);
             return;
         }
         for (int k = 0; k < (int)(sizeof k_ue / sizeof k_ue[0]); k++) if (!strcmp(m->build_id, k_ue[k].build)) {
             if (*(uint32_t *)(b + k_ue[k].cut) != (k_ue[k].cut_insn ? k_ue[k].cut_insn : 0xd503201f)) { LOG("[RED] %s: main is rewritten without the allocator cut (its patches.py): Unreal's own allocator runs", k_ue[k].what); return; }
+            if (dm_zn_donor_runtime_startup) dm_zn_donor_runtime_startup();
             fill(b + k_ue[k].vtable, k_ue[k].layout, k_ue[k].what);
             *(void **)(b + k_ue[k].obj) = g_vtable.slots;
             LOG("%s: Unreal's allocator (main+%#llx) runs on a host malloc zone", k_ue[k].what, (unsigned long long)k_ue[k].obj);
