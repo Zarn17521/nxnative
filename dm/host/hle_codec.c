@@ -9,6 +9,7 @@
 // and stores the host decoder under (char *)this + 8 (the embedded HardwareOpusDecoderType / HardwareOpusMultiStreamDecoderType) so games that mix C++ Initialize with C DecodeInterleavedWithHardware
 // (Just Dance 2022) share the exact same objmap entry.
 #include "hle.h"
+#include <limits.h>
 #include <opus.h>
 #include <opus_multistream.h>
 
