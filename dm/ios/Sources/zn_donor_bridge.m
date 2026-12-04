@@ -311,8 +311,8 @@ static BOOL DMDonorWait(dispatch_semaphore_t semaphore) {
     return YES;
 }
 
-- (void)stopPersistent {
-    if (!self.connection) return;
+- (BOOL)stopPersistent {
+    if (!self.connection) return YES;
     dm_donor_pool_stats stats = {0};
     BOOL statsAvailable = self.pool && dm_donor_pool_get_stats(self.pool, &stats);
     if (statsAvailable && stats.allocation_count == 0 && dm_donor_pool_destroy(self.pool)) {
@@ -324,13 +324,19 @@ static BOOL DMDonorWait(dispatch_semaphore_t semaphore) {
             fprintf(stderr, "[ZN Donor] runtime release incomplete: %s\n", error.UTF8String ?: "unknown");
         }
     } else if (statsAvailable) {
-        // Never unmap storage while the allocator still owns live pointers. The
-        // process is exiting; Host invalidation cleanup retires its mapping/file.
-        fprintf(stderr, "[ZN Donor] leaving %zu live allocations (%zu bytes) mapped until process exit; Host will clean up the session.\n",
+        // Keep the XPC session and mapping alive if thread-local freed rings or
+        // game-owned allocations remain. The next run can reuse the same pool;
+        // Host invalidation will clean it only when the guest scene actually exits.
+        fprintf(stderr, "[ZN Donor] retaining %zu live allocations (%zu bytes) in the persistent pool.\n",
                 stats.allocation_count, stats.allocated_bytes);
+        return NO;
+    } else {
+        fprintf(stderr, "[ZN Donor] could not verify allocator pool state; retaining the mapping rather than unmapping live storage.\n");
+        return NO;
     }
     [self.connection invalidate];
     self.connection = nil;
+    return YES;
 }
 
 - (void)cleanup {
@@ -405,8 +411,7 @@ void dm_zn_donor_runtime_startup(void) {
 void dm_zn_donor_runtime_shutdown(void) {
     pthread_mutex_lock(&gZNDonorRuntimeLock);
     DMZNRAMDonorSmoke *runtime = gZNDonorRuntime;
-    if (runtime) [runtime stopPersistent];
-    gZNDonorRuntime = nil;
+    if (runtime && [runtime stopPersistent]) gZNDonorRuntime = nil;
     pthread_mutex_unlock(&gZNDonorRuntimeLock);
 }
 
