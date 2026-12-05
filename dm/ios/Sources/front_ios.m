@@ -9,6 +9,7 @@
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 #import <QuartzCore/CAMetalLayer.h>
 #import <Metal/Metal.h>
+#import <objc/message.h>
 #import <AVFAudio/AVFAudio.h>
 #include <errno.h>
 #include <stdatomic.h>   // g_screen_hz: read on the main thread, used from the render thread (front_screen_max_fps)
@@ -299,6 +300,23 @@ void dm_rotation_set(const char *value) {
     if (value) setenv("DM_ROTATION", value, 1);
     const char *now = getenv("DM_ROTATION"); if (!now || !*now) now = "auto";
     static char was[16]; if (strcmp(was, now)) { snprintf(was, sizeof was, "%s", now); LOG("front end: rotation %s (DM_ROTATION)", now); }
+
+    // LiveContainer hosts NxNative inside its own process. Keep the host's
+    // supported-orientation mask in sync before asking UIKit to rotate the
+    // shared window; standalone NxNative builds simply have no such class.
+    Class strataBridge = NSClassFromString(@"StrataNxGameOrientationBridge");
+    if (strataBridge) {
+        if (!strcmp(now, "auto")) {
+            SEL applyAuto = NSSelectorFromString(@"applyAuto");
+            if ([strataBridge respondsToSelector:applyAuto])
+                ((void (*)(id, SEL))objc_msgSend)(strataBridge, applyAuto);
+        } else if (!strcmp(now, "landscape") || !strcmp(now, "portrait")) {
+            SEL apply = NSSelectorFromString(@"apply:");
+            if ([strataBridge respondsToSelector:apply])
+                ((void (*)(id, SEL, NSNumber *))objc_msgSend)(strataBridge, apply, @(!strcmp(now, "landscape")));
+        }
+    }
+
     UIInterfaceOrientationMask m = front_ios_app_orientations() & dm_rotation_vc_mask();
     for (UIScene *sc in UIApplication.sharedApplication.connectedScenes) {
         if (![sc isKindOfClass:UIWindowScene.class] || ![sc.session.role isEqualToString:UIWindowSceneSessionRoleApplication]) continue;   // not a TV's
