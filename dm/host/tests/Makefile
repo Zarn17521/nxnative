@@ -607,7 +607,6 @@ $(B)/t_donor_pool: t_donor_pool.c ../hle_donor_pool.c ../hle_donor_pool.h | $(B)
 .PHONY: donor-policy
 donor-policy: $(B)/t_donor_policy
 	$(B)/t_donor_policy
-run: donor-policy
 $(B)/t_donor_policy: t_donor_policy.c ../hle_donor_policy.h | $(B)
 	$(CLANG) -O1 -g -Wall -Werror -fsanitize=address,undefined -I.. -o $@ t_donor_policy.c
 
