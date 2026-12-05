@@ -300,6 +300,8 @@ jobs:
           df -h /
 
       - name: Build BOTW IPA from No-BC branch
+        env:
+          DM_CLEAN_INPUT_PACKAGES: "1"
         shell: bash
         run: |
           set -euo pipefail
