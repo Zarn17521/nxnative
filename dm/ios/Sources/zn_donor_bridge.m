@@ -404,8 +404,11 @@ static int gZNDonorPressureLevel;
     if (!dm_donor_pool_destroy(self.pool)) return;
     self.pool = NULL;
     if (self.regionFD >= 0) { close(self.regionFD); self.regionFD = -1; }
-    [self.connection invalidate];
+    NSXPCConnection *connection = self.connection;
     self.connection = nil;
+    if (connection) dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+        [connection invalidate];
+    });
     fprintf(stderr, "[ZN Donor] disconnected region safely unmapped after its last allocation was freed.\n");
 }
 
@@ -508,7 +511,8 @@ void *dm_zn_donor_alloc_typed(size_t size, size_t alignment,
                               dm_zn_donor_allocation_type type,
                               dm_zn_donor_lifetime lifetime) {
     pthread_mutex_lock(&gZNDonorRuntimeLock);
-    if (!dm_zn_donor_policy_allows(size, alignment, type, lifetime)) {
+    if (!dm_zn_donor_policy_allows_at_pressure(size, alignment, type, lifetime,
+                                                gZNDonorPressureLevel)) {
         gZNDonorFallbacks++;
         pthread_mutex_unlock(&gZNDonorRuntimeLock);
         return NULL;
