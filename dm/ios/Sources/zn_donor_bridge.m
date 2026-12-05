@@ -351,7 +351,7 @@ static int gZNDonorPressureLevel;
         return NO;
     }
     fprintf(stderr, "[ZN Donor] persistent allocator pool ready: %zu bytes; typed UE allocations only; policy=%u..%u bytes, alignment<=%u.\n",
-            self.mappingSize, DM_ZN_DONOR_MIN_ALLOCATION, DM_ZN_DONOR_MAX_ALLOCATION, DM_ZN_DONOR_MAX_ALIGNMENT);
+            self.mappingSize, DM_ZN_DONOR_MIN_ALLOCATION, DM_ZN_DONOR_MAX_ALLOCATION, (unsigned)DM_ZN_DONOR_MAX_ALIGNMENT);
     return YES;
 }
 
