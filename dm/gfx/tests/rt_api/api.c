@@ -81,6 +81,12 @@ static void *rec(NVNcommandBuffer *command,uint32_t op,size_t bytes) {
 }
 #define REC(c,op,type) ((type *)rec(c,op,sizeof(type)))
 
+/* Test-only no-op for the production program/device tracking hook. */
+static void program_track_device(const NVNprogram *program, const NVNdevice *device) {
+    (void)program;
+    (void)device;
+}
+
 /* PRODUCTION_HLE_RT */
 
 static void builder(void) {
