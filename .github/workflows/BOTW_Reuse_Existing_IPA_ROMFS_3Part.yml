@@ -144,7 +144,7 @@ jobs:
                   [sys.executable, str(identity_tool), "--identity", str(romfs), game, version, package],
                   check=True, capture_output=True, text=True,
               ).stdout.strip()
-              if not identity.startswith("DMROMFS1 "):
+              if not identity.startswith("DMROMFSID1 "):
                   raise SystemExit(f"Unexpected RomFS identity output: {identity}")
               print(f"RomFS identity: {identity}")
 
@@ -180,6 +180,8 @@ jobs:
           print(f"Slim IPA verified: {slim.stat().st_size:,} bytes")
           print(f"Standalone RomFS verified: {romfs.stat().st_size:,} bytes")
           PY
+          # Release the 14+ GB source archive before creating the split files.
+          rm -f "$RUNNER_TEMP/BOTW-source.ipa"
 
       - name: Create and verify three RomFS parts
         shell: bash
