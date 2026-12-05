@@ -1,5 +1,5 @@
 #define _POSIX_C_SOURCE 200112L
-#include "../../include/zn_donor_contract.h"
+#include "../../../include/zn_donor_contract.h"
 
 #include <assert.h>
 #include <stdint.h>
