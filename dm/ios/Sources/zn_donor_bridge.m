@@ -40,6 +40,10 @@ static BOOL DMDonorWait(dispatch_semaphore_t semaphore) {
     return dispatch_semaphore_wait(semaphore, dispatch_time(DISPATCH_TIME_NOW, 15 * NSEC_PER_SEC)) == 0;
 }
 
+static pthread_mutex_t gZNDonorRuntimeLock = PTHREAD_MUTEX_INITIALIZER;
+static uint64_t gZNDonorAllocHits, gZNDonorAllocMisses, gZNDonorFallbacks;
+static int gZNDonorPressureLevel;
+
 @interface DMZNRAMDonorSmoke : NSObject
 @property(nonatomic, strong) NSXPCConnection *connection;
 @property(nonatomic, copy) NSString *sessionToken;
@@ -50,10 +54,14 @@ static BOOL DMDonorWait(dispatch_semaphore_t semaphore) {
 @property(nonatomic) size_t mappingSize;
 @property(nonatomic) BOOL regionReleased;
 @property(nonatomic) BOOL sessionClosed;
+@property(nonatomic) BOOL connectionHealthy;
+@property(nonatomic) int pressureLevel;
+@property(nonatomic, copy) NSString *executionMode;
 @property(nonatomic) dm_donor_pool *pool;
 - (BOOL)runWithBootstrap:(NSDictionary *)bootstrap;
 - (id<DMZNRAMDonorGuestBridgeV1>)proxy;
 - (void)cleanup;
+- (void)cleanupDisconnectedIfEmpty;
 @end
 
 @implementation DMZNRAMDonorSmoke
@@ -289,8 +297,29 @@ static BOOL DMDonorWait(dispatch_semaphore_t semaphore) {
     NSString *guest = bootstrap[@"guest"];
     self.groupID = bootstrap[@"group"];
     if (![endpoint isKindOfClass:NSXPCListenerEndpoint.class] || !guest.length || !self.groupID.length) return NO;
+    self.executionMode = [bootstrap[@"executionMode"] isKindOfClass:NSString.class] ? bootstrap[@"executionMode"] :
+                         ([bootstrap[@"guestExtension"] boolValue] ? @"guestExtension" : @"unknown");
     self.connection = [[NSXPCConnection alloc] initWithListenerEndpoint:endpoint];
     self.connection.remoteObjectInterface = [NSXPCInterface interfaceWithProtocol:@protocol(DMZNRAMDonorGuestBridgeV1)];
+    __weak DMZNRAMDonorSmoke *weakSelf = self;
+    self.connection.interruptionHandler = ^{
+        DMZNRAMDonorSmoke *strongSelf = weakSelf;
+        if (!strongSelf) return;
+        pthread_mutex_lock(&gZNDonorRuntimeLock);
+        strongSelf.connectionHealthy = NO;
+        strongSelf.pressureLevel = 2;
+        pthread_mutex_unlock(&gZNDonorRuntimeLock);
+        fprintf(stderr, "[ZN Donor] Host connection interrupted; existing pointers remain owned until freed.\\n");
+    };
+    self.connection.invalidationHandler = ^{
+        DMZNRAMDonorSmoke *strongSelf = weakSelf;
+        if (!strongSelf) return;
+        pthread_mutex_lock(&gZNDonorRuntimeLock);
+        strongSelf.connectionHealthy = NO;
+        strongSelf.pressureLevel = 2;
+        pthread_mutex_unlock(&gZNDonorRuntimeLock);
+        fprintf(stderr, "[ZN Donor] Host connection invalidated; new allocations use standard fallback.\\n");
+    };
     [self.connection resume];
 
     NSString *error = nil;
@@ -313,6 +342,10 @@ static BOOL DMDonorWait(dispatch_semaphore_t semaphore) {
 
 - (BOOL)stopPersistent {
     if (!self.connection) return YES;
+    if (!self.connectionHealthy) {
+        [self cleanupDisconnectedIfEmpty];
+        return self.pool == NULL && self.mapping == MAP_FAILED;
+    }
     dm_donor_pool_stats stats = {0};
     BOOL statsAvailable = self.pool && dm_donor_pool_get_stats(self.pool, &stats);
     if (statsAvailable && stats.allocation_count == 0 && dm_donor_pool_destroy(self.pool)) {
@@ -337,6 +370,26 @@ static BOOL DMDonorWait(dispatch_semaphore_t semaphore) {
     [self.connection invalidate];
     self.connection = nil;
     return YES;
+}
+
+- (void)cleanupDisconnectedIfEmpty {
+    if (self.connectionHealthy || !self.pool) return;
+    dm_donor_pool_stats stats = {0};
+    if (!dm_donor_pool_get_stats(self.pool, &stats) || stats.allocation_count != 0) return;
+    // Do not unmap a region while any caller-owned pointer remains live.
+    if (self.mapping != MAP_FAILED) {
+        if (munmap(self.mapping, self.mappingSize) != 0) {
+            fprintf(stderr, "[ZN Donor] disconnected cleanup munmap failed (%d); retaining mapping.\\n", errno);
+            return;
+        }
+        self.mapping = MAP_FAILED;
+    }
+    if (!dm_donor_pool_destroy(self.pool)) return;
+    self.pool = NULL;
+    if (self.regionFD >= 0) { close(self.regionFD); self.regionFD = -1; }
+    [self.connection invalidate];
+    self.connection = nil;
+    fprintf(stderr, "[ZN Donor] disconnected region safely unmapped after its last allocation was freed.\\n");
 }
 
 - (void)cleanup {
@@ -377,7 +430,6 @@ static BOOL DMDonorWait(dispatch_semaphore_t semaphore) {
 }
 @end
 
-static pthread_mutex_t gZNDonorRuntimeLock = PTHREAD_MUTEX_INITIALIZER;
 static DMZNRAMDonorSmoke *gZNDonorRuntime;
 
 static NSDictionary *DMZNCopyDonorBootstrap(void) {
@@ -398,14 +450,31 @@ void dm_zn_donor_startup_smoke_test(void) {
 }
 
 void dm_zn_donor_runtime_startup(void) {
-    NSDictionary *bootstrap = DMZNCopyDonorBootstrap();
-    if (!bootstrap || ![bootstrap[@"enabled"] boolValue]) return;
-    pthread_mutex_lock(&gZNDonorRuntimeLock);
-    if (!gZNDonorRuntime) {
+    fprintf(stderr, "[ZN Donor] dm_zn_donor_runtime_startup entered.\\n");
+    @autoreleasepool {
+        NSDictionary *bootstrap = DMZNCopyDonorBootstrap();
+        if (!bootstrap) {
+            fprintf(stderr, "[ZN Donor] no LiveProcess bootstrap; standard allocator fallback remains active.\\n");
+            return;
+        }
+        if (![bootstrap[@"enabled"] boolValue]) {
+            fprintf(stderr, "[ZN Donor] runtime opt-in is disabled; standard allocator remains active.\\n");
+            return;
+        }
+        pthread_mutex_lock(&gZNDonorRuntimeLock);
+        if (gZNDonorRuntime) {
+            fprintf(stderr, "[ZN Donor] runtime already initialized.\\n");
+            pthread_mutex_unlock(&gZNDonorRuntimeLock);
+            return;
+        }
         DMZNRAMDonorSmoke *runtime = [DMZNRAMDonorSmoke new];
-        if ([runtime startPersistentWithBootstrap:bootstrap]) gZNDonorRuntime = runtime;
+        if ([runtime startPersistentWithBootstrap:bootstrap]) {
+            gZNDonorRuntime = runtime;
+        } else {
+            fprintf(stderr, "[ZN Donor] startup failed safely; standard allocator fallback remains active.\\n");
+        }
+        pthread_mutex_unlock(&gZNDonorRuntimeLock);
     }
-    pthread_mutex_unlock(&gZNDonorRuntimeLock);
 }
 
 void dm_zn_donor_runtime_shutdown(void) {
@@ -415,17 +484,43 @@ void dm_zn_donor_runtime_shutdown(void) {
     pthread_mutex_unlock(&gZNDonorRuntimeLock);
 }
 
-void *dm_zn_donor_alloc(size_t size, size_t alignment) {
+void *dm_zn_donor_alloc_typed(size_t size, size_t alignment,
+                              dm_zn_donor_allocation_type type,
+                              dm_zn_donor_lifetime lifetime) {
     pthread_mutex_lock(&gZNDonorRuntimeLock);
-    void *result = gZNDonorRuntime.pool ? dm_donor_pool_alloc(gZNDonorRuntime.pool, size, alignment) : NULL;
+    if (!dm_zn_donor_policy_allows(size, alignment, type, lifetime)) {
+        gZNDonorFallbacks++;
+        pthread_mutex_unlock(&gZNDonorRuntimeLock);
+        return NULL;
+    }
+    if (!gZNDonorRuntime || !gZNDonorRuntime.pool ||
+        !gZNDonorRuntime.connectionHealthy || gZNDonorRuntime.pressureLevel > 0) {
+        gZNDonorAllocMisses++;
+        gZNDonorFallbacks++;
+        pthread_mutex_unlock(&gZNDonorRuntimeLock);
+        return NULL;
+    }
+    void *result = dm_donor_pool_alloc(gZNDonorRuntime.pool, size, alignment);
+    if (result) gZNDonorAllocHits++;
+    else {
+        gZNDonorAllocMisses++;
+        gZNDonorFallbacks++;
+    }
     pthread_mutex_unlock(&gZNDonorRuntimeLock);
     return result;
+}
+
+void *dm_zn_donor_alloc(size_t size, size_t alignment) {
+    return dm_zn_donor_alloc_typed(size, alignment,
+        DM_ZN_DONOR_ALLOC_UE_GENERAL, DM_ZN_DONOR_LIFETIME_EXPLICIT_FREE);
 }
 
 void dm_zn_donor_free(void *address) {
     if (!address) return;
     pthread_mutex_lock(&gZNDonorRuntimeLock);
-    if (gZNDonorRuntime.pool) dm_donor_pool_free(gZNDonorRuntime.pool, address);
+    if (gZNDonorRuntime.pool && dm_donor_pool_free(gZNDonorRuntime.pool, address) &&
+        !gZNDonorRuntime.connectionHealthy)
+        [gZNDonorRuntime cleanupDisconnectedIfEmpty];
     pthread_mutex_unlock(&gZNDonorRuntimeLock);
 }
 
@@ -441,4 +536,45 @@ size_t dm_zn_donor_allocation_size(const void *address) {
     size_t result = gZNDonorRuntime.pool ? dm_donor_pool_allocation_size(gZNDonorRuntime.pool, address) : 0;
     pthread_mutex_unlock(&gZNDonorRuntimeLock);
     return result;
+}
+
+
+void dm_zn_donor_copy_stats(dm_zn_donor_stats *stats) {
+    if (!stats) return;
+    pthread_mutex_lock(&gZNDonorRuntimeLock);
+    *stats = (dm_zn_donor_stats){
+        .alloc_hits = gZNDonorAllocHits,
+        .alloc_misses = gZNDonorAllocMisses,
+        .fallback_count = gZNDonorFallbacks,
+        .pressure_level = gZNDonorPressureLevel
+    };
+    if (gZNDonorRuntime) {
+        stats->connected = gZNDonorRuntime.connectionHealthy;
+        stats->execution_mode = [gZNDonorRuntime.executionMode isEqualToString:@"inProcess"] ? 1 :
+                                ([gZNDonorRuntime.executionMode isEqualToString:@"guestExtension"] ? 2 : 0);
+        stats->ready = gZNDonorRuntime.pool != NULL && gZNDonorRuntime.connectionHealthy;
+        if (gZNDonorRuntime.pool) {
+            dm_donor_pool_stats pool = {0};
+            if (dm_donor_pool_get_stats(gZNDonorRuntime.pool, &pool)) {
+                stats->region_bytes = pool.region_bytes;
+                stats->allocated_bytes = pool.allocated_bytes;
+                stats->free_bytes = pool.free_bytes;
+                stats->high_water_bytes = pool.high_water_bytes;
+                stats->active_allocations = pool.allocation_count;
+            }
+        }
+    }
+    pthread_mutex_unlock(&gZNDonorRuntimeLock);
+}
+
+void dm_zn_donor_set_pressure(int level) {
+    if (level < 0) level = 0;
+    if (level > 2) level = 2;
+    pthread_mutex_lock(&gZNDonorRuntimeLock);
+    int changed = level != gZNDonorPressureLevel;
+    gZNDonorPressureLevel = level;
+    if (gZNDonorRuntime) gZNDonorRuntime.pressureLevel = level;
+    pthread_mutex_unlock(&gZNDonorRuntimeLock);
+    if (changed) fprintf(stderr, "[ZN Donor] memory pressure level=%d; new allocations %s.\\n",
+                         level, level ? "fall back to standard allocator" : "may use eligible donor blocks");
 }
