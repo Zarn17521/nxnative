@@ -625,3 +625,23 @@ $(B)/t_symbols $(B)/t_nro: ../../gfx/nvn/nvn_fstep.h
 # Restored CoreMotion frame mapping, separate from upstream controller fusion.
 $(B)/t_phone_motion: t_phone_motion.c ../dm_motion.h | $(B)
 	$(CLANG) -O1 -Wall -Werror -Wno-unused-function -o $@ $< -lm
+
+# Public Donor contract ABI checks only; independent of GAME, runtime sources and Apple frameworks.
+.PHONY: donor-abi
+donor-abi: $(B)/t_donor_abi_c11 $(B)/t_donor_abi_c17 $(B)/t_donor_abi_cpp $(B)/t_donor_abi_objc
+	$(B)/t_donor_abi_c11
+	$(B)/t_donor_abi_c17
+	$(B)/t_donor_abi_cpp
+	$(B)/t_donor_abi_objc
+
+$(B)/t_donor_abi_c11: t_donor_abi.c ../../../include/zn_donor_contract.h | $(B)
+	$(CLANG) -std=c11 -Wall -Werror -I../../../include -o $@ $<
+
+$(B)/t_donor_abi_c17: t_donor_abi.c ../../../include/zn_donor_contract.h | $(B)
+	$(CLANG) -std=c17 -Wall -Werror -I../../../include -o $@ $<
+
+$(B)/t_donor_abi_cpp: t_donor_abi.cpp ../../../include/zn_donor_contract.h | $(B)
+	clang++ $(SAN) -std=c++17 -Wall -Werror -I../../../include -o $@ $<
+
+$(B)/t_donor_abi_objc: t_donor_abi_objc.mm ../../../include/zn_donor_contract.h | $(B)
+	clang++ $(SAN) -x objective-c++ -std=c++17 -Wall -Werror -I../../../include -o $@ $<
