@@ -216,7 +216,14 @@ static bool m_GetAllocationSize(void *self, void *p, size_t *out) { (void)self; 
 static void *m_Malloc32(void *self, uint32_t n, uint32_t a) { return m_Malloc(self, n, a); }
 static void *m_Realloc32(void *self, void *p, uint32_t n, uint32_t a) { return m_Realloc(self, p, n, a); }
 static uint32_t m_QuantizeSize32(void *self, uint32_t n, uint32_t a) { (void)self; (void)a; size_t q = malloc_good_size(n); return q > UINT32_MAX ? n : (uint32_t)q; }
-static bool m_GetAllocationSize32(void *self, void *p, uint32_t *out) { (void)self; if (!p) return false; *out = (uint32_t)malloc_size(p); return true; }
+static bool m_GetAllocationSize32(void *self, void *p, uint32_t *out) {
+    (void)self;
+    if (!p || !out) return false;
+    size_t size = allocation_size(p);
+    if (!size || size > UINT32_MAX) return false;
+    *out = (uint32_t)size;
+    return true;
+}
 static void m_Trim(void *self) { (void)self; ue_freed_drain_thread(); }   // Trim (its bool argument is ignored) and TLS cache teardown/flush
 static void m_Nothing(void *self) { (void)self; }   // TLS cache setup/mark calls and DumpAllocatorStats
 static struct {
