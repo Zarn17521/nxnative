@@ -1,3 +1,4 @@
+#define _POSIX_C_SOURCE 200112L
 #include "../../include/zn_donor_contract.h"
 
 #include <assert.h>
@@ -63,7 +64,6 @@ void *zn_donor_alloc(const ZNDonorAllocRequest *request) {
     size_t alignment = normalize_alignment(request->alignment);
     if (!is_power_of_two(alignment) || alignment < MOCK_DEFAULT_ALIGNMENT ||
         alignment > 65536u) return NULL;
-    if (request->size > SIZE_MAX) return NULL;
 
     size_t slot = MOCK_MAX_ALLOCS;
     for (size_t i = 0; i < MOCK_MAX_ALLOCS; ++i) {

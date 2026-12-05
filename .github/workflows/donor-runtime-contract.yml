@@ -1,0 +1,43 @@
+name: Donor Runtime Contract Mock
+
+on:
+  pull_request:
+    paths:
+      - "include/zn_donor_contract.h"
+      - "dm/host/tests/t_donor_runtime_mock.c"
+      - "dm/host/tests/donor-runtime-contract.mk"
+      - ".github/workflows/donor-runtime-contract.yml"
+  push:
+    branches:
+      - codex/zn-runtime-adapter-v1
+    paths:
+      - "include/zn_donor_contract.h"
+      - "dm/host/tests/t_donor_runtime_mock.c"
+      - "dm/host/tests/donor-runtime-contract.mk"
+      - ".github/workflows/donor-runtime-contract.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  runtime-contract-mock:
+    name: Runtime Contract Mock / ${{ matrix.platform }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            platform: Linux
+          - os: macos-latest
+            platform: macOS
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Show compiler
+        run: clang --version
+      - name: Run isolated mock contract tests
+        run: make -C dm/host/tests -f donor-runtime-contract.mk donor-runtime-contract
