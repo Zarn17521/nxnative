@@ -308,6 +308,7 @@ static int gZNDonorPressureLevel;
         pthread_mutex_lock(&gZNDonorRuntimeLock);
         strongSelf.connectionHealthy = NO;
         strongSelf.pressureLevel = 2;
+        gZNDonorPressureLevel = 2;
         pthread_mutex_unlock(&gZNDonorRuntimeLock);
         fprintf(stderr, "[ZN Donor] Host connection interrupted; existing pointers remain owned until freed.\\n");
     };
@@ -336,7 +337,10 @@ static int gZNDonorPressureLevel;
         [self cleanup];
         return NO;
     }
-    fprintf(stderr, "[ZN Donor] persistent allocator pool ready: %zu bytes; Unreal allocations may use it with normal malloc fallback.\n", self.mappingSize);
+    self.connectionHealthy = YES;
+    self.pressureLevel = gZNDonorPressureLevel;
+    fprintf(stderr, "[ZN Donor] persistent allocator pool ready: %zu bytes; typed UE allocations only; policy=%u..%u bytes, alignment<=%u.\n",
+            self.mappingSize, DM_ZN_DONOR_MIN_ALLOCATION, DM_ZN_DONOR_MAX_ALLOCATION, DM_ZN_DONOR_MAX_ALIGNMENT);
     return YES;
 }
 
@@ -351,11 +355,13 @@ static int gZNDonorPressureLevel;
     if (statsAvailable && stats.allocation_count == 0 && dm_donor_pool_destroy(self.pool)) {
         self.pool = NULL;
         NSString *error = nil;
-        if ([self releaseRegion:&error]) {
-            [self closeSession:&error];
-        } else {
-            fprintf(stderr, "[ZN Donor] runtime release incomplete: %s\n", error.UTF8String ?: "unknown");
+        BOOL regionReleased = [self releaseRegion:&error];
+        if (!regionReleased && self.mapping != MAP_FAILED) {
+            fprintf(stderr, "[ZN Donor] runtime release incomplete; retaining mapping: %s\n", error.UTF8String ?: "unknown");
+            return NO;
         }
+        if (self.sessionToken.length && ![self closeSession:&error])
+            fprintf(stderr, "[ZN Donor] session close will be completed by Host disconnect cleanup: %s\n", error.UTF8String ?: "unknown");
     } else if (statsAvailable) {
         // Keep the XPC session and mapping alive if thread-local freed rings or
         // game-owned allocations remain. The next run can reuse the same pool;
@@ -519,8 +525,12 @@ void dm_zn_donor_free(void *address) {
     if (!address) return;
     pthread_mutex_lock(&gZNDonorRuntimeLock);
     if (gZNDonorRuntime.pool && dm_donor_pool_free(gZNDonorRuntime.pool, address) &&
-        !gZNDonorRuntime.connectionHealthy)
+        !gZNDonorRuntime.connectionHealthy) {
         [gZNDonorRuntime cleanupDisconnectedIfEmpty];
+        if (!gZNDonorRuntime.pool && gZNDonorRuntime.mapping == MAP_FAILED &&
+            !gZNDonorRuntime.connection)
+            gZNDonorRuntime = nil; // next startup may establish a fresh Host session
+    }
     pthread_mutex_unlock(&gZNDonorRuntimeLock);
 }
 
