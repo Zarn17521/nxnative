@@ -391,100 +391,149 @@ jobs:
           df -h "$RUNNER_TEMP"
           du -sh "$RUNNER_TEMP/botw-input" "$HOME/Library/Developer/Xcode" 2>/dev/null || true
 
-      - name: Split BOTW IPA into 3 Parts
+      - name: Upload complete BOTW IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: BOTW-NoBC-iPhone15-A16-IPA
+          path: ${{ runner.temp }}/botw-input/ZeldaBreathOfTheWild.ipa
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+
+      - name: Package IPA into ZIP and split ZIP into 3 parts
         shell: bash
         run: |
           set -euo pipefail
           IPA="$RUNNER_TEMP/botw-input/ZeldaBreathOfTheWild.ipa"
-          OUT="$RUNNER_TEMP/botw-parts"
+          OUT="$RUNNER_TEMP/botw-zip-parts"
+          ZIP="$RUNNER_TEMP/BOTW-NoBC-iPhone15-A16.zip"
           mkdir -p "$OUT"
+          test -s "$IPA"
 
-          python3 - "$IPA" "$OUT" <<'PY'
+          python3 - "$IPA" "$ZIP" "$OUT" <<'PY'
           import hashlib
           import sys
+          import zipfile
           from pathlib import Path
 
-          source = Path(sys.argv[1])
-          output = Path(sys.argv[2])
-          total = source.stat().st_size
-          if total < 3:
-              raise SystemExit("IPA is too small to split into three non-empty parts.")
+          ipa = Path(sys.argv[1])
+          archive_path = Path(sys.argv[2])
+          output = Path(sys.argv[3])
 
-          part_size = (total + 2) // 3
+          def sha256_file(path):
+              digest = hashlib.sha256()
+              with path.open("rb") as stream:
+                  for chunk in iter(lambda: stream.read(8 * 1024 * 1024), b""):
+                      digest.update(chunk)
+              return digest.hexdigest()
+
+          ipa_size = ipa.stat().st_size
+          ipa_hash = sha256_file(ipa)
+          readme = (
+              "BOTW No-BC iPhone 15 A16\n"
+              "This ZIP contains the complete ZeldaBreathOfTheWild.ipa.\n"
+              "ZIP compression is STORE because IPA is already compressed.\n"
+              f"IPA bytes: {ipa_size}\n"
+              f"IPA SHA256: {ipa_hash}\n"
+          )
+
+          with zipfile.ZipFile(archive_path, "w", compression=zipfile.ZIP_STORED, allowZip64=True) as zf:
+              zf.write(ipa, arcname="ZeldaBreathOfTheWild.ipa")
+              zf.writestr("BOTW-README.txt", readme)
+
+          zip_size = archive_path.stat().st_size
+          if zip_size < 3:
+              raise SystemExit("ZIP is too small to split into 3 parts.")
+
+          part_size = (zip_size + 2) // 3
           whole_hash = hashlib.sha256()
           records = []
           bytes_written = 0
 
-          with source.open("rb") as src:
+          with archive_path.open("rb") as src:
               for index in range(1, 4):
-                  destination = output / f"BOTW-NoBC-Part-{index}-of-3.bin"
-                  remaining = min(part_size, total - bytes_written)
-                  digest = hashlib.sha256()
-
-                  with destination.open("wb") as dst:
+                  part = output / f"BOTW-NoBC-iPhone15-A16.zip.part{index}"
+                  remaining = min(part_size, zip_size - bytes_written)
+                  part_hash = hashlib.sha256()
+                  with part.open("wb") as dst:
                       while remaining:
                           data = src.read(min(8 * 1024 * 1024, remaining))
                           if not data:
-                              raise RuntimeError("Unexpected end of IPA while splitting.")
+                              raise RuntimeError("Unexpected EOF while splitting ZIP.")
                           dst.write(data)
-                          digest.update(data)
+                          part_hash.update(data)
                           whole_hash.update(data)
                           remaining -= len(data)
                           bytes_written += len(data)
-
-                  if destination.stat().st_size == 0:
-                      raise RuntimeError(f"Part {index} is empty.")
+                  if part.stat().st_size == 0:
+                      raise RuntimeError(f"ZIP part {index} is empty.")
                   records.append(
-                      f"Part {index}: {destination.name} | "
-                      f"bytes={destination.stat().st_size} | SHA256={digest.hexdigest()}"
+                      f"Part {index}: {part.name} | bytes={part.stat().st_size} | SHA256={part_hash.hexdigest()}"
                   )
                   print(records[-1])
-
-              # Read the final source position before the file handle closes.
               final_position = src.tell()
 
-          if bytes_written != total or final_position != total:
-              raise RuntimeError("Split size does not match original IPA size.")
+          if bytes_written != zip_size or final_position != zip_size:
+              raise RuntimeError("ZIP split size/position verification failed.")
 
           manifest = [
-              "BOTW No-BC IPA - 3 Part Manifest",
-              f"Original: {source.name}",
-              f"Total bytes: {total}",
-              f"Original SHA256: {whole_hash.hexdigest()}",
+              "BOTW No-BC iPhone 15 A16 - ZIP 3-Part Manifest",
+              f"ZIP: {archive_path.name}",
+              f"ZIP bytes: {zip_size}",
+              f"ZIP SHA256: {whole_hash.hexdigest()}",
+              f"IPA bytes: {ipa_size}",
+              f"IPA SHA256: {ipa_hash}",
               *records,
-              "Reassemble in order: Part 1 + Part 2 + Part 3.",
+              "",
+              "REASSEMBLY (macOS/Linux):",
+              f"cat {records[0].split(': ')[1].split(' | ')[0]} {records[1].split(': ')[1].split(' | ')[0]} {records[2].split(': ')[1].split(' | ')[0]} > BOTW-NoBC-iPhone15-A16.zip",
+              "Then extract the ZIP to get ZeldaBreathOfTheWild.ipa.",
+              "",
+              "REASSEMBLY (Windows CMD):",
+              "copy /b BOTW-NoBC-iPhone15-A16.zip.part1+BOTW-NoBC-iPhone15-A16.zip.part2+BOTW-NoBC-iPhone15-A16.zip.part3 BOTW-NoBC-iPhone15-A16.zip",
           ]
-          (output / "SHA256-MANIFEST.txt").write_text(
-              "\n".join(manifest) + "\n", encoding="utf-8"
-          )
-          print("Successfully split IPA into exactly 3 non-empty parts.")
+          (output / "SHA256-MANIFEST.txt").write_text("\n".join(manifest) + "\n", encoding="utf-8")
+
+          # Verify the three pieces reconstruct the exact ZIP byte-for-byte.
+          rebuilt_hash = hashlib.sha256()
+          for index in range(1, 4):
+              with (output / f"BOTW-NoBC-iPhone15-A16.zip.part{index}").open("rb") as stream:
+                  for chunk in iter(lambda: stream.read(8 * 1024 * 1024), b""):
+                      rebuilt_hash.update(chunk)
+          if rebuilt_hash.hexdigest() != whole_hash.hexdigest():
+              raise RuntimeError("Reassembled ZIP hash does not match original ZIP.")
+          with zipfile.ZipFile(archive_path) as zf:
+              bad = zf.testzip()
+              if bad:
+                  raise RuntimeError(f"ZIP integrity test failed: {bad}")
+          print("PASS: complete IPA packaged into ZIP; ZIP split into 3 verified parts.")
           PY
 
-      - name: Upload BOTW IPA Part 1
+      - name: Upload BOTW ZIP Part 1
         uses: actions/upload-artifact@v4
         with:
-          name: BOTW-NoBC-iPhone15-A16-Part-1
+          name: BOTW-NoBC-iPhone15-A16-ZIP-Part-1
           path: |
-            ${{ runner.temp }}/botw-parts/BOTW-NoBC-Part-1-of-3.bin
-            ${{ runner.temp }}/botw-parts/SHA256-MANIFEST.txt
+            ${{ runner.temp }}/botw-zip-parts/BOTW-NoBC-iPhone15-A16.zip.part1
+            ${{ runner.temp }}/botw-zip-parts/SHA256-MANIFEST.txt
           if-no-files-found: error
           compression-level: 0
           retention-days: 14
 
-      - name: Upload BOTW IPA Part 2
+      - name: Upload BOTW ZIP Part 2
         uses: actions/upload-artifact@v4
         with:
-          name: BOTW-NoBC-iPhone15-A16-Part-2
-          path: ${{ runner.temp }}/botw-parts/BOTW-NoBC-Part-2-of-3.bin
+          name: BOTW-NoBC-iPhone15-A16-ZIP-Part-2
+          path: ${{ runner.temp }}/botw-zip-parts/BOTW-NoBC-iPhone15-A16.zip.part2
           if-no-files-found: error
           compression-level: 0
           retention-days: 14
 
-      - name: Upload BOTW IPA Part 3
+      - name: Upload BOTW ZIP Part 3
         uses: actions/upload-artifact@v4
         with:
-          name: BOTW-NoBC-iPhone15-A16-Part-3
-          path: ${{ runner.temp }}/botw-parts/BOTW-NoBC-Part-3-of-3.bin
+          name: BOTW-NoBC-iPhone15-A16-ZIP-Part-3
+          path: ${{ runner.temp }}/botw-zip-parts/BOTW-NoBC-iPhone15-A16.zip.part3
           if-no-files-found: error
           compression-level: 0
           retention-days: 14
