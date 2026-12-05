@@ -9,6 +9,9 @@ int main(void) {
     assert(dm_zn_donor_policy_allows(64u * 1024u, 16, ue, freeTracked));
     assert(dm_zn_donor_policy_allows(256u * 1024u, 4096, ue, freeTracked));
     assert(dm_zn_donor_policy_allows(1024u * 1024u, 64u * 1024u, ue, freeTracked));
+    assert(dm_zn_donor_policy_allows_at_pressure(128u * 1024u, 4096, ue, freeTracked, 0));
+    assert(!dm_zn_donor_policy_allows_at_pressure(128u * 1024u, 4096, ue, freeTracked, 1));
+    assert(!dm_zn_donor_policy_allows_at_pressure(128u * 1024u, 4096, ue, freeTracked, 2));
 
     assert(!dm_zn_donor_policy_allows(64u * 1024u - 1, 16, ue, freeTracked));
     assert(!dm_zn_donor_policy_allows(1024u * 1024u + 1, 16, ue, freeTracked));
