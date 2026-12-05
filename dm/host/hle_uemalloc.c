@@ -29,6 +29,7 @@
 // 14 IsInternallyThreadSafe (1), 20 GetAllocationSize (stores a 32-bit size), 21 the TLS cache setup, 22 Trim (main+0x329a408). Its object is in the bss and its constructor is inlined into
 // the GMalloc setup, which the cut skips (the game's patches.py). It has no Binned3 name to find, so it keeps a row of fixed addresses, which runs only on the main build it was found in (AGENTS.md)
 #include "hle.h"
+#include "hle_donor_policy.h"
 #include <malloc/malloc.h>
 #include <mach/mach.h>
 #include <pthread.h>
@@ -40,17 +41,17 @@ static malloc_zone_t *g_zone;
  * host and host unit tests keep their existing malloc-zone-only behavior. */
 #include <TargetConditionals.h>
 #if TARGET_OS_IPHONE
-extern void *dm_zn_donor_alloc(size_t size, size_t alignment);
+extern void *dm_zn_donor_alloc_typed(size_t size, size_t alignment,
+                                     dm_zn_donor_allocation_type type,
+                                     dm_zn_donor_lifetime lifetime);
 extern void dm_zn_donor_free(void *address);
 extern int dm_zn_donor_owns(const void *address);
 extern size_t dm_zn_donor_allocation_size(const void *address);
-extern void dm_zn_donor_runtime_startup(void);
 #else
-#define dm_zn_donor_alloc NULL
+#define dm_zn_donor_alloc_typed NULL
 #define dm_zn_donor_free NULL
 #define dm_zn_donor_owns NULL
 #define dm_zn_donor_allocation_size NULL
-#define dm_zn_donor_runtime_startup NULL
 #endif
 
 static int donor_owns(const void *p) {
@@ -98,7 +99,12 @@ static size_t align_of(size_t n, uint32_t a) {
 }
 static void *alloc(size_t n, uint32_t a) {
     size_t alignment = align_of(n, a);
-    void *p = dm_zn_donor_alloc ? dm_zn_donor_alloc(n ? n : 1, alignment) : NULL;
+    // The isolated Donor arena is a typed side pool, not an extension of g_heap/g_alias.
+    // Only 64 KiB..1 MiB UE general-heap blocks with explicit Free lifetime are eligible;
+    // GPU resources, small transient blocks and unknown lifetimes stay on the host zone.
+    void *p = dm_zn_donor_alloc_typed ?
+        dm_zn_donor_alloc_typed(n ? n : 1, alignment,
+            DM_ZN_DONOR_ALLOC_UE_GENERAL, DM_ZN_DONOR_LIFETIME_EXPLICIT_FREE) : NULL;
     if (p) {
         size_t actual = allocation_size(p);
         if (actual) used((int64_t)actual);
@@ -140,6 +146,12 @@ static void ue_freed_drain_thread(void) {
     if (!r) return;
     pthread_setspecific(g_freed_key, NULL);
     freed_ring_destroy(r);
+}
+
+// Called after dm_main has stopped all guest users, before the Donor mapping is
+// released. This drains the boot thread's Binned3-compatible freed ring.
+void dm_ue_malloc_shutdown(void) {
+    ue_freed_drain_thread();
 }
 static void release(void *p) {
     if (!p) return;
@@ -259,14 +271,12 @@ void dm_ue_malloc_install(void) {
             if (L < 0) { LOG("[RED] main: Unreal's FMallocBinned3 has its name getter at slot %u, a layout the host does not know: Unreal's own allocator runs on cut code", m->ue_malloc_slot); return; }
             if (!gate_obs_present(OBS_UE_MALLOC)) { LOG("[RED] main: the fixups name Unreal's FMallocBinned3 but main has no allocator gate: the allocator would have no vtable"); return; }
             static char what[64]; snprintf(what, sizeof what, "main %.8s", m->build_id);
-            if (dm_zn_donor_runtime_startup) dm_zn_donor_runtime_startup();
             fill(b + m->ue_malloc_vt, L, what);
             gate_obs_set(OBS_UE_MALLOC, obj_made);
             return;
         }
         for (int k = 0; k < (int)(sizeof k_ue / sizeof k_ue[0]); k++) if (!strcmp(m->build_id, k_ue[k].build)) {
             if (*(uint32_t *)(b + k_ue[k].cut) != (k_ue[k].cut_insn ? k_ue[k].cut_insn : 0xd503201f)) { LOG("[RED] %s: main is rewritten without the allocator cut (its patches.py): Unreal's own allocator runs", k_ue[k].what); return; }
-            if (dm_zn_donor_runtime_startup) dm_zn_donor_runtime_startup();
             fill(b + k_ue[k].vtable, k_ue[k].layout, k_ue[k].what);
             *(void **)(b + k_ue[k].obj) = g_vtable.slots;
             LOG("%s: Unreal's allocator (main+%#llx) runs on a host malloc zone", k_ue[k].what, (unsigned long long)k_ue[k].obj);
