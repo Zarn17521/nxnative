@@ -93,6 +93,7 @@ static int pending_cond_wait(pthread_cond_t *cv, pthread_mutex_t *mu) {
     return nil;
 }
 - (int)textureAllocations { return _texture_allocations; }
+- (BOOL)supportsBCTextureCompression { return NO; }
 - (id<MTLRenderPipelineState>)newRenderPipelineStateWithDescriptor:(MTLRenderPipelineDescriptor *)descriptor error:(NSError **)error {
     (void)descriptor;
     pthread_mutex_lock(&_mu);
