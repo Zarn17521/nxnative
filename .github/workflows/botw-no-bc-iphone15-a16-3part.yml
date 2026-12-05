@@ -289,6 +289,31 @@ jobs:
             --keep-extracted \
             --env-file "$RUNNER_TEMP/botw-env.txt"
 
+      - name: Stage BOTW ExeFS main for Donor adapter analysis
+        shell: bash
+        run: |
+          set -euo pipefail
+          MAIN="$RUNNER_TEMP/botw-input/01007EF00011E000_build/extract/v1114112/ExeFS/main"
+          if [ ! -s "$MAIN" ]; then
+            echo "BOTW ExeFS/main was not found at the expected extracted path:" >&2
+            find "$RUNNER_TEMP/botw-input" -type f -path '*/ExeFS/main' -print >&2 || true
+            exit 1
+          fi
+          mkdir -p "$RUNNER_TEMP/botw-main"
+          cp "$MAIN" "$RUNNER_TEMP/botw-main/main"
+          test -s "$RUNNER_TEMP/botw-main/main"
+          shasum -a 256 "$RUNNER_TEMP/botw-main/main"
+          stat -f 'ExeFS/main bytes: %z' "$RUNNER_TEMP/botw-main/main"
+
+      - name: Upload BOTW ExeFS main artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: BOTW-ExeFS-main-v1114112
+          path: ${{ runner.temp }}/botw-main/main
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
       - name: Verify IPA and embedded settings
         shell: bash
         run: |
