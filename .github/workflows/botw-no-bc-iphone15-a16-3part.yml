@@ -125,7 +125,11 @@ jobs:
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
             git add dm/gfx/tools/dmsh_chain.lock dm/gfx/nvn/dmsh_chain.h
             git commit -m "Update shader toolchain fingerprints for Xcode 27.2"
-            git push origin HEAD:no-bc
+            if git push origin HEAD:no-bc; then
+              echo "Committed current Xcode Metal fingerprints to no-bc."
+            else
+              echo "::warning::Could not persist the generated fingerprints to no-bc; this build will still use the regenerated lock/header in its checkout."
+            fi
           else
             echo "Shader toolchain fingerprints already match this runner."
           fi
