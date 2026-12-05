@@ -212,7 +212,7 @@ void dm_memstat_sample(FILE *f, double t, id<MTLDevice> dev, int walk) {
     task_vm_info_data_t vi = {0}; mach_msg_type_number_t n = TASK_VM_INFO_COUNT;
     uint64_t fp = task_info(mach_task_self(), TASK_VM_INFO, (task_info_t)&vi, &n) == KERN_SUCCESS ? vi.phys_footprint : 0;
     uint64_t avail = 0;
-    uint64_t donorRegionBytes = 0, donorAllocatedBytes = 0, donorFreeBytes = 0;
+    uint64_t donorRegionBytes = 0, donorAllocatedBytes = 0, donorFreeBytes = 0, donorHighWaterBytes = 0;
     uint64_t donorActiveAllocations = 0, donorHits = 0, donorMisses = 0, donorFallbacks = 0;
 #if TARGET_OS_IPHONE
     int donorReady = 0, donorConnected = 0, donorPressure = 0, donorMode = 0;
@@ -224,6 +224,7 @@ void dm_memstat_sample(FILE *f, double t, id<MTLDevice> dev, int walk) {
     donorRegionBytes = donor.region_bytes;
     donorAllocatedBytes = donor.allocated_bytes;
     donorFreeBytes = donor.free_bytes;
+    donorHighWaterBytes = donor.high_water_bytes;
     donorActiveAllocations = donor.active_allocations;
     donorHits = donor.alloc_hits;
     donorMisses = donor.alloc_misses;
@@ -259,12 +260,12 @@ void dm_memstat_sample(FILE *f, double t, id<MTLDevice> dev, int walk) {
             vi.internal >> 20, vi.compressed >> 20, (vi.ledger_tag_graphics_footprint + vi.ledger_tag_graphics_footprint_compressed) >> 20,
             (long long)(vi.limit_bytes_remaining >> 20));
     for (int c = 0; c < NC; c++) fprintf(f, "\t%llu/%llu/%llu", virt[c] >> 20, res[c] >> 20, bill[c] >> 20);
-    fprintf(f, "\t%llu\t%lld\t%llu\t%llu\t%llu\t%llu\t%llu\t%llu\t%llu\n",
+    fprintf(f, "\t%llu\t%lld\t%llu\t%llu\t%llu\t%llu\t%llu\t%llu\t%llu\t%llu\n",
             sum >> 20, ((int64_t)fp - (int64_t)sum) >> 20,
             (unsigned long long)donorRegionBytes, (unsigned long long)donorAllocatedBytes,
-            (unsigned long long)donorFreeBytes, (unsigned long long)donorActiveAllocations,
-            (unsigned long long)donorHits, (unsigned long long)donorMisses,
-            (unsigned long long)donorFallbacks);
+            (unsigned long long)donorFreeBytes, (unsigned long long)donorHighWaterBytes,
+            (unsigned long long)donorActiveAllocations, (unsigned long long)donorHits,
+            (unsigned long long)donorMisses, (unsigned long long)donorFallbacks);
 #if TARGET_OS_IPHONE
     static int lastDonorLogSecond = -1;
     int donorSecond = (int)t;
@@ -272,14 +273,14 @@ void dm_memstat_sample(FILE *f, double t, id<MTLDevice> dev, int walk) {
         const char *mode = donorMode == 1 ? "inProcess" : (donorMode == 2 ? "guestExtension" : "unknown");
         fprintf(stderr,
             "[ZN Donor] telemetry {\"executionMode\":\"%s\",\"ready\":%s,\"connected\":%s,"
-            "\"regionBytes\":%llu,\"allocatedBytes\":%llu,\"freeBytes\":%llu,"
+            "\"regionBytes\":%llu,\"allocatedBytes\":%llu,\"freeBytes\":%llu,\"highWaterBytes\":%llu,"
             "\"activeAllocations\":%llu,\"allocHitCount\":%llu,\"allocMissCount\":%llu,"
             "\"fallbackCount\":%llu,\"pressureLevel\":%d,\"footprintBytes\":%llu,"
             "\"processFootprintBytes\":%llu,\"availableBytes\":%llu}\n",
             mode, donorReady ? "true" : "false", donorConnected ? "true" : "false",
             (unsigned long long)donorRegionBytes, (unsigned long long)donorAllocatedBytes,
-            (unsigned long long)donorFreeBytes, (unsigned long long)donorActiveAllocations,
-            (unsigned long long)donorHits, (unsigned long long)donorMisses,
+            (unsigned long long)donorFreeBytes, (unsigned long long)donorHighWaterBytes,
+            (unsigned long long)donorActiveAllocations, (unsigned long long)donorHits, (unsigned long long)donorMisses,
             (unsigned long long)donorFallbacks, donorPressure,
             (unsigned long long)fp, (unsigned long long)fp, (unsigned long long)avail);
         lastDonorLogSecond = donorSecond;
@@ -301,7 +302,7 @@ static void *memstat_thread(void *arg) {
     LOG("memstat: regions every %d s", cfg->walk_every);
     fprintf(f, "# unit MiB; kernel accounting internal / compressed / graphics ledger / headroom to the limit; class columns = virtual/resident/charged (deduplicated per object); charged total = Σ private charged; unattributed = phys_footprint − charged total\nseconds\tphys_footprint\tavailable\tmetal_alloc\tinternal\tcompressed\tgraphics\theadroom");
     for (int c = 0; c < NC; c++) fprintf(f, "\t%s", k_cls[c]);
-    fprintf(f, "\tcharged total\tunattributed\tdonor_region_bytes\tdonor_allocated_bytes\tdonor_free_bytes\tdonor_active_allocations\tdonor_alloc_hits\tdonor_alloc_misses\tdonor_fallbacks\n");
+    fprintf(f, "\tcharged total\tunattributed\tdonor_region_bytes\tdonor_allocated_bytes\tdonor_free_bytes\tdonor_high_water_bytes\tdonor_active_allocations\tdonor_alloc_hits\tdonor_alloc_misses\tdonor_fallbacks\n");
     id<MTLDevice> dev = MTLCreateSystemDefaultDevice();   // The same device object as the graphics backend (the system default device singleton)
     uint64_t t0 = now_ns();
     int dump_at = dm_memstat_dump_at(getenv("DM_MEMSTAT_DUMP"));
