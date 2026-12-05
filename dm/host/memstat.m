@@ -214,8 +214,8 @@ void dm_memstat_sample(FILE *f, double t, id<MTLDevice> dev, int walk) {
     uint64_t avail = 0;
     uint64_t donorRegionBytes = 0, donorAllocatedBytes = 0, donorFreeBytes = 0;
     uint64_t donorActiveAllocations = 0, donorHits = 0, donorMisses = 0, donorFallbacks = 0;
-    int donorReady = 0, donorConnected = 0, donorPressure = 0, donorMode = 0;
 #if TARGET_OS_IPHONE
+    int donorReady = 0, donorConnected = 0, donorPressure = 0, donorMode = 0;
     avail = os_proc_available_memory();
     donorPressure = avail < (256ull << 20) ? 2 : (avail < (512ull << 20) ? 1 : 0);
     dm_zn_donor_set_pressure(donorPressure);
