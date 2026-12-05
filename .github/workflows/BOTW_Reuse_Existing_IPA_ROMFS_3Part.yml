@@ -124,14 +124,27 @@ jobs:
                   raise SystemExit(f"Missing app Info.plist: {info_name}")
               with zin.open(info_name) as stream:
                   info = plistlib.load(stream)
-              actual_title = str(info.get("DMTitleID", ""))
-              if actual_title and actual_title.upper() != game:
-                  raise SystemExit(f"IPA title ID mismatch: expected {game}, found {actual_title}")
-              if not actual_title:
-                  raise SystemExit("IPA Info.plist has no DMTitleID; refusing to assume this is BOTW.")
+              actual_title = str(info.get("DMTitleID", "")).upper()
+              if actual_title:
+                  if actual_title != game:
+                      raise SystemExit(f"IPA title ID mismatch: expected {game}, found {actual_title}")
+                  identity_source = "DMTitleID"
+              else:
+                  # NxNative's iOS bundle may identify the game through its
+                  # default title-derived bundle ID instead of DMTitleID.
+                  expected_bundle_id = f"org.nxnative.{game.lower()}"
+                  actual_bundle_id = str(info.get("CFBundleIdentifier", "")).lower()
+                  if actual_bundle_id != expected_bundle_id:
+                      raise SystemExit(
+                          "IPA has no DMTitleID and its CFBundleIdentifier does not match "
+                          f"the expected BOTW identity ({expected_bundle_id}); found "
+                          f"{actual_bundle_id or '<missing>'}."
+                      )
+                  actual_title = game
+                  identity_source = "CFBundleIdentifier"
 
               print(f"Source app: {app_prefix}")
-              print(f"Title ID verified: {actual_title}")
+              print(f"Title ID verified via {identity_source}: {actual_title}")
               print(f"Extracting {romfs_name} ({zin.getinfo(romfs_name).file_size:,} bytes)")
               with zin.open(romfs_name) as src, romfs.open("wb") as dst:
                   shutil.copyfileobj(src, dst, length=8 * 1024 * 1024)
