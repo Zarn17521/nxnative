@@ -25,6 +25,7 @@ int dm_main(int argc, char **argv);   // dm/host/main.c compiled in with -Dmain=
 void dm_zn_donor_startup_smoke_test(void);  // diagnostic-only bridge lifecycle and pool smoke test
 void dm_zn_donor_runtime_startup(void);      // persistent, Launcher-opt-in allocator session
 void dm_zn_donor_runtime_shutdown(void);
+void dm_ue_malloc_shutdown(void);
 UIViewController *front_ios_root(void);
 UIInterfaceOrientationMask front_ios_app_orientations(void);   // front_ios.m: the orientations Rotation allows (DM_ROTATION)
 void front_ios_focus_event(int ev);
@@ -254,6 +255,7 @@ static void *boot_thread(void *p) {
     // a failed Donor connection leaves the normal NxNative allocators untouched.
     dm_zn_donor_runtime_startup();
     int rc = dm_main(g_argc, g_argv);
+    dm_ue_malloc_shutdown();              // drain the boot thread's UE freed ring before the pool is considered empty
     dm_zn_donor_runtime_shutdown();    // release only after the game has stopped using allocator pointers
     fprintf(stderr, "boot: dm_main returned %d\n", rc);
     return NULL;
