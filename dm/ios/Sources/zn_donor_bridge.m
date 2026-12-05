@@ -304,7 +304,6 @@ static BOOL gZNDonorStarting;
     self.connection = [[NSXPCConnection alloc] initWithListenerEndpoint:endpoint];
     self.connection.remoteObjectInterface = [NSXPCInterface interfaceWithProtocol:@protocol(DMZNRAMDonorGuestBridgeV1)];
     self.connectionHealthy = YES;
-    self.pressureLevel = gZNDonorPressureLevel;
     __weak DMZNRAMDonorSmoke *weakSelf = self;
     self.connection.interruptionHandler = ^{
         DMZNRAMDonorSmoke *strongSelf = weakSelf;
@@ -505,6 +504,8 @@ void dm_zn_donor_runtime_startup(void) {
         if (started && runtime.connectionHealthy && runtime.pool) {
             gZNDonorRuntime = runtime;
         } else {
+            runtime.connectionHealthy = NO;
+            runtime.pressureLevel = 2;
             if (runtime.pool) [runtime cleanupDisconnectedIfEmpty];
             fprintf(stderr, "[ZN Donor] startup failed safely; standard allocator fallback remains active.\n");
         }
