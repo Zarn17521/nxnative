@@ -510,6 +510,11 @@ jobs:
               bad = zf.testzip()
               if bad:
                   raise RuntimeError(f"ZIP integrity test failed: {bad}")
+
+          # The three parts are now verified; the original ZIP is a duplicate
+          # and is no longer needed for artifact upload. Remove it first.
+          archive_path.unlink()
+          print("Removed original ZIP after successful split verification.")
           print("PASS: complete IPA packaged into ZIP; ZIP split into 3 verified parts.")
           PY
 
@@ -524,6 +529,12 @@ jobs:
           compression-level: 0
           retention-days: 14
 
+      - name: Remove uploaded ZIP Part 1 from runner
+        if: success()
+        shell: bash
+        run: |
+          rm -f "$RUNNER_TEMP/botw-zip-parts/BOTW-NoBC-iPhone15-A16.zip.part1" "$RUNNER_TEMP/botw-zip-parts/SHA256-MANIFEST.txt"
+
       - name: Upload BOTW ZIP Part 2
         uses: actions/upload-artifact@v4
         with:
@@ -533,6 +544,12 @@ jobs:
           compression-level: 0
           retention-days: 14
 
+      - name: Remove uploaded ZIP Part 2 from runner
+        if: success()
+        shell: bash
+        run: |
+          rm -f "$RUNNER_TEMP/botw-zip-parts/BOTW-NoBC-iPhone15-A16.zip.part2"
+
       - name: Upload BOTW ZIP Part 3
         uses: actions/upload-artifact@v4
         with:
@@ -541,6 +558,15 @@ jobs:
           if-no-files-found: error
           compression-level: 0
           retention-days: 14
+
+      - name: Remove uploaded ZIP Part 3 and temporary ZIP directory
+        if: success()
+        shell: bash
+        run: |
+          rm -f "$RUNNER_TEMP/botw-zip-parts/BOTW-NoBC-iPhone15-A16.zip.part3"
+          rm -rf "$RUNNER_TEMP/botw-zip-parts"
+          echo "========== DISK AFTER ALL THREE ZIP ARTIFACT UPLOADS =========="
+          df -h /
 
       - name: Capture failure diagnostics
         if: failure()
