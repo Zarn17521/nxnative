@@ -30,7 +30,8 @@ case ${DM_ENTITLEMENTS-} in
 esac
 cd "$(dirname "$0")/.." || exit 1
 IOS_SOURCE=$PWD; IOS=$PWD; DM=$(cd .. && pwd)
-t() { echo "[$(date +%T)] $*"; }; die() { t "FAIL: $*"; exit 1; }\n
+t() { echo "[$(date +%T)] $*"; }; die() { t "FAIL: $*"; exit 1; }
+
 # Add the optional ZN Launcher App Group while preserving existing entitlements.
 add_zn_launcher_group_entitlement() {
   [ -n "${DM_ZN_LAUNCHER_GROUP:-}" ] || return 0
