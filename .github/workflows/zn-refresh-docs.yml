@@ -1,0 +1,32 @@
+name: temporary docs refresh
+
+on:
+  push:
+    branches: [codex/zn-runtime-adapter-v1]
+    paths:
+      - .github/workflows/zn-refresh-docs.yml
+
+permissions:
+  contents: read
+
+jobs:
+  refresh:
+    runs-on: xcode-27
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.14'
+      - name: Generate repository indexes
+        run: |
+          python dm/tools/docs_patches.py
+          python dm/tools/env_switches.py
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: generated-docs
+          path: |
+            docs/agents/game-patches.md
+            docs/env_switches.tsv
+          retention-days: 1
