@@ -48,23 +48,28 @@ extern void dm_zn_donor_free(void *address);
 extern int dm_zn_donor_owns(const void *address);
 extern size_t dm_zn_donor_allocation_size(const void *address);
 #else
-#define dm_zn_donor_alloc_typed NULL
-#define dm_zn_donor_free NULL
-#define dm_zn_donor_owns NULL
-#define dm_zn_donor_allocation_size NULL
+static void *dm_zn_donor_alloc_typed(size_t size, size_t alignment,
+                                    dm_zn_donor_allocation_type type,
+                                    dm_zn_donor_lifetime lifetime) {
+    (void)size; (void)alignment; (void)type; (void)lifetime;
+    return NULL;
+}
+static void dm_zn_donor_free(void *address) { (void)address; }
+static int dm_zn_donor_owns(const void *address) { (void)address; return 0; }
+static size_t dm_zn_donor_allocation_size(const void *address) { (void)address; return 0; }
 #endif
 
 static int donor_owns(const void *p) {
-    return p && dm_zn_donor_owns && dm_zn_donor_owns(p);
+    return p && dm_zn_donor_owns(p);
 }
 static size_t allocation_size(const void *p) {
     if (!p) return 0;
-    if (donor_owns(p) && dm_zn_donor_allocation_size) return dm_zn_donor_allocation_size(p);
+    if (donor_owns(p)) return dm_zn_donor_allocation_size(p);
     return malloc_size((void *)p);
 }
 static void free_immediate(void *p) {
     if (!p) return;
-    if (donor_owns(p) && dm_zn_donor_free) dm_zn_donor_free(p);
+    if (donor_owns(p)) dm_zn_donor_free(p);
     else malloc_zone_free(g_zone, p);
 }
 
@@ -102,9 +107,8 @@ static void *alloc(size_t n, uint32_t a) {
     // The isolated Donor arena is a typed side pool, not an extension of g_heap/g_alias.
     // Only 64 KiB..1 MiB UE general-heap blocks with explicit Free lifetime are eligible;
     // GPU resources, small transient blocks and unknown lifetimes stay on the host zone.
-    void *p = dm_zn_donor_alloc_typed ?
-        dm_zn_donor_alloc_typed(n ? n : 1, alignment,
-            DM_ZN_DONOR_ALLOC_UE_GENERAL, DM_ZN_DONOR_LIFETIME_EXPLICIT_FREE) : NULL;
+    void *p = dm_zn_donor_alloc_typed(n ? n : 1, alignment,
+        DM_ZN_DONOR_ALLOC_UE_GENERAL, DM_ZN_DONOR_LIFETIME_EXPLICIT_FREE);
     if (p) {
         size_t actual = allocation_size(p);
         if (actual) used((int64_t)actual);
