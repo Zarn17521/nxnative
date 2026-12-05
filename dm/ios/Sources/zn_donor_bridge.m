@@ -55,6 +55,7 @@ static int gZNDonorPressureLevel;
 @property(nonatomic) BOOL regionReleased;
 @property(nonatomic) BOOL sessionClosed;
 @property(nonatomic) BOOL connectionHealthy;
+@property(nonatomic) BOOL shutdownRequested;
 @property(nonatomic) int pressureLevel;
 @property(nonatomic, copy) NSString *executionMode;
 @property(nonatomic) dm_donor_pool *pool;
@@ -301,6 +302,8 @@ static int gZNDonorPressureLevel;
                          ([bootstrap[@"guestExtension"] boolValue] ? @"guestExtension" : @"unknown");
     self.connection = [[NSXPCConnection alloc] initWithListenerEndpoint:endpoint];
     self.connection.remoteObjectInterface = [NSXPCInterface interfaceWithProtocol:@protocol(DMZNRAMDonorGuestBridgeV1)];
+    self.connectionHealthy = YES;
+    self.pressureLevel = gZNDonorPressureLevel;
     __weak DMZNRAMDonorSmoke *weakSelf = self;
     self.connection.interruptionHandler = ^{
         DMZNRAMDonorSmoke *strongSelf = weakSelf;
@@ -337,8 +340,11 @@ static int gZNDonorPressureLevel;
         [self cleanup];
         return NO;
     }
-    self.connectionHealthy = YES;
-    self.pressureLevel = gZNDonorPressureLevel;
+    if (!self.connectionHealthy) {
+        fprintf(stderr, "[ZN Donor] Host disconnected during startup; refusing to publish the pool.\\n");
+        [self cleanup];
+        return NO;
+    }
     fprintf(stderr, "[ZN Donor] persistent allocator pool ready: %zu bytes; typed UE allocations only; policy=%u..%u bytes, alignment<=%u.\n",
             self.mappingSize, DM_ZN_DONOR_MIN_ALLOCATION, DM_ZN_DONOR_MAX_ALLOCATION, DM_ZN_DONOR_MAX_ALIGNMENT);
     return YES;
@@ -486,7 +492,10 @@ void dm_zn_donor_runtime_startup(void) {
 void dm_zn_donor_runtime_shutdown(void) {
     pthread_mutex_lock(&gZNDonorRuntimeLock);
     DMZNRAMDonorSmoke *runtime = gZNDonorRuntime;
-    if (runtime && [runtime stopPersistent]) gZNDonorRuntime = nil;
+    if (runtime) {
+        if ([runtime stopPersistent]) gZNDonorRuntime = nil;
+        else runtime.shutdownRequested = YES;
+    }
     pthread_mutex_unlock(&gZNDonorRuntimeLock);
 }
 
@@ -524,11 +533,19 @@ void *dm_zn_donor_alloc(size_t size, size_t alignment) {
 void dm_zn_donor_free(void *address) {
     if (!address) return;
     pthread_mutex_lock(&gZNDonorRuntimeLock);
-    if (gZNDonorRuntime.pool && dm_donor_pool_free(gZNDonorRuntime.pool, address) &&
-        !gZNDonorRuntime.connectionHealthy) {
-        [gZNDonorRuntime cleanupDisconnectedIfEmpty];
-        if (!gZNDonorRuntime.pool && gZNDonorRuntime.mapping == MAP_FAILED &&
-            !gZNDonorRuntime.connection)
+    if (gZNDonorRuntime.pool && dm_donor_pool_free(gZNDonorRuntime.pool, address)) {
+        if (!gZNDonorRuntime.connectionHealthy)
+            [gZNDonorRuntime cleanupDisconnectedIfEmpty];
+        if (gZNDonorRuntime.shutdownRequested) {
+            dm_donor_pool_stats stats = {0};
+            if (gZNDonorRuntime.pool &&
+                dm_donor_pool_get_stats(gZNDonorRuntime.pool, &stats) &&
+                stats.allocation_count == 0 &&
+                [gZNDonorRuntime stopPersistent])
+                gZNDonorRuntime = nil;
+        }
+        if (gZNDonorRuntime && !gZNDonorRuntime.pool &&
+            gZNDonorRuntime.mapping == MAP_FAILED && !gZNDonorRuntime.connection)
             gZNDonorRuntime = nil; // next startup may establish a fresh Host session
     }
     pthread_mutex_unlock(&gZNDonorRuntimeLock);
