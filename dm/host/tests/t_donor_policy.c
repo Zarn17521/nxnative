@@ -25,6 +25,20 @@ int main(void) {
         DM_ZN_DONOR_ALLOC_GPU_RESOURCE, freeTracked));
     assert(!dm_zn_donor_policy_allows(128u * 1024u, 16,
         DM_ZN_DONOR_ALLOC_GUEST_HEAP, freeTracked));
+
+    // A Switch guest heap pointer must remain inside NxNative's reserved
+    // guest address space. A separately mapped Donor pointer is not a valid
+    // replacement, regardless of size, alignment, or memory pressure.
+    const size_t guest_sizes[] = {64u * 1024u, 256u * 1024u, 1024u * 1024u};
+    const size_t guest_alignments[] = {16, 4096, 64u * 1024u};
+    for (size_t i = 0; i < sizeof guest_sizes / sizeof guest_sizes[0]; i++) {
+        for (size_t j = 0; j < sizeof guest_alignments / sizeof guest_alignments[0]; j++) {
+            assert(!dm_zn_donor_policy_allows(guest_sizes[i], guest_alignments[j],
+                DM_ZN_DONOR_ALLOC_GUEST_HEAP, freeTracked));
+            assert(!dm_zn_donor_policy_allows_at_pressure(guest_sizes[i], guest_alignments[j],
+                DM_ZN_DONOR_ALLOC_GUEST_HEAP, freeTracked, 0));
+        }
+    }
     assert(!dm_zn_donor_policy_allows(128u * 1024u, 16, ue,
         DM_ZN_DONOR_LIFETIME_UNKNOWN));
     assert(!dm_zn_donor_policy_allows(128u * 1024u, 16, ue,
