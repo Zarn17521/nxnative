@@ -43,6 +43,7 @@ static BOOL DMDonorWait(dispatch_semaphore_t semaphore) {
 static pthread_mutex_t gZNDonorRuntimeLock = PTHREAD_MUTEX_INITIALIZER;
 static uint64_t gZNDonorAllocHits, gZNDonorAllocMisses, gZNDonorFallbacks;
 static int gZNDonorPressureLevel;
+static BOOL gZNDonorStarting;
 
 @interface DMZNRAMDonorSmoke : NSObject
 @property(nonatomic, strong) NSXPCConnection *connection;
@@ -60,7 +61,7 @@ static int gZNDonorPressureLevel;
 @property(nonatomic, copy) NSString *executionMode;
 @property(nonatomic) dm_donor_pool *pool;
 - (BOOL)runWithBootstrap:(NSDictionary *)bootstrap;
-- (id<DMZNRAMDonorGuestBridgeV1>)proxy;
+- (id<DMZNRAMDonorGuestBridgeV1>)proxyWithWait:(dispatch_semaphore_t)done;
 - (void)cleanup;
 - (void)cleanupDisconnectedIfEmpty;
 @end
@@ -72,17 +73,17 @@ static int gZNDonorPressureLevel;
     return self;
 }
 
-- (id<DMZNRAMDonorGuestBridgeV1>)proxy {
+- (id<DMZNRAMDonorGuestBridgeV1>)proxyWithWait:(dispatch_semaphore_t)done {
     return (id<DMZNRAMDonorGuestBridgeV1>)[self.connection remoteObjectProxyWithErrorHandler:^(NSError *error) {
-        fprintf(stderr, "[ZN Donor] XPC error: %s\n", error.localizedDescription.UTF8String ?: "unknown");
+        fprintf(stderr, "[ZN Donor] XPC error; standard allocator fallback: %s\n", error.localizedDescription.UTF8String ?: "unknown");
+        if (done) dispatch_semaphore_signal(done);
     }];
 }
-
 - (BOOL)openSessionForGuest:(NSString *)guest error:(NSString **)error {
     dispatch_semaphore_t done = dispatch_semaphore_create(0);
     __block BOOL accepted = NO;
     __block NSString *token = nil, *message = nil;
-    [[self proxy] openDonorSessionForGuestBundleID:guest protocolVersion:1
+    [[self proxyWithWait:done] openDonorSessionForGuestBundleID:guest protocolVersion:1
         requestedFeatures:@[@"shared-region-v1", @"explicit-map-ack", @"explicit-release-ack"]
         reply:^(BOOL ok, NSString *session, NSUInteger version, uint64_t maximumBytes, NSArray<NSString *> *features, NSString *why) {
             accepted = ok && session.length && version == 1 && maximumBytes >= (16ull << 20) &&
@@ -105,7 +106,7 @@ static int gZNDonorPressureLevel;
     __block BOOL accepted = NO;
     __block NSString *region = nil, *relativePath = nil, *message = nil;
     __block uint64_t bytes = 0;
-    [[self proxy] requestDonorRegionForSession:self.sessionToken minimumBytes:(16ull << 20)
+    [[self proxyWithWait:done] requestDonorRegionForSession:self.sessionToken minimumBytes:(16ull << 20)
         preferredBytes:(16ull << 20) alignment:4096 purpose:@"nxnative-pool-smoke-test"
         reply:^(BOOL ok, NSString *regionID, NSString *path, uint64_t size, NSString *why) {
             accepted = ok && regionID.length && path.length && size == (16ull << 20);
@@ -163,7 +164,7 @@ static int gZNDonorPressureLevel;
     dispatch_semaphore_t done = dispatch_semaphore_create(0);
     __block BOOL accepted = NO;
     __block NSString *message = nil;
-    [[self proxy] confirmDonorRegionMappedForSession:self.sessionToken regionID:self.regionID
+    [[self proxyWithWait:done] confirmDonorRegionMappedForSession:self.sessionToken regionID:self.regionID
         guestMappedBytes:self.mappingSize reply:^(BOOL ok, NSString *why) {
             accepted = ok; message = [why copy]; dispatch_semaphore_signal(done);
         }];
@@ -237,7 +238,7 @@ static int gZNDonorPressureLevel;
     dispatch_semaphore_t done = dispatch_semaphore_create(0);
     __block BOOL released = NO;
     __block NSString *message = nil;
-    [[self proxy] releaseDonorRegionForSession:self.sessionToken regionID:self.regionID
+    [[self proxyWithWait:done] releaseDonorRegionForSession:self.sessionToken regionID:self.regionID
         guestUnmapConfirmed:YES reply:^(BOOL ok, NSString *why) {
             released = ok; message = [why copy]; dispatch_semaphore_signal(done);
         }];
@@ -255,7 +256,7 @@ static int gZNDonorPressureLevel;
     dispatch_semaphore_t done = dispatch_semaphore_create(0);
     __block BOOL closed = NO;
     __block NSString *message = nil;
-    [[self proxy] closeDonorSession:self.sessionToken reply:^(BOOL ok, NSString *why) {
+    [[self proxyWithWait:done] closeDonorSession:self.sessionToken reply:^(BOOL ok, NSString *why) {
         closed = ok; message = [why copy]; dispatch_semaphore_signal(done);
     }];
     if (!DMDonorWait(done) || !closed) {
@@ -432,7 +433,7 @@ static int gZNDonorPressureLevel;
     if (guestUnmapped && self.regionID.length && self.sessionToken.length && !self.regionReleased) {
         // If Guest mapping is gone, the Host can safely retire this session-owned file.
         dispatch_semaphore_t done = dispatch_semaphore_create(0);
-        [[self proxy] releaseDonorRegionForSession:self.sessionToken regionID:self.regionID
+        [[self proxyWithWait:done] releaseDonorRegionForSession:self.sessionToken regionID:self.regionID
             guestUnmapConfirmed:YES reply:^(BOOL ok, NSString *why) {
                 (void)ok; (void)why; dispatch_semaphore_signal(done);
             }];
@@ -440,7 +441,7 @@ static int gZNDonorPressureLevel;
     }
     if (self.sessionToken.length && !self.sessionClosed) {
         dispatch_semaphore_t done = dispatch_semaphore_create(0);
-        [[self proxy] closeDonorSession:self.sessionToken reply:^(BOOL ok, NSString *why) {
+        [[self proxyWithWait:done] closeDonorSession:self.sessionToken reply:^(BOOL ok, NSString *why) {
             (void)ok; (void)why; dispatch_semaphore_signal(done);
         }];
         DMDonorWait(done);
@@ -482,21 +483,34 @@ void dm_zn_donor_runtime_startup(void) {
             return;
         }
         pthread_mutex_lock(&gZNDonorRuntimeLock);
-        if (gZNDonorRuntime) {
-            fprintf(stderr, "[ZN Donor] runtime already initialized.\n");
+        if (gZNDonorRuntime && !gZNDonorRuntime.pool &&
+            gZNDonorRuntime.mapping == MAP_FAILED && !gZNDonorRuntime.connection)
+            gZNDonorRuntime = nil;
+        if (gZNDonorRuntime || gZNDonorStarting) {
+            fprintf(stderr, "[ZN Donor] runtime already initialized or starting.\n");
             pthread_mutex_unlock(&gZNDonorRuntimeLock);
             return;
         }
+        gZNDonorStarting = YES;
+        pthread_mutex_unlock(&gZNDonorRuntimeLock);
+
+        // Do not hold the allocator lock across XPC handshakes. If the Host is
+        // unavailable, the bridge error handler can wake the startup wait and
+        // all concurrent allocations continue to use the standard allocator.
         DMZNRAMDonorSmoke *runtime = [DMZNRAMDonorSmoke new];
-        if ([runtime startPersistentWithBootstrap:bootstrap]) {
+        BOOL started = [runtime startPersistentWithBootstrap:bootstrap];
+
+        pthread_mutex_lock(&gZNDonorRuntimeLock);
+        gZNDonorStarting = NO;
+        if (started && runtime.connectionHealthy && runtime.pool) {
             gZNDonorRuntime = runtime;
         } else {
+            if (runtime.pool) [runtime cleanupDisconnectedIfEmpty];
             fprintf(stderr, "[ZN Donor] startup failed safely; standard allocator fallback remains active.\n");
         }
         pthread_mutex_unlock(&gZNDonorRuntimeLock);
     }
 }
-
 void dm_zn_donor_runtime_shutdown(void) {
     @autoreleasepool {
         pthread_mutex_lock(&gZNDonorRuntimeLock);
