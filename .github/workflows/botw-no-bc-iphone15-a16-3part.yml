@@ -441,6 +441,10 @@ jobs:
               zf.write(ipa, arcname="ZeldaBreathOfTheWild.ipa")
               zf.writestr("BOTW-README.txt", readme)
 
+          # The standalone IPA has already been uploaded as its own artifact.
+          # Remove the runner copy now to reduce peak disk use while splitting the ZIP.
+          ipa.unlink()
+
           zip_size = archive_path.stat().st_size
           if zip_size < 3:
               raise SystemExit("ZIP is too small to split into 3 parts.")
