@@ -16,6 +16,7 @@
 #include "dm.h"
 #include "haptics_apple.h"
 #include "save_sync.h"
+#include "zn_donor_bridge.h"
 #import "CloudSaves.h"
 
 void dm_gamepad_active(void);
@@ -366,7 +367,7 @@ static void front_ios_power_watch(void) {
     [NSNotificationCenter.defaultCenter addObserverForName:NSProcessInfoPowerStateDidChangeNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *n) {
         (void)n; LOG("front end: Low Power Mode → %s (%.0f s after launch)", dm_low_power_now() ? "on" : "off", (now_ns() - g_t0_ns) / 1e9); screen_refresh(); }];
     [NSNotificationCenter.defaultCenter addObserverForName:UIApplicationDidReceiveMemoryWarningNotification object:nil queue:nil usingBlock:^(NSNotification *n) {
-        (void)n; LOG("front end: memory warning (%.0f s after launch)", (now_ns() - g_t0_ns) / 1e9); mtl_mem_pressure_request(1, 3); }];   // the trim itself runs at the next submission (nvn_mtl.m)
+        (void)n; LOG("front end: memory warning (%.0f s after launch)", (now_ns() - g_t0_ns) / 1e9); mtl_mem_pressure_request(1, 3); dm_zn_donor_set_pressure(1); }];   // the trim itself runs at the next submission (nvn_mtl.m)
     [NSNotificationCenter.defaultCenter addObserverForName:UIScreenModeDidChangeNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *n) { (void)n; screen_refresh(); }];
     screen_refresh();
     LOG("front end: thermal state %d, brightness %.2f, Low Power Mode %s, screen %d Hz", dm_thermal_now(), g_brightness, dm_low_power_now() ? "on" : "off", front_screen_max_fps());
