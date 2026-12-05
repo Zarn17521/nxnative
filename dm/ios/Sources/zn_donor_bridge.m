@@ -461,9 +461,9 @@ static NSDictionary *DMZNCopyDonorBootstrap(void) {
 }
 
 void dm_zn_donor_startup_smoke_test(void) {
-    NSDictionary *bootstrap = DMZNCopyDonorBootstrap();
-    if (!bootstrap || ![bootstrap[@"test"] boolValue]) return;
     @autoreleasepool {
+        NSDictionary *bootstrap = DMZNCopyDonorBootstrap();
+        if (!bootstrap || ![bootstrap[@"test"] boolValue]) return;
         DMZNRAMDonorSmoke *test = [DMZNRAMDonorSmoke new];
         [test runWithBootstrap:bootstrap];
     }
@@ -498,13 +498,15 @@ void dm_zn_donor_runtime_startup(void) {
 }
 
 void dm_zn_donor_runtime_shutdown(void) {
-    pthread_mutex_lock(&gZNDonorRuntimeLock);
-    DMZNRAMDonorSmoke *runtime = gZNDonorRuntime;
-    if (runtime) {
-        if ([runtime stopPersistent]) gZNDonorRuntime = nil;
-        else runtime.shutdownRequested = YES;
+    @autoreleasepool {
+        pthread_mutex_lock(&gZNDonorRuntimeLock);
+        DMZNRAMDonorSmoke *runtime = gZNDonorRuntime;
+        if (runtime) {
+            if ([runtime stopPersistent]) gZNDonorRuntime = nil;
+            else runtime.shutdownRequested = YES;
+        }
+        pthread_mutex_unlock(&gZNDonorRuntimeLock);
     }
-    pthread_mutex_unlock(&gZNDonorRuntimeLock);
 }
 
 void *dm_zn_donor_alloc_typed(size_t size, size_t alignment,
