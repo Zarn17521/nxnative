@@ -17,7 +17,7 @@ jobs:
       PACKAGE: "v1114112"
       VERSION: "1.9.0"
       SOURCE_IPA_ID: "1EMi7sRlXIZe8LbjljdQoAxuumOmQKs9O"
-      GDRIVE_SERVICE_ACCOUNT_JSON: \${{ secrets.GDRIVE_SERVICE_ACCOUNT_JSON }}
+      GDRIVE_SERVICE_ACCOUNT_JSON: ${{ secrets.GDRIVE_SERVICE_ACCOUNT_JSON }}
 
     steps:
       - name: Checkout No-BC branch
@@ -252,7 +252,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: BOTW-NoBC-iPhone15-A16-Slim-IPA
-          path: \${{ runner.temp }}/botw-output/ZeldaBreathOfTheWild-Slim.ipa
+          path: ${{ runner.temp }}/botw-output/ZeldaBreathOfTheWild-Slim.ipa
           if-no-files-found: error
           compression-level: 0
           retention-days: 14
@@ -262,8 +262,8 @@ jobs:
         with:
           name: BOTW-NoBC-RomFS-Part-1
           path: |
-            \${{ runner.temp }}/botw-output/romfs-parts/BOTW-RomFS-v1114112.part1
-            \${{ runner.temp }}/botw-output/romfs-parts/SHA256-MANIFEST.txt
+            ${{ runner.temp }}/botw-output/romfs-parts/BOTW-RomFS-v1114112.part1
+            ${{ runner.temp }}/botw-output/romfs-parts/SHA256-MANIFEST.txt
           if-no-files-found: error
           compression-level: 0
           retention-days: 14
@@ -272,7 +272,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: BOTW-NoBC-RomFS-Part-2
-          path: \${{ runner.temp }}/botw-output/romfs-parts/BOTW-RomFS-v1114112.part2
+          path: ${{ runner.temp }}/botw-output/romfs-parts/BOTW-RomFS-v1114112.part2
           if-no-files-found: error
           compression-level: 0
           retention-days: 14
@@ -281,7 +281,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: BOTW-NoBC-RomFS-Part-3
-          path: \${{ runner.temp }}/botw-output/romfs-parts/BOTW-RomFS-v1114112.part3
+          path: ${{ runner.temp }}/botw-output/romfs-parts/BOTW-RomFS-v1114112.part3
           if-no-files-found: error
           compression-level: 0
           retention-days: 14
@@ -304,7 +304,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: BOTW-RAM-Donor-Compatibility-Report
-          path: \${{ runner.temp }}/BOTW-RAM-DONOR-STATUS.txt
+          path: ${{ runner.temp }}/BOTW-RAM-DONOR-STATUS.txt
           if-no-files-found: warn
           retention-days: 14
 
