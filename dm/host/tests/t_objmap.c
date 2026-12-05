@@ -12,6 +12,11 @@ __thread _Atomic int dm_host_work;
 void *module_sym(module_t *m, const char *name) { (void)m; (void)name; return NULL; }
 void *guest_sym(const char *name) { (void)name; return NULL; }
 int dm_sdk_ounce(void) { return 1; }
+int dm_sdk_modules(module_t **out, int max) {
+    (void)out;
+    (void)max;
+    return 0;
+}
 void crash_watch_frame(void) {}
 void dm_thread_native_wait(int entering) { (void)entering; }
 
