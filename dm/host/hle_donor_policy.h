@@ -50,4 +50,15 @@ static inline int dm_zn_donor_policy_allows(
            alignment <= DM_ZN_DONOR_MAX_ALIGNMENT;
 }
 
+static inline int dm_zn_donor_policy_allows_at_pressure(
+    size_t size,
+    size_t alignment,
+    dm_zn_donor_allocation_type type,
+    dm_zn_donor_lifetime lifetime,
+    int pressure_level
+) {
+    return pressure_level == 0 &&
+           dm_zn_donor_policy_allows(size, alignment, type, lifetime);
+}
+
 #endif
