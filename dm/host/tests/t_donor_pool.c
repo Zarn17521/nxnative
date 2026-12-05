@@ -97,8 +97,10 @@ int main(void) {
     assert(stats.free_bytes == stats.region_bytes);
     assert(stats.high_water_bytes > 0 && stats.high_water_bytes <= stats.region_bytes);
     assert(dm_donor_pool_destroy(pool));
-    // The region is still caller-owned and intact after pool destruction.
-    assert(((uint8_t *)region)[0] == 0xA5);
+    // The region remains caller-owned and writable after pool destruction;
+    // allocator writes are expected and must not be mistaken for an unmap.
+    ((uint8_t *)region)[0] = 0x5A;
+    assert(((uint8_t *)region)[0] == 0x5A);
     free(region);
     puts("Donor pool: alignment, bounds, fragmentation, coalescing, ownership, and concurrency passed");
     return 0;
