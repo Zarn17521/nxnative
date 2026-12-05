@@ -1,0 +1,54 @@
+name: Donor Header ABI
+
+on:
+  pull_request:
+    paths:
+      - "include/zn_donor_contract.h"
+      - "dm/host/tests/Makefile"
+      - "dm/host/tests/t_donor_abi*"
+      - ".github/workflows/donor-abi.yml"
+  push:
+    branches:
+      - codex/zn-runtime-adapter-v1
+    paths:
+      - "include/zn_donor_contract.h"
+      - "dm/host/tests/Makefile"
+      - "dm/host/tests/t_donor_abi*"
+      - ".github/workflows/donor-abi.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  donor-abi:
+    name: Donor ABI / ${{ matrix.platform }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            platform: Linux
+          - os: macos-latest
+            platform: macOS
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Clang (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes clang make
+
+      - name: Show compiler and target
+        run: |
+          clang --version
+          clang++ --version
+          uname -a
+
+      - name: Run C11, C17, C++17 and Objective-C++ ABI checks
+        run: make -C dm/host/tests donor-abi
