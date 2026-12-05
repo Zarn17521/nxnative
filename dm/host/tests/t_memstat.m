@@ -176,14 +176,14 @@ int main(void) { @autoreleasepool {
     if (buf != MAP_FAILED) munmap(buf, map_sz);
     fclose(tf);
 
-    char *c0[20], *c1[20], *c2[20];
-    int n0 = split_tabs(l0, c0, 20);
-    int n1 = split_tabs(l1, c1, 20);
-    int n2 = split_tabs(l2, c2, 20);
-    expect_int("row0 col count", 17, n0);
-    expect_int("row1 col count", 17, n1);
-    expect_int("row2 col count", 17, n2);
-    if (n0 == 17 && n1 == 17 && n2 == 17) {
+    char *c0[32], *c1[32], *c2[32];
+    int n0 = split_tabs(l0, c0, 32);
+    int n1 = split_tabs(l1, c1, 32);
+    int n2 = split_tabs(l2, c2, 32);
+    expect_int("row0 col count", 25, n0);
+    expect_int("row1 col count", 25, n1);
+    expect_int("row2 col count", 25, n2);
+    if (n0 == 25 && n1 == 25 && n2 == 25) {
         expect_str("row0 seconds", "0", c0[0]);
         expect_str("row1 seconds", "1", c1[0]);
         expect_str("row2 seconds", "2", c2[0]);
@@ -238,10 +238,10 @@ int main(void) { @autoreleasepool {
     if (got_lines) {
         expect_true("header comment", strncmp(hdr0, "# unit MiB;", 11) == 0);
         expect_str("column header",
-                   "seconds\tphys_footprint\tavailable\tmetal_alloc\tinternal\tcompressed\tgraphics\theadroom\tguest\tcode\tmalloc\tgpu\tstack\tfile\tother\tcharged total\tunattributed\n",
+                   "seconds\tphys_footprint\tavailable\tmetal_alloc\tinternal\tcompressed\tgraphics\theadroom\tguest\tcode\tmalloc\tgpu\tstack\tfile\tother\tcharged total\tunattributed\tdonor_region_bytes\tdonor_allocated_bytes\tdonor_free_bytes\tdonor_high_water_bytes\tdonor_active_allocations\tdonor_alloc_hits\tdonor_alloc_misses\tdonor_fallbacks\n",
                    hdr1);
-        char *rc[20];
-        expect_int("e2e row col count", 17, split_tabs(row0, rc, 20));
+        char *rc[32];
+        expect_int("e2e row col count", 25, split_tabs(row0, rc, 32));
     }
 
     unlink(reg_path);
