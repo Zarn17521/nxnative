@@ -6,7 +6,7 @@ name: tests
 on:
   pull_request:
   push:
-    branches: [main, codex/zn-universal-ram-donor-adapter]
+    branches: [main, codex/zn-universal-ram-donor-adapter, codex/zn-runtime-adapter-v1]
   workflow_dispatch:
 
 permissions:
