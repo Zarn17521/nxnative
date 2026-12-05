@@ -1,0 +1,315 @@
+name: BOTW Reuse Existing IPA - Extract RomFS - 3 Parts
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  reuse-existing-botw-ipa:
+    name: Reuse BOTW IPA and split standalone RomFS
+    runs-on: xcode-27
+    timeout-minutes: 180
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+      GAME: "01007EF00011E000"
+      PACKAGE: "v1114112"
+      VERSION: "1.9.0"
+      SOURCE_IPA_ID: "1EMi7sRlXIZe8LbjljdQoAxuumOmQKs9O"
+      GDRIVE_SERVICE_ACCOUNT_JSON: \${{ secrets.GDRIVE_SERVICE_ACCOUNT_JSON }}
+
+    steps:
+      - name: Checkout No-BC branch
+        uses: actions/checkout@v4
+        with:
+          ref: no-bc
+          persist-credentials: false
+
+      - name: Check Google Drive access and download existing IPA
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "$GDRIVE_SERVICE_ACCOUNT_JSON"
+          python3 -m venv "$RUNNER_TEMP/drive-venv"
+          source "$RUNNER_TEMP/drive-venv/bin/activate"
+          python -m pip install --upgrade pip
+          python -m pip install google-api-python-client google-auth
+          export GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/gdrive-service-account.json"
+          python3 - <<'PY'
+          import json, os
+          from pathlib import Path
+          Path(os.environ["GOOGLE_APPLICATION_CREDENTIALS"]).write_text(
+              os.environ["GDRIVE_SERVICE_ACCOUNT_JSON"], encoding="utf-8"
+          )
+          os.chmod(os.environ["GOOGLE_APPLICATION_CREDENTIALS"], 0o600)
+          PY
+          python3 - <<'PY'
+          import os, shutil
+          from pathlib import Path
+          from google.oauth2 import service_account
+          from googleapiclient.discovery import build
+          from googleapiclient.http import MediaIoBaseDownload
+
+          file_id = os.environ["SOURCE_IPA_ID"]
+          credentials = service_account.Credentials.from_service_account_file(
+              os.environ["GOOGLE_APPLICATION_CREDENTIALS"],
+              scopes=["https://www.googleapis.com/auth/drive.readonly"],
+          )
+          drive = build("drive", "v3", credentials=credentials, cache_discovery=False)
+          metadata = drive.files().get(
+              fileId=file_id, fields="id,name,size,mimeType,capabilities(canDownload)",
+              supportsAllDrives=True,
+          ).execute()
+          if metadata.get("capabilities", {}).get("canDownload") is False:
+              raise SystemExit("Google Drive reports that this IPA cannot be downloaded.")
+          size = int(metadata.get("size") or 0)
+          free = shutil.disk_usage(os.environ["RUNNER_TEMP"]).free
+          # Source IPA + extracted RomFS + slim IPA + split files need substantial
+          # temporary space. Stop before downloading if the runner cannot hold them.
+          required = max(size * 2 + (2 << 30), 24 << 30)
+          print(f"Source IPA: {metadata.get('name')} ({size:,} bytes)")
+          print(f"Runner temp free: {free:,} bytes; required safety budget: {required:,} bytes")
+          if free < required:
+              raise SystemExit("Not enough runner disk space for safe IPA/RomFS extraction and splitting.")
+          destination = Path(os.environ["RUNNER_TEMP"]) / "BOTW-source.ipa"
+          request = drive.files().get_media(fileId=file_id, supportsAllDrives=True)
+          with destination.open("wb") as output:
+              downloader = MediaIoBaseDownload(output, request, chunksize=64 * 1024 * 1024)
+              done = False
+              while not done:
+                  status, done = downloader.next_chunk(num_retries=5)
+                  if status:
+                      print(f"Download: {int(status.progress() * 100)}%")
+          if not destination.is_file() or destination.stat().st_size != size:
+              raise SystemExit("Downloaded IPA size does not match Google Drive metadata.")
+          print(f"Downloaded and size-verified: {destination}")
+          PY
+
+      - name: Extract RomFS and create slim IPA with matching identity
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/botw-output"
+          python3 - "$RUNNER_TEMP/BOTW-source.ipa" "$RUNNER_TEMP/botw-output" "$GAME" "$VERSION" "$PACKAGE" <<'PY'
+          import copy
+          import os
+          import plistlib
+          import shutil
+          import subprocess
+          import sys
+          import zipfile
+          from pathlib import Path
+
+          source = Path(sys.argv[1])
+          output = Path(sys.argv[2])
+          game, version, package = sys.argv[3:6]
+          romfs = output / "RomFS.img"
+          slim = output / "ZeldaBreathOfTheWild-Slim.ipa"
+
+          with zipfile.ZipFile(source, "r") as zin:
+              names = zin.namelist()
+              candidates = [
+                  n for n in names
+                  if n.startswith("Payload/") and n.endswith(".app/romfs.img")
+              ]
+              if len(candidates) != 1:
+                  raise SystemExit(
+                      f"Expected exactly one Payload/*.app/romfs.img in source IPA; found {len(candidates)}"
+                  )
+              romfs_name = candidates[0]
+              app_prefix = romfs_name.rsplit("/", 1)[0]
+              info_name = app_prefix + "/Info.plist"
+              if info_name not in names:
+                  raise SystemExit(f"Missing app Info.plist: {info_name}")
+              with zin.open(info_name) as stream:
+                  info = plistlib.load(stream)
+              actual_title = str(info.get("DMTitleID", ""))
+              if actual_title and actual_title.upper() != game:
+                  raise SystemExit(f"IPA title ID mismatch: expected {game}, found {actual_title}")
+              if not actual_title:
+                  raise SystemExit("IPA Info.plist has no DMTitleID; refusing to assume this is BOTW.")
+
+              print(f"Source app: {app_prefix}")
+              print(f"Title ID verified: {actual_title}")
+              print(f"Extracting {romfs_name} ({zin.getinfo(romfs_name).file_size:,} bytes)")
+              with zin.open(romfs_name) as src, romfs.open("wb") as dst:
+                  shutil.copyfileobj(src, dst, length=8 * 1024 * 1024)
+
+              if not romfs.is_file() or romfs.stat().st_size == 0:
+                  raise SystemExit("Extracted RomFS is empty.")
+
+              identity_tool = Path("dm/tools/romfs_image.py")
+              identity = subprocess.run(
+                  [sys.executable, str(identity_tool), "--identity", str(romfs), game, version, package],
+                  check=True, capture_output=True, text=True,
+              ).stdout.strip()
+              if not identity.startswith("DMROMFS1 "):
+                  raise SystemExit(f"Unexpected RomFS identity output: {identity}")
+              print(f"RomFS identity: {identity}")
+
+              # Repack the same app without its multi-GB RomFS. Drop stale bundle
+              # signatures/provisioning because the bundle resources have changed;
+              # sideloaders must re-sign the resulting IPA at installation.
+              with zipfile.ZipFile(slim, "w", allowZip64=True) as zout:
+                  for item in zin.infolist():
+                      name = item.filename
+                      if name == romfs_name or name == app_prefix + "/romfs.id":
+                          continue
+                      if name.startswith(app_prefix + "/_CodeSignature/"):
+                          continue
+                      if name == app_prefix + "/embedded.mobileprovision":
+                          continue
+                      copied = copy.copy(item)
+                      with zin.open(item, "r") as src, zout.open(copied, "w", force_zip64=True) as dst:
+                          shutil.copyfileobj(src, dst, length=1024 * 1024)
+                  marker = zipfile.ZipInfo(app_prefix + "/romfs.id")
+                  marker.compress_type = zipfile.ZIP_DEFLATED
+                  marker.external_attr = 0o100644 << 16
+                  zout.writestr(marker, identity + "\n")
+
+          with zipfile.ZipFile(slim, "r") as check:
+              files = check.namelist()
+              if any(n.lower().endswith("/romfs.img") for n in files):
+                  raise SystemExit("Slim IPA still contains a RomFS image.")
+              if app_prefix + "/romfs.id" not in files:
+                  raise SystemExit("Slim IPA is missing the RomFS identity marker.")
+              bad = check.testzip()
+              if bad:
+                  raise SystemExit(f"Slim IPA ZIP integrity failure: {bad}")
+          print(f"Slim IPA verified: {slim.stat().st_size:,} bytes")
+          print(f"Standalone RomFS verified: {romfs.stat().st_size:,} bytes")
+          PY
+
+      - name: Create and verify three RomFS parts
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - "$RUNNER_TEMP/botw-output" "$GAME" "$PACKAGE" <<'PY'
+          import hashlib
+          import sys
+          from pathlib import Path
+
+          root = Path(sys.argv[1])
+          game, package = sys.argv[2:4]
+          image = root / "RomFS.img"
+          parts_dir = root / "romfs-parts"
+          parts_dir.mkdir()
+          total = image.stat().st_size
+          part_size = (total + 2) // 3
+          full_hash = hashlib.sha256()
+          records = []
+          written = 0
+          with image.open("rb") as source:
+              for index in range(1, 4):
+                  part = parts_dir / f"BOTW-RomFS-{package}.part{index}"
+                  remaining = min(part_size, total - written)
+                  part_hash = hashlib.sha256()
+                  with part.open("wb") as target:
+                      while remaining:
+                          data = source.read(min(8 * 1024 * 1024, remaining))
+                          if not data:
+                              raise RuntimeError("Unexpected EOF while splitting RomFS.")
+                          target.write(data)
+                          part_hash.update(data)
+                          full_hash.update(data)
+                          remaining -= len(data)
+                          written += len(data)
+                  records.append((part.name, part.stat().st_size, part_hash.hexdigest()))
+                  print(f"{part.name}: {part.stat().st_size:,} bytes SHA256={part_hash.hexdigest()}")
+          if written != total:
+              raise RuntimeError("RomFS split size mismatch.")
+          manifest = [
+              "BOTW No-BC standalone RomFS - 3 part manifest",
+              f"Title ID: {game}",
+              f"Package: {package}",
+              f"RomFS bytes: {total}",
+              f"RomFS SHA256: {full_hash.hexdigest()}",
+              *[f"{name} | bytes={size} | SHA256={digest}" for name, size, digest in records],
+              "",
+              "REASSEMBLY (macOS/Linux):",
+              f"cat {records[0][0]} {records[1][0]} {records[2][0]} > RomFS.img",
+              "",
+              "REASSEMBLY (Windows CMD):",
+              f"copy /b {records[0][0]}+{records[1][0]}+{records[2][0]} RomFS.img",
+          ]
+          (parts_dir / "SHA256-MANIFEST.txt").write_text("\n".join(manifest) + "\n", encoding="utf-8")
+          # Verify the parts reconstruct the exact original image before deleting it.
+          rebuilt = hashlib.sha256()
+          for index in range(1, 4):
+              with (parts_dir / f"BOTW-RomFS-{package}.part{index}").open("rb") as stream:
+                  for chunk in iter(lambda: stream.read(8 * 1024 * 1024), b""):
+                      rebuilt.update(chunk)
+          if rebuilt.hexdigest() != full_hash.hexdigest():
+              raise RuntimeError("RomFS part verification failed.")
+          image.unlink()
+          print("PASS: all 3 RomFS parts match the original image; original copy removed.")
+          PY
+
+      - name: Upload slim BOTW IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: BOTW-NoBC-iPhone15-A16-Slim-IPA
+          path: \${{ runner.temp }}/botw-output/ZeldaBreathOfTheWild-Slim.ipa
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+
+      - name: Upload RomFS Part 1
+        uses: actions/upload-artifact@v4
+        with:
+          name: BOTW-NoBC-RomFS-Part-1
+          path: |
+            \${{ runner.temp }}/botw-output/romfs-parts/BOTW-RomFS-v1114112.part1
+            \${{ runner.temp }}/botw-output/romfs-parts/SHA256-MANIFEST.txt
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+
+      - name: Upload RomFS Part 2
+        uses: actions/upload-artifact@v4
+        with:
+          name: BOTW-NoBC-RomFS-Part-2
+          path: \${{ runner.temp }}/botw-output/romfs-parts/BOTW-RomFS-v1114112.part2
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+
+      - name: Upload RomFS Part 3
+        uses: actions/upload-artifact@v4
+        with:
+          name: BOTW-NoBC-RomFS-Part-3
+          path: \${{ runner.temp }}/botw-output/romfs-parts/BOTW-RomFS-v1114112.part3
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+
+      - name: RAM Donor integration status
+        if: always()
+        shell: bash
+        run: |
+          {
+            echo "BOTW RAM Donor status: NOT CONNECTED"
+            echo "The supplied source IPA predates the NxNative Donor adapter and cannot gain native code through IPA repackaging."
+            echo "The current adapter branch hooks the Unreal Engine allocator; BOTW does not expose that allocator contract."
+            echo "A BOTW-specific allocator integration and a matching ZN's Library Host Donor service build are required before claiming donor-backed game allocations."
+            echo "No extra physical RAM is created by the shared-memory bridge."
+          } > "$RUNNER_TEMP/BOTW-RAM-DONOR-STATUS.txt"
+          cat "$RUNNER_TEMP/BOTW-RAM-DONOR-STATUS.txt"
+
+      - name: Upload RAM Donor status report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: BOTW-RAM-Donor-Compatibility-Report
+          path: \${{ runner.temp }}/BOTW-RAM-DONOR-STATUS.txt
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Cleanup source IPA and credentials
+        if: always()
+        shell: bash
+        run: |
+          rm -f "$RUNNER_TEMP/BOTW-source.ipa" "$RUNNER_TEMP/gdrive-service-account.json"
+          rm -rf "$RUNNER_TEMP/drive-venv"
+          df -h /
