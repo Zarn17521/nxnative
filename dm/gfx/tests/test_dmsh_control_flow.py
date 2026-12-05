@@ -7,6 +7,7 @@ from pathlib import Path
 
 TOOLS = Path(__file__).resolve().parents[1] / 'tools'
 sys.path.insert(0, str(TOOLS)); import dmsh_chain   # noqa: E402  (the chain's MSL version)
+sys.path.insert(0, str(Path(__file__).resolve().parent))   # sibling test fixtures imported by file path in CI
 from test_dmsh_ldc_offset import code as maxwell_code, mov32i, s2r_tid_x, sts   # noqa: E402
 from test_dmsh_maxwell_ftz import EXIT as MAXWELL_EXIT, NOP   # noqa: E402
 SIZE = 16   # an instruction's bytes
