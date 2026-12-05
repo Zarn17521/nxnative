@@ -4499,6 +4499,22 @@ def _main(args, cleanup):
         say('choose the game scheme in Xcode, select your Team and iPhone or iPad, then Run (Release)')
         report_profile_status(g, reg, pkg_ver, derived, provisional, 'Xcode project', patched)
         return
+    # GitHub Actions can opt in to releasing downloaded NSP/XCI inputs once every
+    # extraction, shader build and profile step has finished. The IPA packer then
+    # has the input-package space available while the complete RomFS is bundled.
+    if os.environ.get('DM_CLEAN_INPUT_PACKAGES') == '1':
+        source_packages = {Path(p).resolve() for pair in picks.values() for p in pair if p}
+        source_packages.update(Path(item[2]).resolve() for item in fam.get('dlc', []) if len(item) > 2 and item[2])
+        removed = 0
+        for source in sorted(source_packages):
+            if source.is_file() and source.parent == nsp_dir:
+                size = source.stat().st_size
+                source.unlink()
+                removed += size
+                say(f'released downloaded package after extraction: {source.name} ({amount(size, "B")})')
+        if removed:
+            say(f'freed {amount(removed, "B")} before Xcode app build and IPA packing')
+
     watch = IpaWatch(repo, ipa_work, out_ipa)
     PROG.stage('app build', poll=watch.poll, step='starting')   # build_ipa.sh's "pack IPA" line starts the stage "IPA pack"
     xcode_data = ipa_work / 'build/ios/pkg/dd'   # one file between builds (tree_tar.py); the app in it goes into the IPA, so it is packed after
