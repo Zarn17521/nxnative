@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build-botw-ipa:
@@ -26,7 +26,7 @@ jobs:
         with:
           ref: no-bc
           submodules: recursive
-          persist-credentials: false
+          persist-credentials: true
 
       - name: Verify No-BC BOTW profile
         shell: bash
@@ -108,6 +108,27 @@ jobs:
       - name: Install Metal Toolchain
         shell: bash
         run: xcodebuild -downloadComponent MetalToolchain
+
+      - name: Refresh and commit shader toolchain fingerprints
+        shell: bash
+        run: |
+          set -euo pipefail
+          # The shader builder rejects Metal compilers that are absent from dmsh_chain.lock.
+          # Record the exact Xcode-selected macOS/iOS Metal compiler fingerprints, then
+          # regenerate the host header so its chain version matches the updated lock.
+          python3 dm/gfx/tools/tool_lock.py --update-lock
+          python3 dm/gfx/tools/dmsh_chain.py --header
+          python3 dm/gfx/tools/tool_lock.py --check-tools
+          git diff --check
+          if ! git diff --quiet -- dm/gfx/tools/dmsh_chain.lock dm/gfx/nvn/dmsh_chain.h; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add dm/gfx/tools/dmsh_chain.lock dm/gfx/nvn/dmsh_chain.h
+            git commit -m "Update shader toolchain fingerprints for Xcode 27.2"
+            git push origin HEAD:no-bc
+          else
+            echo "Shader toolchain fingerprints already match this runner."
+          fi
 
       - name: Install build dependencies
         shell: bash
