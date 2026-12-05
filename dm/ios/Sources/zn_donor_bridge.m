@@ -312,8 +312,9 @@ static int gZNDonorPressureLevel;
         strongSelf.connectionHealthy = NO;
         strongSelf.pressureLevel = 2;
         gZNDonorPressureLevel = 2;
+        [strongSelf cleanupDisconnectedIfEmpty];
         pthread_mutex_unlock(&gZNDonorRuntimeLock);
-        fprintf(stderr, "[ZN Donor] Host connection interrupted; existing pointers remain owned until freed.\\n");
+        fprintf(stderr, "[ZN Donor] Host connection interrupted; existing pointers remain owned until freed.\n");
     };
     self.connection.invalidationHandler = ^{
         DMZNRAMDonorSmoke *strongSelf = weakSelf;
@@ -321,8 +322,10 @@ static int gZNDonorPressureLevel;
         pthread_mutex_lock(&gZNDonorRuntimeLock);
         strongSelf.connectionHealthy = NO;
         strongSelf.pressureLevel = 2;
+        gZNDonorPressureLevel = 2;
+        [strongSelf cleanupDisconnectedIfEmpty];
         pthread_mutex_unlock(&gZNDonorRuntimeLock);
-        fprintf(stderr, "[ZN Donor] Host connection invalidated; new allocations use standard fallback.\\n");
+        fprintf(stderr, "[ZN Donor] Host connection invalidated; new allocations use standard fallback.\n");
     };
     [self.connection resume];
 
@@ -341,8 +344,10 @@ static int gZNDonorPressureLevel;
         return NO;
     }
     if (!self.connectionHealthy) {
-        fprintf(stderr, "[ZN Donor] Host disconnected during startup; refusing to publish the pool.\\n");
-        [self cleanup];
+        fprintf(stderr, "[ZN Donor] Host disconnected during startup; refusing to publish the pool.\n");
+        [self cleanupDisconnectedIfEmpty];
+        [self.connection invalidate];
+        self.connection = nil;
         return NO;
     }
     fprintf(stderr, "[ZN Donor] persistent allocator pool ready: %zu bytes; typed UE allocations only; policy=%u..%u bytes, alignment<=%u.\n",
@@ -391,7 +396,7 @@ static int gZNDonorPressureLevel;
     // Do not unmap a region while any caller-owned pointer remains live.
     if (self.mapping != MAP_FAILED) {
         if (munmap(self.mapping, self.mappingSize) != 0) {
-            fprintf(stderr, "[ZN Donor] disconnected cleanup munmap failed (%d); retaining mapping.\\n", errno);
+            fprintf(stderr, "[ZN Donor] disconnected cleanup munmap failed (%d); retaining mapping.\n", errno);
             return;
         }
         self.mapping = MAP_FAILED;
@@ -401,7 +406,7 @@ static int gZNDonorPressureLevel;
     if (self.regionFD >= 0) { close(self.regionFD); self.regionFD = -1; }
     [self.connection invalidate];
     self.connection = nil;
-    fprintf(stderr, "[ZN Donor] disconnected region safely unmapped after its last allocation was freed.\\n");
+    fprintf(stderr, "[ZN Donor] disconnected region safely unmapped after its last allocation was freed.\n");
 }
 
 - (void)cleanup {
@@ -417,7 +422,7 @@ static int gZNDonorPressureLevel;
             self.mapping = MAP_FAILED;
             guestUnmapped = YES;
         } else {
-            fprintf(stderr, "[ZN Donor] cleanup munmap failed (%d); refusing to acknowledge release.\\n", errno);
+            fprintf(stderr, "[ZN Donor] cleanup munmap failed (%d); refusing to acknowledge release.\n", errno);
         }
     }
     if (self.regionFD >= 0) { close(self.regionFD); self.regionFD = -1; }
@@ -462,20 +467,20 @@ void dm_zn_donor_startup_smoke_test(void) {
 }
 
 void dm_zn_donor_runtime_startup(void) {
-    fprintf(stderr, "[ZN Donor] dm_zn_donor_runtime_startup entered.\\n");
+    fprintf(stderr, "[ZN Donor] dm_zn_donor_runtime_startup entered.\n");
     @autoreleasepool {
         NSDictionary *bootstrap = DMZNCopyDonorBootstrap();
         if (!bootstrap) {
-            fprintf(stderr, "[ZN Donor] no LiveProcess bootstrap; standard allocator fallback remains active.\\n");
+            fprintf(stderr, "[ZN Donor] no LiveProcess bootstrap; standard allocator fallback remains active.\n");
             return;
         }
         if (![bootstrap[@"enabled"] boolValue]) {
-            fprintf(stderr, "[ZN Donor] runtime opt-in is disabled; standard allocator remains active.\\n");
+            fprintf(stderr, "[ZN Donor] runtime opt-in is disabled; standard allocator remains active.\n");
             return;
         }
         pthread_mutex_lock(&gZNDonorRuntimeLock);
         if (gZNDonorRuntime) {
-            fprintf(stderr, "[ZN Donor] runtime already initialized.\\n");
+            fprintf(stderr, "[ZN Donor] runtime already initialized.\n");
             pthread_mutex_unlock(&gZNDonorRuntimeLock);
             return;
         }
@@ -483,7 +488,7 @@ void dm_zn_donor_runtime_startup(void) {
         if ([runtime startPersistentWithBootstrap:bootstrap]) {
             gZNDonorRuntime = runtime;
         } else {
-            fprintf(stderr, "[ZN Donor] startup failed safely; standard allocator fallback remains active.\\n");
+            fprintf(stderr, "[ZN Donor] startup failed safely; standard allocator fallback remains active.\n");
         }
         pthread_mutex_unlock(&gZNDonorRuntimeLock);
     }
@@ -602,6 +607,6 @@ void dm_zn_donor_set_pressure(int level) {
     gZNDonorPressureLevel = level;
     if (gZNDonorRuntime) gZNDonorRuntime.pressureLevel = level;
     pthread_mutex_unlock(&gZNDonorRuntimeLock);
-    if (changed) fprintf(stderr, "[ZN Donor] memory pressure level=%d; new allocations %s.\\n",
+    if (changed) fprintf(stderr, "[ZN Donor] memory pressure level=%d; new allocations %s.\n",
                          level, level ? "fall back to standard allocator" : "may use eligible donor blocks");
 }
