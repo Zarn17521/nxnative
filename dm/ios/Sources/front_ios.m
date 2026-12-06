@@ -94,6 +94,8 @@ static UILabel *front_ios_fps_label(void);
 @property (nonatomic, strong) DmGameView *game;
 @property (nonatomic, strong) UIView *pad;
 @property (nonatomic, strong) UILabel *fps;
+@property (nonatomic, strong) UILabel *znHUD;
+@property (nonatomic, strong) NSTimer *znHUDTimer;
 @property (nonatomic) BOOL launched;
 @property (nonatomic, strong) id tv;   // the TV scene accessory's registration (iOS 27)
 @property (nonatomic) BOOL fill;   // DM_PICTURE_FIT=fill: in landscape the picture covers the screen, its edges cropped (DmLayout.h dm_layout_picture)
@@ -181,6 +183,19 @@ static void launcher_done(void) { [g_root startGame]; }
     dm_prewarm_upload_schedule();
     [self.view addSubview:self.game];
     g_layer = (CAMetalLayer *)self.game.layer;
+    // ZN HUD is rendered inside the NxNative app process, above the actual game view.
+    // A Strata UIWindow cannot cover a separate guest process on iOS.
+    self.znHUD = [UILabel new];
+    self.znHUD.numberOfLines = 0;
+    self.znHUD.font = [UIFont monospacedSystemFontOfSize:10 weight:UIFontWeightSemibold];
+    self.znHUD.textColor = UIColor.whiteColor;
+    self.znHUD.backgroundColor = [UIColor colorWithWhite:0 alpha:0.88];
+    self.znHUD.layer.cornerRadius = 8; self.znHUD.layer.masksToBounds = YES;
+    self.znHUD.text = @"ZN HUD  ·  starting…";
+    self.znHUD.hidden = NO;
+    [self.view addSubview:self.znHUD];
+    self.znHUDTimer = [NSTimer scheduledTimerWithTimeInterval:1.0 target:self selector:@selector(refreshZNHUD) userInfo:nil repeats:YES];
+    [self refreshZNHUD];
     if (getenv("DM_METAL_HUD") && atoi(getenv("DM_METAL_HUD"))) { g_layer.developerHUDProperties = @{@"mode": @"default"}; LOG("front end: Metal performance HUD on (DM_METAL_HUD)"); }   // Apple's HUD over the game: frame rate, frame and GPU time, memory
     else if (front_ios_hud_enabled_from_saved_choice()) g_layer.developerHUDProperties = @{@"mode": @"disabled"};   // the launcher switched off a HUD enabled by the saved choice
     dm_haptics_apple_init();
@@ -219,11 +234,29 @@ static void launcher_done(void) { [g_root startGame]; }
     if (![line isEqualToString:self.layoutLog]) { self.layoutLog = line; LOG("front end: layout %s", line.UTF8String); }
     self.pad.frame = b;
     dm_gamepad_arrange(self.pad, layout);
+    if (self.znHUD) self.znHUD.frame = CGRectMake(CGRectGetMinX(UIEdgeInsetsInsetRect(b, gameInsets)) + 8,
+                                                   CGRectGetMinY(UIEdgeInsetsInsetRect(b, gameInsets)) + 8, 190, 68);
     if (self.fps) {   // the top row's free stretch: right of DmGamepad.m's L3 key (102 + 17 of its units from the safe edge), level with − / + (22 units down); u is its unit
         CGRect s = CGRectIntersection(layout.controls, UIEdgeInsetsInsetRect(b, gameInsets));
         CGFloat u = layout.separated ? MIN(MIN(s.size.height / 430.0, s.size.width / 700.0), 1.3) : MIN(b.size.height / 430.0, 1.3);
         self.fps.frame = CGRectMake(floor(CGRectGetMinX(s) + 130 * u), floor(CGRectGetMinY(s) + 22 * u - 11), 64, 22);
     }
+}
+- (void)refreshZNHUD {
+    dm_zn_donor_stats stats = {0};
+    dm_zn_donor_copy_stats(&stats);
+    double fps = dm_zn_fps_current_value();
+    NSString *fpsText = fps > 0.1 ? [NSString stringWithFormat:@"%.0f", fps] : @"Measuring…";
+    NSString *donor = stats.ready && stats.connected ? @"Connected" : @"Not connected";
+    NSString *allocated = stats.allocated_bytes >= (1ull << 30)
+        ? [NSString stringWithFormat:@"%.2f GB", (double)stats.allocated_bytes / (double)(1ull << 30)]
+        : [NSString stringWithFormat:@"%llu MB", (unsigned long long)(stats.allocated_bytes >> 20)];
+    NSString *capacity = stats.region_bytes >= (1ull << 20)
+        ? [NSString stringWithFormat:@"%llu MB", (unsigned long long)(stats.region_bytes >> 20)] : @"0 MB";
+    self.znHUD.text = [NSString stringWithFormat:@"FPS: %@\\nRAM Limit: 4 GB\\nDonor: %@  %@ / %@",
+                       fpsText, donor, allocated, capacity];
+    [self.znHUD sizeToFit];
+    CGRect frame = self.znHUD.frame; frame.size.width = 190; frame.size.height = 58; self.znHUD.frame = frame;
 }
 - (void)showFPS:(BOOL)on {   // the frame-rate counter: DM_SHOW_FPS at Play, then the in-game menu
     if (on && !self.fps) { self.fps = front_ios_fps_label(); [self.view addSubview:self.fps]; [self.view setNeedsLayout]; }   // above the pad, which hides while a controller is connected
