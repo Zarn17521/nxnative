@@ -236,7 +236,7 @@ static void launcher_done(void) { [g_root startGame]; }
     self.pad.frame = b;
     dm_gamepad_arrange(self.pad, layout);
     if (self.znHUD) self.znHUD.frame = CGRectMake(CGRectGetMinX(UIEdgeInsetsInsetRect(b, gameInsets)) + 8,
-                                                   CGRectGetMinY(UIEdgeInsetsInsetRect(b, gameInsets)) + 8, 190, 68);
+                                                   CGRectGetMinY(UIEdgeInsetsInsetRect(b, gameInsets)) + 8, 200, 78);
     if (self.fps) {   // the top row's free stretch: right of DmGamepad.m's L3 key (102 + 17 of its units from the safe edge), level with − / + (22 units down); u is its unit
         CGRect s = CGRectIntersection(layout.controls, UIEdgeInsetsInsetRect(b, gameInsets));
         CGFloat u = layout.separated ? MIN(MIN(s.size.height / 430.0, s.size.width / 700.0), 1.3) : MIN(b.size.height / 430.0, 1.3);
@@ -254,10 +254,10 @@ static void launcher_done(void) { [g_root startGame]; }
         : [NSString stringWithFormat:@"%llu MB", (unsigned long long)(stats.allocated_bytes >> 20)];
     NSString *capacity = stats.region_bytes >= (1ull << 20)
         ? [NSString stringWithFormat:@"%llu MB", (unsigned long long)(stats.region_bytes >> 20)] : @"0 MB";
-    self.znHUD.text = [NSString stringWithFormat:@"FPS: %@\nRAM Limit: 4 GB\nDonor: %@  %@ / %@",
+    self.znHUD.text = [NSString stringWithFormat:@"FPS: %@\nRAM Limit: 4 GB\nDonor Status: %@\nDonor Allocated: %@\nDonor Pool: %@",
                        fpsText, donor, allocated, capacity];
     [self.znHUD sizeToFit];
-    CGRect frame = self.znHUD.frame; frame.size.width = 190; frame.size.height = 58; self.znHUD.frame = frame;
+    CGRect frame = self.znHUD.frame; frame.size.width = 200; frame.size.height = 78; self.znHUD.frame = frame;
 }
 - (void)showFPS:(BOOL)on {   // the frame-rate counter: DM_SHOW_FPS at Play, then the in-game menu
     if (on && !self.fps) { self.fps = front_ios_fps_label(); [self.view addSubview:self.fps]; [self.view setNeedsLayout]; }   // above the pad, which hides while a controller is connected
