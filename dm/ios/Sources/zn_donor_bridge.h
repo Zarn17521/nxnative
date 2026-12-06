@@ -45,6 +45,8 @@ int dm_zn_donor_owns(const void *address);
 size_t dm_zn_donor_allocation_size(const void *address);
 void dm_zn_donor_copy_stats(dm_zn_donor_stats *stats);
 void dm_zn_donor_set_pressure(int level);
+// Called only with a positive interval from the actual Metal presented-time callback.
+void dm_zn_fps_note_presented_interval(double interval_ms);
 
 #ifdef __cplusplus
 }
