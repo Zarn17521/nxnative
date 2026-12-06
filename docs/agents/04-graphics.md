@@ -42,7 +42,7 @@ Monster Hunter Rise (RE Engine, SDK 11.4.3) uses both tables at once: combined h
 
 Mario's shaders read 38 % of their textures through handles stored in the game's own uniform buffers (`fp_t_cb7_2A` = handle at word 0x2A of c[7] = uniform slot 4). These became binding kinds `tex_ubo` / `samp_ubo` (`NVN_RB_TEXU` / `NVN_RB_SAMPU`): at replay the host reads the 32-bit word from the bound uniform buffer (low 20 bits texture ID, high 12 bits sampler ID).
 
-Consequence: any optimization that infers "which textures a draw reads" from bound slots is wrong for such shaders. The TBDR optimizations built on that inference (store / load elision by lookahead, pass merging, clear hoisting) were off by default for this reason, did not help where they were tried (Breath of the Wild, Ocarina of Time), and have been removed with their switch `DM_NVN_TBDR`; what stays is the per-pass proof that needs no lookahead (`udc_on`, `DM_NVN_UNWRITTEN_DC`).
+Consequence: any optimization that infers "which textures a draw reads" from bound slots is wrong for such shaders. The TBDR optimizations built on that inference (store / load elision by lookahead, pass merging, clear hoisting) were off by default for this reason, did not help where they were tried (Breath of the Wild, Ocarina of Time), and have been removed with their switch DM_NVN_TBDR (removed); what stays is the per-pass proof that needs no lookahead (`udc_on`, `DM_NVN_UNWRITTEN_DC`).
 
 ## 5. Depth convention
 
