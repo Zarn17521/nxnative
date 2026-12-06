@@ -27,6 +27,9 @@
 #include <dispatch/dispatch.h>
 #include <mach/mach.h>
 #include <TargetConditionals.h>
+#if TARGET_OS_IPHONE
+#include "../../ios/Sources/zn_donor_bridge.h"
+#endif
 #include <unistd.h>
 #include <sys/mman.h>
 #include <errno.h>
@@ -3669,6 +3672,9 @@ NVN(nvnQueuePresentTexture, void, NVNqueue *q, NVNwindow *w, int idx) {
     static uint64_t prev_slot; if (prev_slot && period) trow(f, "@display_ms", (slot - prev_slot) / 1e6); prev_slot = slot;   // display interval between two adjacent frames on screen (this is the one to look at for dropped frames)
     // Actual presentation interval (windowed mode): taken 8 presents late (the presented callback has arrived by then), as the difference between the n-th and the (n−1)-th; −1 = discarded
     if (o->presents > 9) { uint64_t n = o->presents - 8; double a_ = mtl_presented_time(n), b_ = mtl_presented_time(n - 1);
+#if TARGET_OS_IPHONE
+        if (a_ > 0 && b_ > 0) dm_zn_fps_note_presented_interval((a_ - b_) * 1e3);
+#endif
         if (a_ < 0) trow(f - 8, "@presented_ms", -1); else if (a_ > 0 && b_ > 0) trow(f - 8, "@presented_ms", (a_ - b_) * 1e3);
         g_pres_exp[g_presn % TWIN] = g_pres_exp_last = pres_expect_ms(n);
         g_pres_iv[g_presn++ % TWIN] = a_ < 0 ? -1 : (a_ > 0 && b_ > 0 ? (a_ - b_) * 1e3 : 0);
