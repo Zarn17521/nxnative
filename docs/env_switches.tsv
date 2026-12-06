@@ -522,3 +522,4 @@ DM_XUSB	switch	`0` stops reading wired Xbox 360 pads over USB that macOS has no 
 DM_XUSB_LOG	diagnostic	`1` logs each decoded state change of a wired Xbox 360 pad read over USB (`pad_gip_mac.h`); Mac only
 DM_YIELD_BACKOFF	switch	`0` turns off the yield back-off; `=<cap µs>[:<start µs>]` sets its sleep cap and the run of yields after which it starts (default 250:2000). Fields accept nonnegative integer microseconds through `INT64_MAX/1000`; invalid values fall back to the full default `250:2000`
 DM_YIELD_CLOCK	diagnostic	Clock-reading yield loops: 0 uses ordinary yield backoff, 1 backs off from the start, 2 also sleeps to the predicted end (default)
+DM_ZN_LAUNCHER_GROUP	diagnostic	
