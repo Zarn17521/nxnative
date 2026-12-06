@@ -47,6 +47,7 @@ void dm_zn_donor_copy_stats(dm_zn_donor_stats *stats);
 void dm_zn_donor_set_pressure(int level);
 // Called only with a positive interval from the actual Metal presented-time callback.
 void dm_zn_fps_note_presented_interval(double interval_ms);
+double dm_zn_fps_current_value(void);
 
 #ifdef __cplusplus
 }
