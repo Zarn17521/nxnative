@@ -8,6 +8,7 @@
 #include <errno.h>
 #include <stdint.h>
 #include <pthread.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include <string.h>
 #include "hle_donor_pool.h"
@@ -43,6 +44,10 @@ static BOOL DMDonorWait(dispatch_semaphore_t semaphore) {
 static pthread_mutex_t gZNDonorRuntimeLock = PTHREAD_MUTEX_INITIALIZER;
 static uint64_t gZNDonorAllocHits, gZNDonorAllocMisses, gZNDonorFallbacks;
 static int gZNDonorPressureLevel;
+static _Atomic uint64_t gZNPresentedIntervals;
+static uint64_t gZNLastFPSCount;
+static double gZNLastFPSSampleAt;
+static double gZNPresentedFPS;
 static BOOL gZNDonorStarting;
 
 @interface DMZNRAMDonorSmoke : NSObject
@@ -90,9 +95,17 @@ static BOOL gZNDonorStarting;
     if (!root) return;
     dm_zn_donor_stats stats = {0};
     dm_zn_donor_copy_stats(&stats);
+    double sampleTime = NSDate.date.timeIntervalSince1970;
+    uint64_t intervalCount = atomic_load(&gZNPresentedIntervals);
+    if (gZNLastFPSSampleAt > 0 && sampleTime > gZNLastFPSSampleAt) {
+        gZNPresentedFPS = (double)(intervalCount - gZNLastFPSCount) / (sampleTime - gZNLastFPSSampleAt);
+    }
+    gZNLastFPSCount = intervalCount;
+    gZNLastFPSSampleAt = sampleTime;
     NSDictionary *record = @{
         @"schema": @1,
-        @"sampledAt": @(NSDate.date.timeIntervalSince1970),
+        @"sampledAt": @(sampleTime),
+        @"presentedFPS": @(gZNPresentedFPS),
         @"guestBundleID": self.guestBundleID ?: @"",
         @"connected": @(stats.connected),
         @"ready": @(stats.ready),
@@ -499,6 +512,7 @@ static BOOL gZNDonorStarting;
 @end
 
 static DMZNRAMDonorSmoke *gZNDonorRuntime;
+static DMZNRAMDonorSmoke *gZNDonorTelemetryRuntime;
 
 static NSDictionary *DMZNCopyDonorBootstrap(void) {
     Class provider = NSClassFromString(@"ZNLiveProcessDonorBootstrap");
@@ -524,6 +538,18 @@ void dm_zn_donor_runtime_startup(void) {
         if (!bootstrap) {
             fprintf(stderr, "[ZN Donor] no LiveProcess bootstrap; standard allocator fallback remains active.\n");
             return;
+        }
+        // FPS telemetry is independent of Donor opt-in: start the publisher for
+        // every bootstrapped guest so the HUD can show measured on-screen FPS.
+        NSString *telemetryGroup = bootstrap[@"group"];
+        NSString *telemetryGuest = bootstrap[@"guest"];
+        if (telemetryGroup.length && telemetryGuest.length && !gZNDonorTelemetryRuntime) {
+            DMZNRAMDonorSmoke *publisher = [DMZNRAMDonorSmoke new];
+            publisher.groupID = telemetryGroup;
+            publisher.guestBundleID = telemetryGuest;
+            gZNDonorTelemetryRuntime = publisher;
+            [publisher publishTelemetry];
+            [publisher startTelemetry];
         }
         if (![bootstrap[@"enabled"] boolValue]) {
             fprintf(stderr, "[ZN Donor] runtime opt-in is disabled; standard allocator remains active.\n");
@@ -682,4 +708,11 @@ void dm_zn_donor_set_pressure(int level) {
     pthread_mutex_unlock(&gZNDonorRuntimeLock);
     if (changed) fprintf(stderr, "[ZN Donor] memory pressure level=%d; new allocations %s.\n",
                          level, level ? "fall back to standard allocator" : "may use eligible donor blocks");
+}
+
+// The caller supplies only intervals obtained from Metal's actual presentedTime
+// callbacks (not the configured FPS cap or the number of submitted frames).
+void dm_zn_fps_note_presented_interval(double interval_ms) {
+    if (interval_ms > 0.0 && interval_ms < 1000.0)
+        atomic_fetch_add(&gZNPresentedIntervals, 1);
 }
