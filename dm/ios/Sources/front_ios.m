@@ -202,6 +202,7 @@ static void launcher_done(void) { [g_root startGame]; }
     self.pad = dm_gamepad_view(self.view.bounds);
     self.pad.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
     [self.view addSubview:self.pad];
+    [self.view bringSubviewToFront:self.znHUD];
     const char *fps = getenv("DM_SHOW_FPS");
     [self showFPS:fps ? atoi(fps) != 0 : [[NSBundle.mainBundle objectForInfoDictionaryKey:@"DMShowFPS"] boolValue]];
     [self.view setNeedsLayout]; [self.view layoutIfNeeded];
@@ -253,7 +254,7 @@ static void launcher_done(void) { [g_root startGame]; }
         : [NSString stringWithFormat:@"%llu MB", (unsigned long long)(stats.allocated_bytes >> 20)];
     NSString *capacity = stats.region_bytes >= (1ull << 20)
         ? [NSString stringWithFormat:@"%llu MB", (unsigned long long)(stats.region_bytes >> 20)] : @"0 MB";
-    self.znHUD.text = [NSString stringWithFormat:@"FPS: %@\\nRAM Limit: 4 GB\\nDonor: %@  %@ / %@",
+    self.znHUD.text = [NSString stringWithFormat:@"FPS: %@\nRAM Limit: 4 GB\nDonor: %@  %@ / %@",
                        fpsText, donor, allocated, capacity];
     [self.znHUD sizeToFit];
     CGRect frame = self.znHUD.frame; frame.size.width = 190; frame.size.height = 58; self.znHUD.frame = frame;
