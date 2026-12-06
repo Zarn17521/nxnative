@@ -14,37 +14,53 @@ The NxNative adapter is already present on this branch:
 - If that provider is absent or returns no bootstrap, startup intentionally remains in native allocator fallback.
 - The current policy only permits UE general-heap allocations from 64 KiB through 1 MiB, with explicit-free lifetime and bounded alignment. Guest heap and GPU resources remain denied. BOTW does not use this Unreal allocator hook and therefore does not receive Donor allocations through this adapter.
 
-## Cross-repository blocker
+## Cross-repository transport and bootstrap audit
 
-The inspected Strata branch `codex/zn-ram-donor-hyperprocess-integration` contains:
+The Strata build branch codex/zn-full-switch-ui-donor-merge at commit
+11ee01f3eca5eb07ede15e01df08894cc123342f contains a production-shaped
+NSXPC Host path in addition to the separate ExtensionKit diagnostic helper:
 
-- `LiveContainer/ZNMemoryDonorClient.swift`
-- `LiveContainer/ZNMemoryHelperExtensionPoint.swift`
-- `MemoryHelperExtension/MemoryHelper.swift`
+- MultitaskSupport/AppSceneViewController.m creates and retains an
+  anonymous NSXPCListener for the selected guest when that guest's
+  ZN_RAM_DONOR_APPS opt-in is enabled. It passes the listener endpoint,
+  App Group ID, selected guest bundle ID, and opt-in flags through the
+  LiveProcess extension request.
+- LiveProcess/main.m defines ZNLiveProcessDonorBootstrap.copyBootstrap.
+  It returns the endpoint, group, selected guest identity, protocol
+  version, and enabled/test flags to the embedded NxNative runtime.
+- LiveProcess/StrataRAMDonorTest.h declares ZNDonorGuestBridgeV1. Its
+  session, region request, map confirmation, release, and close selectors
+  match the protocol declared by dm/ios/Sources/zn_donor_bridge.m.
+- The Host creates App Group backing files under
+  Library/StrataDonor/Regions, which is the path expected by the
+  NxNative guest bridge.
 
-That implementation is a diagnostic ExtensionKit client/helper pair. It launches the helper with `AppExtensionProcess`, communicates with `XPCSession`, and exchanges an `xpc_shmem` object for a 128 MiB shared-mapping proof.
+Therefore, the previous statement that Strata had no matching bootstrap or
+that its only transport was ExtensionKit/XPCSession was outdated. The
+ExtensionKit xpc_shmem proof is a separate diagnostic path; it is not the
+NSXPC transport consumed by this NxNative bridge.
 
-It is **not wire-compatible** with the current NxNative bridge:
+## Current integration boundary
 
-| Current NxNative bridge expects | Strata diagnostic helper currently provides |
-|---|---|
-| `NSXPCConnection` from an `NSXPCListenerEndpoint` | ExtensionKit `XPCSession` |
-| `openDonorSessionForGuestBundleID` and versioned feature negotiation | `identify`, `allocate`, `verify`, `release` diagnostic operations |
-| App Group relative region path under `Library/StrataDonor/Regions` | XPC shared-memory object (`xpc_shmem`) |
-| Host-supplied `ZNLiveProcessDonorBootstrap.copyBootstrap` | No matching provider implementation found in the inspected branch |
+The source-level contract now appears aligned across the inspected Strata
+and NxNative branches, but this is not yet a device-verified production
+integration. The next work is verification, not inventing a second transport:
 
-Consequently, the presence of the Strata diagnostic helper does not currently satisfy NxNative's bootstrap contract. Without a provider, NxNative safely falls back and does not use the Donor pool.
+1. Build/install Strata commit 11ee01f with the NxNative runtime-adapter
+   revision and enable Donor for one selected guest.
+2. Confirm the embedded LiveProcess receives the endpoint and that
+   ZNLiveProcessDonorBootstrap.copyBootstrap returns a valid bootstrap.
+3. Confirm the guest identity accepted by the Host equals the selected
+   bundle ID, then complete the version-1 XPC handshake.
+4. Verify the Host and Guest map the same backing file, exchange bytes,
+   acknowledge map/unmap, and clean up the region.
+5. Only after those pass, exercise the persistent 16 MiB pool and the
+   existing Unreal allocator route on device.
+6. Keep all other allocation classes on native fallback until each has
+   a proven caller, pointer lifetime, realloc/free route, and device test.
 
-## Integration decision required before production code
-
-Do not paper over this mismatch by fabricating an `NSXPCListenerEndpoint`, returning a placeholder bootstrap, or treating the diagnostic 128 MiB allocation as production capacity.
-
-The next implementation must choose and implement one end-to-end transport contract:
-
-1. **ExtensionKit/XPCSession path (recommended starting point):** evolve the existing helper protocol into a versioned session/region API and add a narrow LiveProcess-facing bridge that NxNative can call. Preserve explicit map acknowledgement, unmap/release acknowledgement, disconnect handling, and native allocator fallback.
-2. **NSXPC path:** add a real NSXPC listener/service and bootstrap endpoint on the Strata side, then implement the exact protocol and App Group backing-file lifecycle NxNative currently expects. This is a separate service implementation; the existing XPCSession helper cannot be treated as that service.
-
-Whichever path is selected must be proven with a two-process device test before enabling persistent allocation.
+Do not treat the separate 128 MiB ExtensionKit diagnostic allocation as
+production capacity or proof of allocator use.
 
 ## Required acceptance gates
 
