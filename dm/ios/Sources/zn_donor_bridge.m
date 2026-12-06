@@ -584,10 +584,6 @@ void dm_zn_donor_runtime_startup(void) {
             fprintf(stderr, "[ZN Donor] startup failed safely; standard allocator fallback remains active.\n");
         }
         pthread_mutex_unlock(&gZNDonorRuntimeLock);
-        if (started && runtime.connectionHealthy && runtime.pool) {
-            [runtime publishTelemetry];
-            [runtime startTelemetry];
-        }
     }
 }
 void dm_zn_donor_runtime_shutdown(void) {
