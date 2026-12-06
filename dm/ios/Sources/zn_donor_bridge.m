@@ -50,6 +50,8 @@ static BOOL gZNDonorStarting;
 @property(nonatomic, copy) NSString *sessionToken;
 @property(nonatomic, copy) NSString *regionID;
 @property(nonatomic, copy) NSString *groupID;
+@property(nonatomic, copy) NSString *guestBundleID;
+@property(nonatomic) dispatch_source_t telemetryTimer;
 @property(nonatomic) int regionFD;
 @property(nonatomic) void *mapping;
 @property(nonatomic) size_t mappingSize;
@@ -64,9 +66,54 @@ static BOOL gZNDonorStarting;
 - (id<DMZNRAMDonorGuestBridgeV1>)proxyWithWait:(dispatch_semaphore_t)done;
 - (void)cleanup;
 - (void)cleanupDisconnectedIfEmpty;
+- (void)startTelemetry;
+- (void)publishTelemetry;
 @end
 
 @implementation DMZNRAMDonorSmoke
+- (void)startTelemetry {
+    if (self.telemetryTimer || !self.groupID.length) return;
+    self.telemetryTimer = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0,
+                                                  dispatch_get_global_queue(QOS_CLASS_UTILITY, 0));
+    dispatch_source_set_timer(self.telemetryTimer,
+                              dispatch_time(DISPATCH_TIME_NOW, 0),
+                              NSEC_PER_SEC, NSEC_PER_MSEC * 100);
+    __weak DMZNRAMDonorSmoke *weakSelf = self;
+    dispatch_source_set_event_handler(self.telemetryTimer, ^{
+        DMZNRAMDonorSmoke *strongSelf = weakSelf;
+        if (strongSelf) [strongSelf publishTelemetry];
+    });
+    dispatch_resume(self.telemetryTimer);
+}
+- (void)publishTelemetry {
+    NSURL *root = [NSFileManager.defaultManager containerURLForSecurityApplicationGroupIdentifier:self.groupID];
+    if (!root) return;
+    dm_zn_donor_stats stats = {0};
+    dm_zn_donor_copy_stats(&stats);
+    NSDictionary *record = @{
+        @"schema": @1,
+        @"sampledAt": @(NSDate.date.timeIntervalSince1970),
+        @"guestBundleID": self.guestBundleID ?: @"",
+        @"connected": @(stats.connected),
+        @"ready": @(stats.ready),
+        @"regionBytes": @(stats.region_bytes),
+        @"allocatedBytes": @(stats.allocated_bytes),
+        @"freeBytes": @(stats.free_bytes),
+        @"highWaterBytes": @(stats.high_water_bytes),
+        @"activeAllocations": @(stats.active_allocations),
+        @"allocHits": @(stats.alloc_hits),
+        @"allocMisses": @(stats.alloc_misses),
+        @"fallbackCount": @(stats.fallback_count),
+        @"pressureLevel": @(stats.pressure_level),
+        @"executionMode": @(stats.execution_mode)
+    };
+    NSURL *directory = [root URLByAppendingPathComponent:@"Library/StrataDonor" isDirectory:YES];
+    if (![NSFileManager.defaultManager createDirectoryAtURL:directory
+                                withIntermediateDirectories:YES attributes:nil error:nil]) return;
+    NSURL *file = [directory URLByAppendingPathComponent:@"telemetry.json"];
+    NSData *data = [NSJSONSerialization dataWithJSONObject:record options:0 error:nil];
+    if (data) [data writeToURL:file options:NSDataWritingAtomic error:nil];
+}
 - (instancetype)init {
     self = [super init];
     if (self) { _regionFD = -1; _mapping = MAP_FAILED; }
@@ -298,6 +345,7 @@ static BOOL gZNDonorStarting;
     NSXPCListenerEndpoint *endpoint = bootstrap[@"endpoint"];
     NSString *guest = bootstrap[@"guest"];
     self.groupID = bootstrap[@"group"];
+    self.guestBundleID = guest;
     if (![endpoint isKindOfClass:NSXPCListenerEndpoint.class] || !guest.length || !self.groupID.length) return NO;
     self.executionMode = [bootstrap[@"executionMode"] isKindOfClass:NSString.class] ? bootstrap[@"executionMode"] :
                          ([bootstrap[@"guestExtension"] boolValue] ? @"guestExtension" : @"unknown");
@@ -510,6 +558,10 @@ void dm_zn_donor_runtime_startup(void) {
             fprintf(stderr, "[ZN Donor] startup failed safely; standard allocator fallback remains active.\n");
         }
         pthread_mutex_unlock(&gZNDonorRuntimeLock);
+        if (started && runtime.connectionHealthy && runtime.pool) {
+            [runtime publishTelemetry];
+            [runtime startTelemetry];
+        }
     }
 }
 void dm_zn_donor_runtime_shutdown(void) {
