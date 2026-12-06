@@ -22,6 +22,8 @@ shader_versions	v131072
 
 # ---- Files ----
 modules	main subsdk0 subsdk1 sdk
+# the screen size DM_RENDER_SCALE scales (patches.py render_scale): docked, then handheld
+render_base	1920x1080 1280x720
 romfs_marker	region_common/shader/postprocess.bfsha
 zip_store	.bfres:.bfstm:.bfsar:.webm:.metallib
 
