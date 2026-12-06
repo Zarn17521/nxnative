@@ -22,7 +22,6 @@ jobs:
       BASE_URL: ${{ secrets.ZELDA_BASE_URL }}
       UPDATE_URL: ${{ secrets.ZELDA_UPDATE_URL }}
       KEYS_URL: ${{ secrets.ZELDA_KEYS_URL }}
-      WORK: ${{ runner.temp }}/la-scan
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -45,34 +44,34 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          mkdir -p "$WORK/in"
+          mkdir -p "$RUNNER_TEMP/la-scan/in"
           source "$RUNNER_TEMP/venv/bin/activate"
-          gdown "$BASE_URL"   -O "$WORK/in/base.nsp"
-          gdown "$UPDATE_URL" -O "$WORK/in/update.nsp"
-          gdown "$KEYS_URL"   -O "$WORK/in/prod.keys"
-          test -s "$WORK/in/base.nsp"; test -s "$WORK/in/update.nsp"; test -s "$WORK/in/prod.keys"
+          gdown "$BASE_URL"   -O "$RUNNER_TEMP/la-scan/in/base.nsp"
+          gdown "$UPDATE_URL" -O "$RUNNER_TEMP/la-scan/in/update.nsp"
+          gdown "$KEYS_URL"   -O "$RUNNER_TEMP/la-scan/in/prod.keys"
+          test -s "$RUNNER_TEMP/la-scan/in/base.nsp"; test -s "$RUNNER_TEMP/la-scan/in/update.nsp"; test -s "$RUNNER_TEMP/la-scan/in/prod.keys"
       - name: Extract ExeFS (no RomFS)
         shell: bash
         run: |
           set -euo pipefail
           chmod +x dm/tools/nx_extract_bin/nx_extract
-          dm/tools/nx_extract_bin/nx_extract "$WORK/in/prod.keys" "$WORK/in/base.nsp" "$WORK/in/update.nsp" \
-            "$WORK/out" --manifest --app "$(echo "$GAME" | tr 'A-Z' 'a-z')"
-          ls -la "$WORK/out/ExeFS"
-          rm -f "$WORK/in/base.nsp" "$WORK/in/update.nsp"
+          dm/tools/nx_extract_bin/nx_extract "$RUNNER_TEMP/la-scan/in/prod.keys" "$RUNNER_TEMP/la-scan/in/base.nsp" "$RUNNER_TEMP/la-scan/in/update.nsp" \
+            "$RUNNER_TEMP/la-scan/out" --manifest --app "$(echo "$GAME" | tr 'A-Z' 'a-z')"
+          ls -la "$RUNNER_TEMP/la-scan/out/ExeFS"
+          rm -f "$RUNNER_TEMP/la-scan/in/base.nsp" "$RUNNER_TEMP/la-scan/in/update.nsp"
       - name: Scan main
         shell: bash
         run: |
           set -euo pipefail
           source "$RUNNER_TEMP/venv/bin/activate"
-          python3 scripts/analysis/render_scale_scan.py "$WORK/out/ExeFS/main" "$RUNNER_TEMP/la_render_scale_report.txt" \
+          python3 scripts/analysis/render_scale_scan.py "$RUNNER_TEMP/la-scan/out/ExeFS/main" "$RUNNER_TEMP/la_render_scale_report.txt" \
             --dump "${{ inputs.dump }}" --insns "${{ inputs.insns }}"
           grep -q '^build ID 909e904af78ac1b8deefe97ab2ccdb51' "$RUNNER_TEMP/la_render_scale_report.txt" \
             || echo "::warning::main is not the 1.1.0 build (909e904a...)"
       - name: Remove game files
         if: always()
         shell: bash
-        run: rm -rf "$WORK"
+        run: rm -rf "$RUNNER_TEMP/la-scan"
       - name: Upload text report
         uses: actions/upload-artifact@v7
         with:
