@@ -1,0 +1,82 @@
+name: Zelda Link's Awakening Render Scale Scan
+# Reads the game's main and writes a text report of candidate code for a render scale stub
+# (scripts/analysis/render_scale_scan.py). Only the text report is uploaded: no game files, keys or code modules.
+on:
+  workflow_dispatch:
+    inputs:
+      dump:
+        description: "Functions to disassemble"
+        default: "16"
+      insns:
+        description: "Instructions per disassembled function"
+        default: "400"
+permissions:
+  contents: read
+jobs:
+  scan:
+    name: Scan Link's Awakening main
+    runs-on: xcode-27
+    timeout-minutes: 90
+    env:
+      GAME: "01006BB00C6F0000"
+      BASE_URL: ${{ secrets.ZELDA_BASE_URL }}
+      UPDATE_URL: ${{ secrets.ZELDA_UPDATE_URL }}
+      KEYS_URL: ${{ secrets.ZELDA_KEYS_URL }}
+      WORK: ${{ runner.temp }}/la-scan
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Check required secrets
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "$BASE_URL"; test -n "$UPDATE_URL"; test -n "$KEYS_URL"
+      - name: Install tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m venv "$RUNNER_TEMP/venv"
+          source "$RUNNER_TEMP/venv/bin/activate"
+          python -m pip install --upgrade pip
+          python -m pip install lz4 "capstone>=5,<6" zbic gdown
+      - name: Download game files and keys
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$WORK/in"
+          source "$RUNNER_TEMP/venv/bin/activate"
+          gdown "$BASE_URL"   -O "$WORK/in/base.nsp"
+          gdown "$UPDATE_URL" -O "$WORK/in/update.nsp"
+          gdown "$KEYS_URL"   -O "$WORK/in/prod.keys"
+          test -s "$WORK/in/base.nsp"; test -s "$WORK/in/update.nsp"; test -s "$WORK/in/prod.keys"
+      - name: Extract ExeFS (no RomFS)
+        shell: bash
+        run: |
+          set -euo pipefail
+          chmod +x dm/tools/nx_extract_bin/nx_extract
+          dm/tools/nx_extract_bin/nx_extract "$WORK/in/prod.keys" "$WORK/in/base.nsp" "$WORK/in/update.nsp" \
+            "$WORK/out" --manifest --app "$(echo "$GAME" | tr 'A-Z' 'a-z')"
+          ls -la "$WORK/out/ExeFS"
+          rm -f "$WORK/in/base.nsp" "$WORK/in/update.nsp"
+      - name: Scan main
+        shell: bash
+        run: |
+          set -euo pipefail
+          source "$RUNNER_TEMP/venv/bin/activate"
+          python3 scripts/analysis/render_scale_scan.py "$WORK/out/ExeFS/main" "$RUNNER_TEMP/la_render_scale_report.txt" \
+            --dump "${{ inputs.dump }}" --insns "${{ inputs.insns }}"
+          grep -q '^build ID 909e904af78ac1b8deefe97ab2ccdb51' "$RUNNER_TEMP/la_render_scale_report.txt" \
+            || echo "::warning::main is not the 1.1.0 build (909e904a...)"
+      - name: Remove game files
+        if: always()
+        shell: bash
+        run: rm -rf "$WORK"
+      - name: Upload text report
+        uses: actions/upload-artifact@v7
+        with:
+          name: la-render-scale-report
+          path: ${{ runner.temp }}/la_render_scale_report.txt
+          if-no-files-found: error
+          retention-days: 3
