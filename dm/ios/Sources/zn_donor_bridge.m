@@ -47,7 +47,7 @@ static int gZNDonorPressureLevel;
 static _Atomic uint64_t gZNPresentedIntervals;
 static uint64_t gZNLastFPSCount;
 static double gZNLastFPSSampleAt;
-static double gZNPresentedFPS;
+static _Atomic double gZNPresentedFPS;
 static BOOL gZNDonorStarting;
 
 @interface DMZNRAMDonorSmoke : NSObject
@@ -98,14 +98,14 @@ static BOOL gZNDonorStarting;
     double sampleTime = NSDate.date.timeIntervalSince1970;
     uint64_t intervalCount = atomic_load(&gZNPresentedIntervals);
     if (gZNLastFPSSampleAt > 0 && sampleTime > gZNLastFPSSampleAt) {
-        gZNPresentedFPS = (double)(intervalCount - gZNLastFPSCount) / (sampleTime - gZNLastFPSSampleAt);
+        atomic_store(&gZNPresentedFPS, (double)(intervalCount - gZNLastFPSCount) / (sampleTime - gZNLastFPSSampleAt));
     }
     gZNLastFPSCount = intervalCount;
     gZNLastFPSSampleAt = sampleTime;
     NSDictionary *record = @{
         @"schema": @1,
         @"sampledAt": @(sampleTime),
-        @"presentedFPS": @(gZNPresentedFPS),
+        @"presentedFPS": @(atomic_load(&gZNPresentedFPS)),
         @"guestBundleID": self.guestBundleID ?: @"",
         @"connected": @(stats.connected),
         @"ready": @(stats.ready),
@@ -711,4 +711,9 @@ void dm_zn_donor_set_pressure(int level) {
 void dm_zn_fps_note_presented_interval(double interval_ms) {
     if (interval_ms > 0.0 && interval_ms < 1000.0)
         atomic_fetch_add(&gZNPresentedIntervals, 1);
+}
+
+
+double dm_zn_fps_current_value(void) {
+    return atomic_load(&gZNPresentedFPS);
 }
