@@ -240,3 +240,18 @@ A broader control-flow search found that the imported `StandardAllocator::Free(p
 - Together with the 165 calls to the Reallocate wrapper at `0xec10` and the 76 calls to the zeroing Allocate wrapper at `0xeba0`, this establishes that the same separately-backed StandardAllocator instance has allocation, reallocation, and deallocation wrapper paths used by multiple call sites.
 
 These are static call-site counts, not proof of runtime execution or the identity of every object family. The exact aligned-allocation wrapper remains without a direct `BL` caller in this pass. The next blocker is no longer simply “find Free”: it is to classify the allocator's consumers, establish whether all 659 free callers correspond to allocations from this pool, and audit pointer escapes into guest-address-space, resource, audio, and graphics APIs.
+
+
+### Wrapper-level ABI and fallback behavior (reproduced from exact text bytes)
+
+A fresh disassembly of the recovered NSO confirms the wrapper instruction sequences:
+
+- `0x6f0` is a null-safe free wrapper. It loads the allocator object at `0x1db22e8` and tail-branches to the imported Free PLT thunk at `0x15a0300`.
+- `0xeba0` accepts two integer arguments, multiplies them to obtain the byte count, checks the initialized flag at `0x1db22e0`, and calls `Allocate(totalBytes)`. On success it calls `memset(result, 0, totalBytes)`; if the allocator is not initialized or allocation fails, it takes the SDK error path and returns null.
+- `0xec10` checks the same initialized flag, calls `Reallocate(pointer, size)`, and returns the new pointer when non-null. If unavailable or failed, it takes the SDK error path and returns null. The wrapper itself does not implement a copy/free fallback.
+- `0xec60` checks the same initialized flag and calls `Allocate(size, alignment)`; unavailable or failed allocation takes the SDK error path.
+- `0x750` constructs the same allocator object, initializes it with the separately allocated 32 MiB backing block, then stores the block pointer and size in adjacent globals.
+
+This makes the wrapper contract clearer, but it also exposes a significant integration risk: the existing Reallocate wrapper does not itself preserve the old allocation on failure or copy data. That behavior is delegated to the imported Nintendo SDK implementation. A Donor adapter must preserve that exact SDK contract and cannot safely replace only Allocate while leaving Reallocate/Free ownership split across pools.
+
+The 32 MiB pool is a separately-backed allocator instance and has a consistent wrapper-level allocate/reallocate/free family. Its owning subsystem and all consumers remain unidentified. No production changes are justified yet.
