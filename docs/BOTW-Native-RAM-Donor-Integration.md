@@ -381,3 +381,25 @@ This still does **not** prove the 32 MiB region is external to BOTW's guest addr
 5. Until these are proven, keep BOTW donor allocation disabled and preserve the original allocator.
 
 The SDK artifact is now available for continued static analysis. No production source, allocator hook, IPA, ROMFS, or game data was modified in this pass.
+
+
+### Follow-up: SDK memory-block manager provenance (2026-12-07)
+
+The SDK dynamic symbol table also exposes the internal memory manager implementation:
+
+- `nn::os::detail::MemoryHeapManager::SetHeapSize(size)`: VA `0x1452b0`, size `0x220`.
+- `nn::os::detail::MemoryHeapManager::AllocateFromHeap(out, size)`: VA `0x1454d0`, size `0x138`.
+- `nn::os::detail::MemoryHeapManager::ReleaseToHeap(address, size)`: VA `0x145610`, size `0x1b0`.
+- `nn::os::detail::MemoryHeapManagerImplByHorizon::SetHeapSize(out, size)`: VA `0x148ff4`, size `0x68`.
+
+The public `nn::os::AllocateMemoryBlock` wrapper at `0x143f60` dispatches through the process-global memory manager object (the object pointer is loaded from the SDK global state, then the method slot at offset `0x3f0` is invoked). The corresponding `FreeMemoryBlock` wrapper checks that the requested range lies within the manager's registered base/size before dispatching the release method.
+
+The internal `MemoryHeapManager::AllocateFromHeap` implementation at `0x1454d0` manipulates the manager's free-memory-node list: it searches a free node large enough for the request, splits the node when needed, updates the free-list links and allocated-size accounting, and returns the selected address. `ReleaseToHeap` performs the corresponding free-list/coalescing work. This is a manager-owned heap allocation path, not evidence of a cross-process shared-memory allocation or a Donor mapping.
+
+The SDK also exposes `MemoryHeapManager::SetHeapSize`, and the main NSO setup path explicitly invokes the public `SetMemoryHeapSize` wrapper before requesting its 32 MiB block. Taken together, the strongest supported interpretation is that BOTW's 32 MiB StandardAllocator backing block is carved from the process's SDK-managed heap range established through `SetMemoryHeapSize`; it is not an independently shareable memory block merely because the API is named `AllocateMemoryBlock`.
+
+### Updated decision
+
+This closes the “where does the 32 MiB block come from?” audit gate at the SDK allocator level: it comes from the process-global MemoryHeapManager free list. It therefore remains inside the game's own managed memory range and is **not a valid target for direct Donor pointer substitution**. Do not redirect this StandardAllocator's arena or its returned pointers to the ZN Donor pool.
+
+The next useful target is not the SDK's global memory-block allocator. It is a separately proven engine-owned allocation family whose consumers accept an external pointer and whose lifetime is fully isolated from the guest heap. Continue classifying main-image callers and pointer escapes; no production hook is enabled.
