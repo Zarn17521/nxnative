@@ -75,6 +75,23 @@ Before writing a production adapter, the audit must produce all of the following
 Until those facts are proven, the BOTW donor adapter remains disabled. This branch currently records an audit only; it does not yet change the executable, allocator, HUD, or IPA.
 
 
+## Matching ExeFS recovered from GitHub Actions (2026-12-07)
+
+The required executable was found in the repository's existing Actions artifacts; no new game-data upload was needed for this audit step.
+
+- Artifact: `BOTW-ExeFS-main-v1114112`
+- Artifact ID: `15932477843`
+- Downloaded archive: `BOTW-ExeFS-main-v1114112.zip`
+- Archive contents: one file named `main` (18,782,505 bytes); the archive does not contain ROMFS or the complete ExeFS directory.
+- NSO magic: `NSO0`
+- Embedded build ID at NSO header offset `0x40`: `cd57b23fa4bbad65803d9788c01821ee`
+- Result: **exact match** for the BOTW 1.9.0 profile build ID.
+- SHA-256 of extracted `main`: `f6f0b20bb1f2b67d164c24871cd473147eef1d285f12e7bd492e3126c6022e27`
+- SHA-256 of downloaded ZIP: `8e68e421a630b7f2152a2a848652d79b5a8ce37c1c1b95823d5cd2a70cd92055`
+
+This confirms the correct main executable is now available for static analysis. It does **not** yet identify a safe allocator hook: allocation, free, realloc/move, thread-cache and CPU/GPU ownership paths still need to be traced from this image. The archive is an audit input only and must not be added to the requested slim IPA.
+
+
 ## Ordered delivery plan and current gates
 
 The requested deliverable is a Donor-enabled **slim IPA shell only**. Do not package ROMFS, NSP, ExeFS, or other game data into that IPA. The previously edited IPA+ROMFS workflow is not the build path for this deliverable.
@@ -82,8 +99,8 @@ The requested deliverable is a Donor-enabled **slim IPA shell only**. Do not pac
 | Order | Work item | State | Exit condition |
 |---|---|---|---|
 | 1 | Audit BOTW guest heap, alias, stack and GPU memory ownership | Done (source audit) | Keep SetHeapSize / g_heap / alias mapping unchanged |
-| 2 | Identify the exact BOTW EPD allocator in the matching executable | Blocked: executable required | Exact main image matches profile build ID `cd57b23fa4bbad65803d9788c01821ee`; unique allocation and free hooks identified |
-| 3 | Trace allocate / free / realloc / move / alignment / zeroing / thread-cache semantics | Not started; depends on 2 | Documented call graph and tests for all ownership paths |
+| 2 | Obtain and identify the exact BOTW main executable | Done: matching NSO recovered from Actions artifact | NSO magic and build ID verified against profile |
+| 3 | Identify EPD allocator and trace allocate / free / realloc / move / alignment / zeroing / thread-cache semantics | In progress; exact main image available | Documented call graph and tests for all ownership paths |
 | 4 | Implement BOTW-only adapter with native fallback and runtime opt-in | Not started; depends on 3 | No donor pointer escapes after disconnect; all unknown/unsupported requests use original allocator |
 | 5 | Add host tests and BOTW binary-signature validation | Not started; depends on 4 | Positive fixture plus negative/wrong-build fixtures; CI green |
 | 6 | Integrate adapter with the existing ZN Donor bootstrap/session contract | Not started; depends on 4 | XPC handshake, map/release, disconnect and telemetry tests pass |
@@ -91,11 +108,9 @@ The requested deliverable is a Donor-enabled **slim IPA shell only**. Do not pac
 | 8 | Build a separate slim-IPA-only workflow | Blocked: exact IPA bytes and signing inputs required | Replaces only the compatible NxNative executable; preserves app metadata/resources and signs successfully |
 | 9 | Install and test on iPhone 15 A16 | Not started | App launches, BOTW loads, donor allocations are nonzero, fallback/disconnect and memory-pressure tests pass |
 
-### Required input to unblock steps 2–3
+### Input status for steps 2–3
 
-The profile's build ID is known, but the source repository does not contain BOTW's proprietary main executable. The supplied Google Drive URL identifies the slim IPA shell, which the user has said contains no game data; it therefore cannot supply the BOTW main image needed for allocator reverse engineering.
-
-Provide the **matching BOTW 1.9.0 ExeFS `main.nso`** (or a legally obtained, user-supplied ExeFS/main executable package containing it) as an upload in this chat. The required build ID is `cd57b23fa4bbad65803d9788c01821ee`. Do not substitute a different update, a different region/build, the ROMFS image, or the slim IPA shell. The separate slim IPA file will also be needed as an upload if the Drive service account cannot retrieve it when the packaging stage begins.
+The matching BOTW 1.9.0 `main` executable has now been recovered from the repository's Actions artifact and its build ID verified (see the section above). Allocator reverse engineering can proceed from this exact image. The slim IPA shell remains a separate packaging input; the Drive service account must be tested for access when packaging begins, or the user will need to upload that IPA. Do not substitute the slim IPA or ROMFS for the executable during allocator analysis.
 
 ### Packaging safety
 
