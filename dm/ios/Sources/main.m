@@ -10,6 +10,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 #include "game_profile.h"   // game profile constants (the RomFS marker path)
+#include "zn_donor_transport.h"
 #include "front.h"
 #include "romfs_image.h"
 #include "romfs_identity.h"
@@ -299,6 +300,8 @@ static int g_boot_ok;
 
 static void *boot_thread(void *p) {
     (void)p;
+    // Opt-in, bounded transport validation only; BOTW allocator hooks remain untouched.
+    dm_zn_donor_transport_smoke_test();
     static char alt[65536]; stack_t ss = {.ss_sp = alt, .ss_size = sizeof alt}; sigaltstack(&ss, 0);   // crash printing must work on the host thread too
     int rc = dm_main(g_argc, g_argv);
     fprintf(stderr, "boot: dm_main returned %d\n", rc);
