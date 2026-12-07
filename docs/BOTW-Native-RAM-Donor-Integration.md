@@ -325,3 +325,59 @@ The repository's Actions artifact index was paginated through all available resu
 The compatibility report artifact from run 47524442739 was downloaded and inspected. It explicitly reports NOT CONNECTED and confirms that the existing UE-only donor adapter cannot be treated as a BOTW adapter. This independently matches the source audit above.
 
 No source allocator hook or IPA change was made during this pass. The next required input is the exact SDK module from the matching BOTW 1.9.0 ExeFS (build ID 574284b40c06cf1821a44857939083be), or matching SDK symbols/source. The safest way to obtain it is a dedicated extraction workflow on this donor-integration branch that uploads only the SDK module as an audit artifact; it must not alter the protected no-bc branch or add game data to the slim IPA.
+
+
+## Matching SDK 20.5.22 static audit (2026-12-07)
+
+The SDK module was recovered from the successful dedicated audit workflow and analyzed read-only.
+
+- Artifact: `BOTW-ExeFS-sdk-v1114112`
+- Artifact ID: `16052028508` (from run `47793727530`)
+- Archive contains one `sdk` NSO (6,204,231 bytes); no ROMFS or game data.
+- NSO magic: `NSO0`
+- Embedded Build ID: `574284b40c06cf1821a44857939083bee5716820000000000000000000000000`
+- Profile Build ID prefix: `574284b40c06cf1821a44857939083be`
+- Result: exact 16-byte Build ID match.
+- SHA-256 of extracted SDK NSO: `TO_BE_FILLED`
+
+### SDK dynamic symbol resolution
+
+The SDK's MOD0/dynamic metadata was resolved and its ELF64 dynamic symbol table parsed from the decompressed segments. Unlike the main executable, the SDK contains defined implementations for the relevant allocator APIs (dynamic symbols have section index 2 and nonzero values).
+
+| SDK symbol | VA | Size |
+|---|---:|---:|
+| `nn::mem::StandardAllocator::Initialize(void*, size, bool)` | `0x1375e4` | `0xc8` |
+| `nn::mem::StandardAllocator::Allocate(size)` | `0x13782c` | `0x8` |
+| `nn::mem::StandardAllocator::Allocate(size, alignment)` | `0x137700` | `0x12c` |
+| `nn::mem::StandardAllocator::Free(void*)` | `0x137834` | `0x84` |
+| `nn::mem::StandardAllocator::Reallocate(void*, size)` | `0x1378b8` | `0x1b4` |
+| `nn::mem::StandardAllocator::Finalize()` | `0x1376bc` | `0x44` |
+| `nn::os::AllocateMemoryBlock(out, size)` | `0x143f60` | `0x20` |
+| `nn::os::FreeMemoryBlock(address, size)` | `0x143f80` | `0x40` |
+| `nn::os::SetMemoryHeapSize(size)` | `0x143f20` | `0x14` |
+
+This resolves the prior blocker of not having SDK implementation code. It does not yet prove that a donor mapping can satisfy the SDK's memory-block allocator contract.
+
+### What the SDK disassembly establishes
+
+- `StandardAllocator::Initialize(void*, size, bool)` initializes its internal heap state from the caller-supplied backing pointer and size. The SDK implementation creates its internal heap/management structures over that supplied range; it does not independently request a replacement backing region in this function.
+- `StandardAllocator::Allocate(size, alignment)` delegates into the allocator's internal management/heap routines. The one-argument Allocate overload forwards with a 16-byte alignment.
+- `StandardAllocator::Free(void*)` and `Reallocate(void*, size)` are implemented in the SDK. Reallocate aligns the requested size to 16 bytes and has distinct paths for null input, zero size, existing allocations and allocation failure; a failed attempt returns null rather than providing a caller-visible guarantee that a new donor region was allocated.
+- `AllocateMemoryBlock` and `FreeMemoryBlock` are thin wrappers around the SDK's process-global memory-block manager object. The free wrapper checks that the supplied address/range lies within the manager's currently registered base/size before forwarding to its release routine.
+- `SetMemoryHeapSize` is likewise a wrapper through the SDK global memory manager. These functions are not generic C malloc hooks.
+
+### Revised interpretation of BOTW's 32 MiB StandardAllocator
+
+The main NSO's setup path passes a 32 MiB result from `nn::os::AllocateMemoryBlock` into `StandardAllocator::Initialize`. The matching SDK now confirms that StandardAllocator uses that supplied pointer as its allocator arena and that the block manager owns/range-checks memory-block addresses.
+
+This still does **not** prove the 32 MiB region is external to BOTW's guest address-space mapping. The manager is a process-global SDK memory manager, and the exact provenance/physical backing of its returned range depends on the initialized memory resource and Switch memory model. Therefore, it is not safe to replace this block with a Donor pointer merely because the API name says “memory block.”
+
+### Next required investigation
+
+1. Trace the SDK memory-block manager's global object initialization and identify the exact backing resource and allocation policy used by BOTW.
+2. Trace all callers of the main-image StandardAllocator wrappers and classify the data structures, including their consumers and pointer escape paths.
+3. Prove whether candidate pointers are ever passed to guest-address-space APIs, GPU/NVN/Metal resources, audio, file I/O, or system services.
+4. Determine whether an adapter can own a complete allocation family, including allocate/reallocate/free and shutdown, without mixing donor and native pointers.
+5. Until these are proven, keep BOTW donor allocation disabled and preserve the original allocator.
+
+The SDK artifact is now available for continued static analysis. No production source, allocator hook, IPA, ROMFS, or game data was modified in this pass.
