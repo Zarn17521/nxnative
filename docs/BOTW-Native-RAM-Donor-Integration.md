@@ -158,3 +158,31 @@ The final IPA workflow must verify the input IPA's bundle identifier, executable
 ### Current honest status
 
 Steps 1 and the repository-side audit notes are complete. The adapter, donor-backed BOTW allocations, BOTW HUD telemetry, slim IPA artifact and device validation are **not complete**. No production allocator hook has been guessed or enabled. This is intentional: without the matching executable, writing offsets or selecting a C++ vtable would be unsafe.
+
+
+## Follow-up static audit: exact StandardAllocator symbol strings (2026-12-07)
+
+The recovered NSO was downloaded again from Actions artifact `15932477843`, decompressed read-only, and its three segment sizes reproduced (text 22,682,724 bytes; RO 6,124,336 bytes; data 2,327,000 bytes). The RO segment contains the following exact Itanium C++ mangled symbol strings:
+
+- `_ZN2nn3mem17StandardAllocatorC1Ev` — constructor
+- `_ZN2nn3mem17StandardAllocator10InitializeEPvmb` — Initialize with backing pointer, size and boolean
+- `_ZN2nn3mem17StandardAllocator8AllocateEmm` — Allocate(size, alignment)
+- `_ZN2nn3mem17StandardAllocator8AllocateEm` — Allocate(size)
+- `_ZN2nn3mem17StandardAllocator4FreeEPv` — Free(pointer)
+- `_ZN2nn3mem17StandardAllocator10ReallocateEPvm` — Reallocate(pointer, size)
+- `_ZN2nn3mem17StandardAllocatorC1EPvm` — constructor with pointer and size
+- `_ZN2nn3mem17StandardAllocator10InitializeEPvm` — Initialize(pointer, size)
+- `_ZN2nn3mem17StandardAllocator8FinalizeEv` — Finalize
+
+The same RO string inventory includes `nn::lmem::CreateFrameHeap`, `AllocateFromFrameHeap`, and `DestroyFrameHeap`, plus graphics/movie allocator registration APIs. These are candidate interfaces only.
+
+### What this pass did not establish
+
+- The strings are names in the executable's read-only symbol/string inventory; they do not, by themselves, prove that each implementation is present as callable code in this NSO, identify a code address, or provide a call graph.
+- No verified constructor/Initialize call site or allocator instance has yet been tied to BOTW's gameplay object allocations.
+- No proof yet that pointers from this allocator are independent of the guest address-space heap or safe for Donor-backed memory.
+- No allocate/free/reallocate call-site trace, thread-cache audit, or CPU-versus-GPU escape analysis has been completed.
+
+### Next safe investigation
+
+Do not convert RO string offsets into hook offsets. The next step is to resolve the NSO's dynamic symbol/relocation metadata and map any defined symbols to executable addresses, then trace their callers and matching lifetime operations. If this image does not retain enough metadata for a reliable call graph, use a matching unstripped SDK/library build or an explicitly provided debug symbol package. Production adapter work remains blocked until this evidence exists.
