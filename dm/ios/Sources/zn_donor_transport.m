@@ -172,6 +172,25 @@ void dm_zn_donor_transport_smoke_test(void) {
         }
 
         if (ok) {
+            dispatch_semaphore_t done = dispatch_semaphore_create(0);
+            __block BOOL mappedConfirmed = NO;
+            __block NSString *why = nil;
+            id<DMZNDonorGuestBridgeV1> proxy =
+                (id<DMZNDonorGuestBridgeV1>)[connection remoteObjectProxyWithErrorHandler:^(NSError *e) {
+                    why = e.localizedDescription; dispatch_semaphore_signal(done);
+                }];
+            [proxy confirmDonorRegionMappedForSession:session regionID:regionID
+                                      guestMappedBytes:(uint64_t)mappingSize
+                                                 reply:^(BOOL accepted, NSString *message) {
+                mappedConfirmed = accepted;
+                why = [message copy];
+                dispatch_semaphore_signal(done);
+            }];
+            ok = DMZNDonorWait(done) && mappedConfirmed;
+            if (!ok) error = why ?: @"Host did not acknowledge the guest mapping.";
+        }
+
+        if (ok) {
             uint8_t *bytes = mapping;
             static const uint8_t marker[] = {'Z','N','N','X','D','O','N','O','R'};
             memcpy(bytes, marker, sizeof(marker));
