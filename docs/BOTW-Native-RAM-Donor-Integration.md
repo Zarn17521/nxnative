@@ -228,3 +228,15 @@ This proves that this particular StandardAllocator instance is backed by a separ
 ### Decision after this pass
 
 The investigation has now identified a real, separately-backed StandardAllocator instance and its initialization size, plus reallocation and zeroing-allocation wrapper call sites. This is a promising candidate, but the missing deallocation ownership path and subsystem/pointer-escape analysis are still hard blockers. Do not redirect this pool to Donor yet. Next trace the Free callback path, identify the 32 MiB block's owner and consumers, and verify whether returned pointers reach guest-address-space or graphics APIs.
+
+
+### Free path correction and matching lifetime evidence
+
+A broader control-flow search found that the imported `StandardAllocator::Free(pointer)` is used by a tail-call wrapper, not by a direct `BL` instruction:
+
+- Wrapper at text VA `0x6f0` checks for a null pointer, loads the same global StandardAllocator object at `0x1db22e8`, and tail-branches to the Free PLT slot at `0x15a0300`.
+- The wrapper at `0x6f0` has 659 direct `BL` callers in the main text image.
+- Another direct tail-branch to the Free PLT slot exists at `0xe942dc`; the other listed branch at `0x13fcf0c` is in the same text image.
+- Together with the 165 calls to the Reallocate wrapper at `0xec10` and the 76 calls to the zeroing Allocate wrapper at `0xeba0`, this establishes that the same separately-backed StandardAllocator instance has allocation, reallocation, and deallocation wrapper paths used by multiple call sites.
+
+These are static call-site counts, not proof of runtime execution or the identity of every object family. The exact aligned-allocation wrapper remains without a direct `BL` caller in this pass. The next blocker is no longer simply “find Free”: it is to classify the allocator's consumers, establish whether all 659 free callers correspond to allocations from this pool, and audit pointer escapes into guest-address-space, resource, audio, and graphics APIs.
