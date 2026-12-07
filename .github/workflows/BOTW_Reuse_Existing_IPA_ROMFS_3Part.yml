@@ -107,15 +107,34 @@ jobs:
           romfs = output / "RomFS.img"
           slim = output / "ZeldaBreathOfTheWild-Slim.ipa"
 
+          if not zipfile.is_zipfile(source):
+              with source.open("rb") as stream:
+                  signature = stream.read(16).hex()
+              raise SystemExit(
+                  f"Google Drive file is not a readable ZIP/IPA archive. "
+                  f"First 16 bytes (hex): {signature}"
+              )
+
           with zipfile.ZipFile(source, "r") as zin:
               names = zin.namelist()
               candidates = [
                   n for n in names
-                  if n.startswith("Payload/") and n.endswith(".app/romfs.img")
+                  if n.lower().endswith(".app/romfs.img")
               ]
               if len(candidates) != 1:
+                  payload_roots = sorted({
+                      n.split("/", 1)[0] for n in names if "/" in n
+                  })[:30]
+                  romfs_like = [n for n in names if "romfs" in n.lower()][:50]
+                  app_info = [n for n in names if n.lower().endswith(".app/info.plist")][:30]
+                  print(f"Archive entries: {len(names)}")
+                  print(f"Top-level archive roots: {payload_roots}")
+                  print(f"RomFS-like entries (up to 50): {romfs_like}")
+                  print(f"App Info.plist entries (up to 30): {app_info}")
                   raise SystemExit(
-                      f"Expected exactly one Payload/*.app/romfs.img in source IPA; found {len(candidates)}"
+                      f"Expected exactly one *.app/romfs.img in source archive; "
+                      f"found {len(candidates)}. Diagnostic listing above identifies "
+                      f"the actual archive layout."
                   )
               romfs_name = candidates[0]
               app_prefix = romfs_name.rsplit("/", 1)[0]
