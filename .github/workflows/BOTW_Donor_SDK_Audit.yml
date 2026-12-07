@@ -112,7 +112,9 @@ jobs:
         id: botw-input-cache
         uses: actions/cache@v4
         with:
-          path: ${{ runner.temp }}/botw-input
+          path: |
+            ${{ runner.temp }}/botw-input/base.nsp
+            ${{ runner.temp }}/botw-input/update.nsp
           key: botw-input-v1-${{ env.GAME }}-${{ steps.botw-cache-key.outputs.base_id }}-${{ steps.botw-cache-key.outputs.update_id }}
 
       - name: Download BOTW base, update and prod.keys using Drive service account
