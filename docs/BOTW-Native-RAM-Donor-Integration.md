@@ -291,3 +291,28 @@ Accordingly, the earlier phrase “rather than being simply the guest SetHeapSiz
 ### Revised decision
 
 Do not implement a Donor substitution at the StandardAllocator wrappers on current evidence. First establish the semantics and backing source of `AllocateMemoryBlock` for SDK 20.5.22, trace the allocator's consumers, and prove that candidate objects can safely use non-guest pointers across all readers, writers, reallocations, frees, resource and GPU APIs. The profile's 4 GiB guest heap and alias region remain untouched.
+
+
+## Follow-up: existing BOTW build artifacts and compatibility report (2026-12-07)
+
+The Actions artifact inventory was checked again before attempting any IPA packaging.
+
+- Existing slim artifact: `BOTW-NoBC-iPhone15-A16-Slim-IPA`, artifact ID `15934847068`, from run `47524442739` on `no-bc`, size 1,351,268,257 bytes.
+- The same run uploaded `BOTW-RAM-Donor-Compatibility-Report`, artifact ID `15934374513`. Its contents state:
+  - Status: **NOT CONNECTED**.
+  - The supplied source IPA predates the NxNative Donor adapter and repackaging alone cannot add native code.
+  - The existing adapter branch targets Unreal Engine's allocator; BOTW does not expose that contract.
+  - A BOTW-specific allocator integration and matching ZN's Library Host Donor service build are required before claiming donor-backed allocations.
+  - Shared memory does not create additional physical RAM.
+- The Actions artifact inventory did not contain a matching BOTW SDK 20.5.22 `sdk` module artifact. The profile records SDK build ID `574284b40c06cf1821a44857939083be`, but the recovered artifact so far contains only the matching `main` NSO.
+
+### Updated next steps
+
+1. Recover the exact SDK 20.5.22 `sdk` module matching build ID `574284b40c06cf1821a44857939083be`, or obtain matching SDK symbols/source. This is the next static-analysis input for `AllocateMemoryBlock`.
+2. Trace the 32 MiB block provenance, allocator initialization lifecycle, consumer families and pointer escapes. Do not hook the allocator before that evidence is complete.
+3. Only after the native adapter has a proven contract, integrate the BOTW guest bridge with the ZN Donor Host contract and add fail-closed host tests.
+4. Build and test the Donor-enabled NxNative executable independently of the slim IPA.
+5. Inspect the exact slim IPA shell (bundle ID, executable, architecture, entitlements, provisioning and signing compatibility), then build a separate slim-IPA-only packaging workflow. Do not add ROMFS or game data.
+6. Install and test on the iPhone 15 A16; require actual nonzero BOTW donor allocation telemetry, not merely a connected status.
+
+The slim IPA artifact found in Actions is evidence that a shell artifact exists, but it is not proof that it is the exact Drive file supplied by the user or that it can be safely re-signed with the available credentials. No IPA has been modified and no Donor-enabled BOTW build has been produced by this audit.
