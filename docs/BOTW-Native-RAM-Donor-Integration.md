@@ -316,3 +316,12 @@ The Actions artifact inventory was checked again before attempting any IPA packa
 6. Install and test on the iPhone 15 A16; require actual nonzero BOTW donor allocation telemetry, not merely a connected status.
 
 The slim IPA artifact found in Actions is evidence that a shell artifact exists, but it is not proof that it is the exact Drive file supplied by the user or that it can be safely re-signed with the available credentials. No IPA has been modified and no Donor-enabled BOTW build has been produced by this audit.
+
+
+### Complete Actions artifact inventory check (2026-12-07)
+
+The repository's Actions artifact index was paginated through all available results (184 artifacts across the returned pages). No artifact containing the BOTW SDK module was found; the only matching executable artifact is the previously recorded BOTW-ExeFS-main-v1114112. The SDK build ID remains known from the game profile, but its binary is not yet available in the repository's retained artifacts.
+
+The compatibility report artifact from run 47524442739 was downloaded and inspected. It explicitly reports NOT CONNECTED and confirms that the existing UE-only donor adapter cannot be treated as a BOTW adapter. This independently matches the source audit above.
+
+No source allocator hook or IPA change was made during this pass. The next required input is the exact SDK module from the matching BOTW 1.9.0 ExeFS (build ID 574284b40c06cf1821a44857939083be), or matching SDK symbols/source. The safest way to obtain it is a dedicated extraction workflow on this donor-integration branch that uploads only the SDK module as an audit artifact; it must not alter the protected no-bc branch or add game data to the slim IPA.
