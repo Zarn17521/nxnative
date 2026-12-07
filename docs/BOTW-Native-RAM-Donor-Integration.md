@@ -92,6 +92,45 @@ The required executable was found in the repository's existing Actions artifacts
 This confirms the correct main executable is now available for static analysis. It does **not** yet identify a safe allocator hook: allocation, free, realloc/move, thread-cache and CPU/GPU ownership paths still need to be traced from this image. The archive is an audit input only and must not be added to the requested slim IPA.
 
 
+## Matching main NSO: preliminary static inventory (2026-12-07)
+
+The recovered `main` NSO was decompressed for read-only inspection. Its NSO magic and embedded build ID match the profile. The decompressed segment sizes are:
+
+- Text: 22,682,724 bytes, virtual address `0x0`
+- Read-only data: 6,124,336 bytes, virtual address `0x15A2000`
+- Data: 2,327,000 bytes, virtual address `0x1B7A000`
+
+The executable's retained symbol/string inventory includes these Nintendo SDK allocator interfaces:
+
+- `nn::mem::StandardAllocator::Initialize` (two overloads)
+- `nn::mem::StandardAllocator::Allocate(size, alignment)`
+- `nn::mem::StandardAllocator::Allocate(size)`
+- `nn::mem::StandardAllocator::Free(pointer)`
+- `nn::mem::StandardAllocator::Reallocate(pointer, size)`
+- `nn::mem::StandardAllocator::Finalize`
+- `nn::lmem::CreateFrameHeap`, `AllocateFromFrameHeap`, and `DestroyFrameHeap`
+
+Other allocator families are also present in the image's symbol/string inventory:
+
+- `nv::SetGraphicsAllocator` and `nv::SetGraphicsDevtoolsAllocator`
+- `movie::SetAllocator`
+- Havok heap/free-list allocator types, including `hkContainerHeapAllocator` and `hkFreeListMemorySystem`
+
+### Interpretation and next checks
+
+This is a useful lead: the matching BOTW main image contains named Nintendo allocator APIs, including a StandardAllocator interface with explicit size/alignment, free and realloc operations. It is **not yet proof** that BOTW's long-lived EPD object heap uses this allocator, nor that its returned pointers can safely live outside the guest address-space mapping.
+
+Next, trace each candidate's code and call sites to establish:
+
+1. Which allocator instances are constructed and initialized, and which heaps/backing regions they own.
+2. Whether the StandardAllocator API is used by EPD gameplay objects, temporary/frame heaps, resource loading, audio, or graphics only.
+3. Whether every candidate allocation has matching Free/Reallocate behavior and how realloc failure preserves the old allocation.
+4. Whether pointers escape to guest-address-space APIs, NVN/graphics, audio pools, file/resource handles, or other systems.
+5. Whether allocator callbacks can be wrapped without changing pointer identity, alignment, thread-local caches, or shutdown order.
+
+Do not hook the graphics allocator, movie allocator, frame heaps, or StandardAllocator globally based only on these names. No production hook is enabled by this inventory.
+
+
 ## Ordered delivery plan and current gates
 
 The requested deliverable is a Donor-enabled **slim IPA shell only**. Do not package ROMFS, NSP, ExeFS, or other game data into that IPA. The previously edited IPA+ROMFS workflow is not the build path for this deliverable.
