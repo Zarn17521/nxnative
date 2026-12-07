@@ -73,3 +73,34 @@ Before writing a production adapter, the audit must produce all of the following
 5. A fallback-preserving interception point that can be disabled at runtime and cannot return a Donor pointer after a session disconnect.
 
 Until those facts are proven, the BOTW donor adapter remains disabled. This branch currently records an audit only; it does not yet change the executable, allocator, HUD, or IPA.
+
+
+## Ordered delivery plan and current gates
+
+The requested deliverable is a Donor-enabled **slim IPA shell only**. Do not package ROMFS, NSP, ExeFS, or other game data into that IPA. The previously edited IPA+ROMFS workflow is not the build path for this deliverable.
+
+| Order | Work item | State | Exit condition |
+|---|---|---|---|
+| 1 | Audit BOTW guest heap, alias, stack and GPU memory ownership | Done (source audit) | Keep SetHeapSize / g_heap / alias mapping unchanged |
+| 2 | Identify the exact BOTW EPD allocator in the matching executable | Blocked: executable required | Exact main image matches profile build ID `cd57b23fa4bbad65803d9788c01821ee`; unique allocation and free hooks identified |
+| 3 | Trace allocate / free / realloc / move / alignment / zeroing / thread-cache semantics | Not started; depends on 2 | Documented call graph and tests for all ownership paths |
+| 4 | Implement BOTW-only adapter with native fallback and runtime opt-in | Not started; depends on 3 | No donor pointer escapes after disconnect; all unknown/unsupported requests use original allocator |
+| 5 | Add host tests and BOTW binary-signature validation | Not started; depends on 4 | Positive fixture plus negative/wrong-build fixtures; CI green |
+| 6 | Integrate adapter with the existing ZN Donor bootstrap/session contract | Not started; depends on 4 | XPC handshake, map/release, disconnect and telemetry tests pass |
+| 7 | Add truthful in-game HUD telemetry | Not started for this branch | Connected status separate from bytes actually allocated; no fake Donated RAM |
+| 8 | Build a separate slim-IPA-only workflow | Blocked: exact IPA bytes and signing inputs required | Replaces only the compatible NxNative executable; preserves app metadata/resources and signs successfully |
+| 9 | Install and test on iPhone 15 A16 | Not started | App launches, BOTW loads, donor allocations are nonzero, fallback/disconnect and memory-pressure tests pass |
+
+### Required input to unblock steps 2–3
+
+The profile's build ID is known, but the source repository does not contain BOTW's proprietary main executable. The supplied Google Drive URL identifies the slim IPA shell, which the user has said contains no game data; it therefore cannot supply the BOTW main image needed for allocator reverse engineering.
+
+Provide the **matching BOTW 1.9.0 ExeFS `main.nso`** (or a legally obtained, user-supplied ExeFS/main executable package containing it) as an upload in this chat. The required build ID is `cd57b23fa4bbad65803d9788c01821ee`. Do not substitute a different update, a different region/build, the ROMFS image, or the slim IPA shell. The separate slim IPA file will also be needed as an upload if the Drive service account cannot retrieve it when the packaging stage begins.
+
+### Packaging safety
+
+The final IPA workflow must verify the input IPA's bundle identifier, executable name, architecture, minimum iOS version, entitlements and embedded provisioning profile before replacing anything. Replacing a signed executable invalidates the original code signature; the resulting app must be re-signed with compatible signing assets. If the required signing assets or matching bundle identity are unavailable, publish an unsigned build artifact only when explicitly requested, and do not label it installable.
+
+### Current honest status
+
+Steps 1 and the repository-side audit notes are complete. The adapter, donor-backed BOTW allocations, BOTW HUD telemetry, slim IPA artifact and device validation are **not complete**. No production allocator hook has been guessed or enabled. This is intentional: without the matching executable, writing offsets or selecting a C++ vtable would be unsafe.
