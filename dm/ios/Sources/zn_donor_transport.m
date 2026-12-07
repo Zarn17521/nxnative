@@ -180,15 +180,20 @@ void dm_zn_donor_transport_smoke_test(void) {
             }
         }
 
+        BOOL guestUnmapped = mapping == MAP_FAILED;
         if (mapping != MAP_FAILED) {
-            if (munmap(mapping, mappingSize) != 0) {
-                ok = NO; error = [NSString stringWithFormat:@"Guest munmap failed (%d); refusing release acknowledgement.", errno];
+            if (munmap(mapping, mappingSize) == 0) {
+                mapping = MAP_FAILED;
+                guestUnmapped = YES;
+            } else {
+                ok = NO;
+                guestUnmapped = NO;
+                error = [NSString stringWithFormat:@"Guest munmap failed (%d); refusing release acknowledgement.", errno];
             }
-            mapping = MAP_FAILED;
         }
         if (regionFD >= 0) { close(regionFD); regionFD = -1; }
 
-        if (regionID.length && session.length && mapping == MAP_FAILED) {
+        if (regionID.length && session.length && guestUnmapped) {
             dispatch_semaphore_t done = dispatch_semaphore_create(0);
             __block BOOL released = NO;
             __block NSString *why = nil;
