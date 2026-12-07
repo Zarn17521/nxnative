@@ -55,7 +55,8 @@ jobs:
           print(f"Runner temp free before download: {free:,} bytes")
           if free < (24 << 30):
               raise SystemExit("Less than 24 GiB free on runner; stopping before downloading the large IPA.")
-          result = gdown.download(id=file_id, output=str(destination), quiet=False, fuzzy=True)
+          # gdown 6.x removed the fuzzy argument; the file ID is already parsed above.
+          result = gdown.download(id=file_id, output=str(destination), quiet=False)
           if not result or not destination.is_file() or destination.stat().st_size == 0:
               raise SystemExit(
                   "Google Drive download failed. Set the file's General access to "
