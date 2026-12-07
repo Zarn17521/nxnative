@@ -84,6 +84,37 @@ jobs:
             google-auth \
             "backports.zstd; python_version < '3.14'"
 
+      - name: Resolve stable BOTW input cache key
+        id: botw-cache-key
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import os, re
+          from urllib.parse import urlparse, parse_qs
+          def drive_id(value):
+              value = value.strip()
+              parsed = urlparse(value)
+              ids = parse_qs(parsed.query).get("id", [])
+              if ids:
+                  return ids[0]
+              match = re.search(r"/file/d/([A-Za-z0-9_-]+)", value)
+              if match:
+                  return match.group(1)
+              if re.fullmatch(r"[A-Za-z0-9_-]{10,}", value):
+                  return value
+              raise SystemExit("Could not resolve stable Google Drive ID for BOTW cache key")
+          print("base_id=" + drive_id(os.environ["BASE_URL"]))
+          print("update_id=" + drive_id(os.environ["UPDATE_URL"]))
+          PY
+
+      - name: Restore cached BOTW base and update
+        id: botw-input-cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/botw-input
+          key: botw-input-v1-${{ env.GAME }}-${{ steps.botw-cache-key.outputs.base_id }}-${{ steps.botw-cache-key.outputs.update_id }}
+
       - name: Download BOTW base, update and prod.keys using Drive service account
         shell: bash
         run: |
@@ -150,8 +181,13 @@ jobs:
                   raise RuntimeError(f"Downloaded file is empty: {destination}")
 
           out = Path(os.environ["RUNNER_TEMP"]) / "botw-input"
-          download(os.environ["BASE_URL"], out / "base.nsp")
-          download(os.environ["UPDATE_URL"], out / "update.nsp")
+          # Reuse the restored cache. Only missing/empty inputs are downloaded.
+          for env_name, filename in (("BASE_URL", "base.nsp"), ("UPDATE_URL", "update.nsp")):
+              destination = out / filename
+              if destination.is_file() and destination.stat().st_size > 0:
+                  print(f"Using cached BOTW input: {filename} ({destination.stat().st_size} bytes)")
+              else:
+                  download(os.environ[env_name], destination)
 
           keys_b64 = os.environ.get("PROD_KEYS_B64", "").strip()
           keys_url = os.environ.get("KEYS_URL", "").strip()
