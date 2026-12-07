@@ -33,3 +33,15 @@ Target: `01007EF00011E000` (Breath of the Wild, Switch).
 ## Current decision
 
 The existing source does not yet establish a safe BOTW heap allocation/free contract. Therefore this branch intentionally contains no production allocator redirection. The next source-audit step is to trace the BOTW SDK memory APIs and the guest heap implementation before implementing an adapter. This is a fail-closed checkpoint, not a completed Donor integration.
+
+## Additional audit: guest memory is a fixed-address contract
+
+The existing `dm/host/hle_svc.c` implementation confirms why a generic heap redirect is unsafe:
+
+- `SetHeapSize` returns the single reserved `g_heap` base to the guest and changes only the accessible span with `mprotect`; shrinking calls `guest_release`, and regrowth may call `guest_zero`.
+- The heap is part of one contiguous guest address-space reservation. Guest heap bounds checks, direct guest reads/writes, and the application-pool accounting all depend on that address range.
+- `guest_release` has different semantics when `DM_GUEST_FILE` is enabled: it protects the range and punches sparse-file blocks; it does not transfer the storage to another allocator.
+- The alias region is mapped/unmapped as a separate high-churn region (the source comments report Zelda workloads around 0.5 GB/s). It has its own page bitmap, zeroing, device-shared tracking, and release behavior.
+- GPU-shared ranges are tracked separately because a Metal buffer may continue to own the old pages after guest unmap; reclaiming them prematurely can split CPU and GPU views.
+
+Therefore, a Donor pointer cannot simply be substituted for a BOTW guest-heap pointer or be returned by `SetHeapSize`. Any future adapter must intercept a verified BOTW engine-owned allocation API above this guest address-space layer, and must prove that the corresponding consumer accepts non-guest addresses and that all realloc/free/device-sharing paths preserve ownership. Until that evidence exists, the only safe behavior is the existing guest allocator with Donor disabled for BOTW.
