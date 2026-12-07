@@ -272,3 +272,22 @@ Selected caller contexts show this pool is not limited to one simple object shap
 ### Updated integration decision
 
 The pool is a plausible general-purpose object/storage allocator, not yet a proven BOTW gameplay heap suitable for external Donor pointers. The 32 MiB backing block owner, allocator initialization trigger, exact allocation families, and all pointer escape destinations remain unresolved. The adapter must not be implemented by substituting pointers at these wrappers until those are proven. Preserve the native allocator and fallback unchanged.
+
+
+## Cross-check against the BOTW profile and memory notes (2026-12-07)
+
+The current `no-bc` BOTW profile and game README were re-read as a cross-check against the main-NSO allocator investigation.
+
+- BOTW 1.9.0 is identified as SDK 20.5.22, with modules `main`, `subsdk0` and `sdk`; the profile build IDs are `main=cd57b23fa4bbad65803d9788c01821ee` and `sdk=574284b40c06cf1821a44857939083be`.
+- The README explicitly says the NPDM has no system resource and BOTW uses `SetHeapSize`, with the current 4 GiB guest layout: 256 MiB front, 256 MiB alias, 256 MiB stack, and the remaining guest heap. It also documents an SDK-wide 1 GiB-to-62 MiB node-area cut inherited from the same SDK build used by Tears of the Kingdom.
+- The README documents a separate model-resource/frame-heap path and GPU command-memory sizing, showing why a generic object pointer may have consumers with resource and GPU lifetimes.
+
+### Important clarification to the earlier 32 MiB finding
+
+The main-image setup routine calls `nn::os::AllocateMemoryBlock` for 32 MiB and passes the returned block to `StandardAllocator::Initialize`. This proves a separately obtained backing block for that allocator instance; it does **not** prove that the block is outside BOTW's guest heap or independent of the guest address-space mapping. Given the profile's `SetHeapSize` layout, the conservative interpretation is that the block may itself be allocated from the guest heap unless the SDK implementation and runtime mapping prove otherwise.
+
+Accordingly, the earlier phrase “rather than being simply the guest SetHeapSize base” must not be interpreted as “outside guest memory” or “safe to replace with cross-process Donor memory.” The pool is only separately allocated within the game's memory model; its address-space provenance remains unresolved.
+
+### Revised decision
+
+Do not implement a Donor substitution at the StandardAllocator wrappers on current evidence. First establish the semantics and backing source of `AllocateMemoryBlock` for SDK 20.5.22, trace the allocator's consumers, and prove that candidate objects can safely use non-guest pointers across all readers, writers, reallocations, frees, resource and GPU APIs. The profile's 4 GiB guest heap and alias region remain untouched.
