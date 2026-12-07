@@ -2,13 +2,16 @@ name: BOTW 1.9.0 SDK Module Audit (Donor Branch)
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - codex/botw-native-donor-integration
 
 permissions:
   contents: read
 
 jobs:
   build-botw-ipa:
-    name: Build Breath of the Wild iOS IPA
+    name: Extract and verify BOTW SDK module
     runs-on: xcode-27
     timeout-minutes: 360
     env:
