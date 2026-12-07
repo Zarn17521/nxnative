@@ -255,3 +255,20 @@ A fresh disassembly of the recovered NSO confirms the wrapper instruction sequen
 This makes the wrapper contract clearer, but it also exposes a significant integration risk: the existing Reallocate wrapper does not itself preserve the old allocation on failure or copy data. That behavior is delegated to the imported Nintendo SDK implementation. A Donor adapter must preserve that exact SDK contract and cannot safely replace only Allocate while leaving Reallocate/Free ownership split across pools.
 
 The 32 MiB pool is a separately-backed allocator instance and has a consistent wrapper-level allocate/reallocate/free family. Its owning subsystem and all consumers remain unidentified. No production changes are justified yet.
+
+
+### Caller-side allocation shape and corrected static counts (2026-12-07)
+
+A fresh full-text disassembly of the exact NSO was regenerated and selected caller contexts inspected.
+
+- The zeroing allocation wrapper at `0xeba0` is called directly 76 times.
+- The reallocation wrapper at `0xec10` is called directly 167 times in the regenerated disassembly (the earlier 165 count was an incomplete search and is superseded).
+- The aligned allocation wrapper at `0xec60` has two tail-branch forwarding sites (`0xe9428c` and `0x13e7428`); counting only direct `BL` instructions incorrectly reports zero.
+- The null-safe Free wrapper at `0x6f0` has 659 direct call sites.
+- The allocator setup routine at `0x710` has no direct `BL` caller in the text image; its invocation path may be indirect or established by initialization metadata. Its lifecycle/registration path is therefore still unknown.
+
+Selected caller contexts show this pool is not limited to one simple object shape: for example, call sites around `0x4d11ec` and `0x4d1424` request 48-byte zeroed records and then initialize reference-count/state fields; a call site around `0x4d4548` requests a 16-byte zeroed record. Another path around `0x4ce92c` grows an existing allocation using a computed byte count and only replaces the stored pointer after Reallocate returns non-null. This is consistent with dynamic container/object storage, but the stripped call graph does not identify the owning engine subsystem or prove the full set of pointer consumers.
+
+### Updated integration decision
+
+The pool is a plausible general-purpose object/storage allocator, not yet a proven BOTW gameplay heap suitable for external Donor pointers. The 32 MiB backing block owner, allocator initialization trigger, exact allocation families, and all pointer escape destinations remain unresolved. The adapter must not be implemented by substituting pointers at these wrappers until those are proven. Preserve the native allocator and fallback unchanged.
