@@ -186,3 +186,45 @@ The same RO string inventory includes `nn::lmem::CreateFrameHeap`, `AllocateFrom
 ### Next safe investigation
 
 Do not convert RO string offsets into hook offsets. The next step is to resolve the NSO's dynamic symbol/relocation metadata and map any defined symbols to executable addresses, then trace their callers and matching lifetime operations. If this image does not retain enough metadata for a reliable call graph, use a matching unstripped SDK/library build or an explicitly provided debug symbol package. Production adapter work remains blocked until this evidence exists.
+
+
+## Follow-up NSO dynamic-symbol and PLT call-site trace (2026-12-07)
+
+The MOD0 dynamic pointer was resolved and the ELF64 dynamic table parsed from the exact matching NSO. This is stronger evidence than the earlier RO string scan.
+
+### Dynamic import facts
+
+- `DT_SYMTAB`: VA `0x15b4f00`; `DT_STRTAB`: VA `0x15b7ed0`; `DT_STRSZ`: `0x5684`; `DT_SYMENT`: `0x18`.
+- The StandardAllocator dynamic symbols are undefined imports (`st_shndx = 0`, `st_value = 0`), not local code definitions in `main`.
+- The PLT relocation table has `DT_JMPREL = 0x15a8d98`, `DT_PLTRELSZ = 0x2b08`, and `DT_PLTREL = RELA`.
+- The imports resolve to these PLT slots:
+  - constructor: `0x15a02d0`
+  - `Initialize(backing,size,bool)`: `0x15a02e0`
+  - `Allocate(size,alignment)`: `0x15a02f0`
+  - `Free(pointer)`: `0x15a0300`
+  - `Allocate(size)`: `0x15a0310`
+  - `Reallocate(pointer,size)`: `0x15a0340`
+- The Free import is present in the PLT relocation table, but a direct `BL` to its PLT slot was not found in the disassembled text. It may be used as a callback/function pointer or through another indirection; its use has not been proven yet.
+
+### One concrete allocator setup path
+
+Static call-site tracing found a setup routine at text VA `0x710` which:
+
+1. Calls `nn::os::SetMemoryHeapSize(0xC3000000)` (the immediate is encoded as signed `-0x3d000000`).
+2. Calls `nn::os::AllocateMemoryBlock(&block, 0x02000000)` to obtain a 32 MiB block.
+3. Passes that block and the 32 MiB size to a helper at `0x750`.
+4. The helper constructs a `nn::mem::StandardAllocator` at global object VA `0x1db22e8`, then calls `Initialize(block, 32 MiB, false)`.
+
+This proves that this particular StandardAllocator instance is backed by a separately allocated 32 MiB memory block, rather than being simply the guest `SetHeapSize` base. It does **not** yet prove which subsystem owns the block, whether gameplay object pointers use it, or whether its allocation results can safely be mapped to a separate process's Donor region.
+
+### Wrapper behavior and usage counts in the disassembled image
+
+- A wrapper at `0xeba0` calls `StandardAllocator::Allocate(size)`; on success it clears the returned range with `memset`. It is directly called 76 times in the text image.
+- A wrapper at `0xec10` calls `StandardAllocator::Reallocate(pointer,size)`; it is directly called 165 times.
+- A wrapper at `0xec60` calls `StandardAllocator::Allocate(size,alignment)`; no direct `BL` callers were found in this pass.
+- The imported `Free(pointer)` has not yet been tied to a matching free wrapper/callback and deallocation call graph.
+- These counts are static direct-call counts in this exact main image, not runtime counts or proof of which engine subsystem is using the allocator.
+
+### Decision after this pass
+
+The investigation has now identified a real, separately-backed StandardAllocator instance and its initialization size, plus reallocation and zeroing-allocation wrapper call sites. This is a promising candidate, but the missing deallocation ownership path and subsystem/pointer-escape analysis are still hard blockers. Do not redirect this pool to Donor yet. Next trace the Free callback path, identify the 32 MiB block's owner and consumers, and verify whether returned pointers reach guest-address-space or graphics APIs.
