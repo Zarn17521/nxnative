@@ -22,6 +22,7 @@ jobs:
       KEYS_URL: ${{ secrets.BOTW_KEYS_URL }}
       GDRIVE_SERVICE_ACCOUNT_JSON: ${{ secrets.GDRIVE_SERVICE_ACCOUNT_JSON }}
       PROD_KEYS_B64: ${{ secrets.PROD_KEYS_B64 }}
+      DM_CLEAN_INPUT_PACKAGES: "1"
 
     steps:
       - name: Checkout dedicated BOTW Donor audit branch
