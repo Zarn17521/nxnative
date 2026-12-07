@@ -1,0 +1,86 @@
+name: BOTW Existing IPA Drive Access Check
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  inspect-drive-ipa:
+    runs-on: macos-latest
+    timeout-minutes: 180
+    env:
+      GDRIVE_SERVICE_ACCOUNT_JSON: ${{ secrets.GDRIVE_SERVICE_ACCOUNT_JSON }}
+      BOTW_IPA_FILE_ID: "1EMi7sRlXIZe8LbjljdQoAxuumOmQKs9O"
+    steps:
+      - name: Install Google Drive client
+        run: python3 -m pip install --user google-api-python-client google-auth
+
+      - name: Download and inspect existing BOTW IPA
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "$GDRIVE_SERVICE_ACCOUNT_JSON"
+          KEY="$RUNNER_TEMP/gdrive-service-account.json"
+          IPA="$RUNNER_TEMP/BOTW-existing.ipa"
+          REPORT="$RUNNER_TEMP/botw-ipa-inspection.txt"
+          printf '%s' "$GDRIVE_SERVICE_ACCOUNT_JSON" > "$KEY"
+          chmod 600 "$KEY"
+          python3 - "$KEY" "$IPA" "$BOTW_IPA_FILE_ID" "$REPORT" <<'PY'
+          import sys, os, zipfile
+          from pathlib import Path
+          from google.oauth2 import service_account
+          from googleapiclient.discovery import build
+          from googleapiclient.http import MediaIoBaseDownload
+
+          key, ipa, fid, report = sys.argv[1:]
+          creds = service_account.Credentials.from_service_account_file(
+              key, scopes=["https://www.googleapis.com/auth/drive.readonly"])
+          drive = build("drive", "v3", credentials=creds, cache_discovery=False)
+          meta = drive.files().get(
+              fileId=fid, fields="id,name,mimeType,size,capabilities(canDownload)",
+              supportsAllDrives=True).execute()
+          if meta.get("capabilities", {}).get("canDownload") is False:
+              raise SystemExit("FAIL: Service Account cannot download this Drive file.")
+          print("Drive file:", meta.get("name"), "size:", meta.get("size"))
+          request = drive.files().get_media(fileId=fid, supportsAllDrives=True)
+          with open(ipa, "wb") as out:
+              downloader = MediaIoBaseDownload(out, request, chunksize=32 * 1024 * 1024)
+              done = False
+              while not done:
+                  status, done = downloader.next_chunk(num_retries=5)
+                  if status:
+                      print(f"Download: {status.progress():.0%}")
+          p = Path(ipa)
+          if not p.is_file() or p.stat().st_size == 0:
+              raise SystemExit("FAIL: downloaded IPA is empty.")
+          if not zipfile.is_zipfile(ipa):
+              raise SystemExit("FAIL: downloaded file is not a valid ZIP/IPA.")
+          with zipfile.ZipFile(ipa) as z:
+              bad = z.testzip()
+              if bad:
+                  raise SystemExit(f"FAIL: corrupt IPA member: {bad}")
+              entries = z.infolist()
+              candidates = [x for x in entries if x.filename.lower().endswith("romfs.img")]
+              lines = [
+                  f"Drive name: {meta.get('name')}",
+                  f"Downloaded bytes: {p.stat().st_size}",
+                  f"ZIP entries: {len(entries)}",
+                  f"ROMFS candidates: {len(candidates)}",
+              ]
+              for item in candidates:
+                  lines.append(f"ROMFS: {item.filename} ({item.file_size} bytes)")
+              lines.append("IPA ZIP integrity: PASS")
+              Path(report).write_text("\n".join(lines) + "\n")
+              print("\n".join(lines))
+          PY
+          rm -f "$KEY" "$IPA"
+
+      - name: Upload inspection report
+        uses: actions/upload-artifact@v4
+        with:
+          name: BOTW-Existing-IPA-Inspection
+          path: ${{ runner.temp }}/botw-ipa-inspection.txt
+          if-no-files-found: error
+          retention-days: 7
