@@ -338,7 +338,7 @@ The SDK module was recovered from the successful dedicated audit workflow and an
 - Embedded Build ID: `574284b40c06cf1821a44857939083bee5716820000000000000000000000000`
 - Profile Build ID prefix: `574284b40c06cf1821a44857939083be`
 - Result: exact 16-byte Build ID match.
-- SHA-256 of extracted SDK NSO: `TO_BE_FILLED`
+- SHA-256 of extracted SDK NSO: `1d187f29784cd0af46e9e123fc2a62c77b3b07c5a39c8633d90d6c80de64e4ad`
 
 ### SDK dynamic symbol resolution
 
