@@ -403,3 +403,21 @@ The SDK also exposes `MemoryHeapManager::SetHeapSize`, and the main NSO setup pa
 This closes the “where does the 32 MiB block come from?” audit gate at the SDK allocator level: it comes from the process-global MemoryHeapManager free list. It therefore remains inside the game's own managed memory range and is **not a valid target for direct Donor pointer substitution**. Do not redirect this StandardAllocator's arena or its returned pointers to the ZN Donor pool.
 
 The next useful target is not the SDK's global memory-block allocator. It is a separately proven engine-owned allocation family whose consumers accept an external pointer and whose lifetime is fully isolated from the guest heap. Continue classifying main-image callers and pointer escapes; no production hook is enabled.
+
+
+### Clarification: possible Donor arena adapter versus unsafe pointer redirection
+
+The SDK manager audit rejects treating the 32 MiB `AllocateMemoryBlock` result as already-shared or external memory. It does **not** rule out a different design: the Donor bridge may provide a mapped region inside the BOTW guest process, and that region could potentially be supplied as the backing arena to `StandardAllocator::Initialize`.
+
+That would be an **arena substitution at initialization**, not replacing individual allocation return values and not returning host-process pointers to BOTW. It remains only a candidate until all conditions below are proven:
+
+- The Donor region is mapped into the same LiveProcess address space in which BOTW executes, with stable address and read/write permissions for the entire arena lifetime.
+- The StandardAllocator's full consumer set treats returned pointers as ordinary CPU pointers and does not require membership in the SDK MemoryHeapManager range.
+- No returned object is passed to NVN/graphics, audio memory-pool attachment, DMA, or other APIs that require SDK-owned or specially aligned memory.
+- The allocator's reallocate/free/finalize paths remain entirely inside that arena, and the original 32 MiB memory block is not also released or reused.
+- The Donor session cannot disconnect or unmap the arena while any BOTW allocation remains live; shutdown and pressure behavior must fail closed.
+- The donor pool can provide the complete required arena size plus management overhead. The current host/guest integration's 16 MiB initial pool is smaller than BOTW's observed 32 MiB arena and cannot satisfy this request as configured.
+
+The main NSO's retained diagnostic strings include heap types `NinStandardAllocatorHeap`, `ExpHeap`, `FrameHeap` and `DualFrameHeap`, and BOTW registers separate graphics allocator callbacks. These names identify additional allocator families but do not by themselves establish their consumers or pointer-safety contracts.
+
+**Current implementation choice:** do not patch any allocator yet. Continue with call-site/consumer classification for the StandardAllocator arena, then assess whether a full-arena Donor mapping can be safely wired at the initialization site. This is a more precise candidate than per-allocation pointer substitution, but it is not yet approved for production.
