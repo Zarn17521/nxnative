@@ -1,0 +1,156 @@
+name: Skyward Sword HD Myanmar RomFS Scan
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  scan:
+    runs-on: macos-15
+    timeout-minutes: 360
+    env:
+      GAME: "01002DA013484000"
+      BASE_URL: ${{ secrets.SSHD_BASE_URL }}
+      KEYS_URL: ${{ secrets.SSHD_KEYS_URL }}
+      GDRIVE_SERVICE_ACCOUNT_JSON: ${{ secrets.GDRIVE_SERVICE_ACCOUNT_JSON }}
+    steps:
+      - name: Checkout localization branch
+        uses: actions/checkout@v4
+        with:
+          ref: codex/skyward-sword-hd-myanmar-unicode
+          persist-credentials: false
+
+      - name: Validate secrets and install Python tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "$BASE_URL"
+          test -n "$KEYS_URL"
+          test -n "$GDRIVE_SERVICE_ACCOUNT_JSON"
+          python3 -m venv "$RUNNER_TEMP/venv"
+          source "$RUNNER_TEMP/venv/bin/activate"
+          python -m pip install --upgrade pip
+          python -m pip install google-api-python-client google-auth
+
+      - name: Download private NSP and keys from Drive
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/input" "$RUNNER_TEMP/keys"
+          export GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/drive.json"
+          printf '%s' "$GDRIVE_SERVICE_ACCOUNT_JSON" > "$GOOGLE_APPLICATION_CREDENTIALS"
+          chmod 600 "$GOOGLE_APPLICATION_CREDENTIALS"
+          source "$RUNNER_TEMP/venv/bin/activate"
+          python3 - <<'PY'
+          import os, re
+          from pathlib import Path
+          from urllib.parse import urlparse, parse_qs
+          from google.oauth2 import service_account
+          from googleapiclient.discovery import build
+          from googleapiclient.http import MediaIoBaseDownload
+
+          creds = service_account.Credentials.from_service_account_file(
+              os.environ["GOOGLE_APPLICATION_CREDENTIALS"],
+              scopes=["https://www.googleapis.com/auth/drive.readonly"])
+          drive = build("drive", "v3", credentials=creds, cache_discovery=False)
+
+          def file_id(value):
+              value = value.strip()
+              q = parse_qs(urlparse(value).query)
+              if q.get("id"): return q["id"][0]
+              m = re.search(r"/file/d/([A-Za-z0-9_-]+)", value)
+              if m: return m.group(1)
+              if re.fullmatch(r"[A-Za-z0-9_-]{10,}", value): return value
+              raise ValueError("Invalid Drive file URL or ID")
+
+          def download(url, dest):
+              fid = file_id(url)
+              meta = drive.files().get(fileId=fid, fields="id,name,size,mimeType,capabilities(canDownload)", supportsAllDrives=True).execute()
+              if meta.get("capabilities", {}).get("canDownload") is False:
+                  raise RuntimeError("Drive file is not downloadable by the configured service account")
+              print("Downloading:", meta.get("name", "file"))
+              req = drive.files().get_media(fileId=fid, supportsAllDrives=True)
+              with open(dest, "wb") as out:
+                  dl = MediaIoBaseDownload(out, req, chunksize=64 * 1024 * 1024)
+                  done = False
+                  while not done:
+                      status, done = dl.next_chunk(num_retries=5)
+                      if status: print(f"{dest.name}: {status.progress():.0%}")
+              if not dest.is_file() or dest.stat().st_size == 0: raise RuntimeError("Empty download")
+
+          root = Path(os.environ["RUNNER_TEMP"])
+          download(os.environ["BASE_URL"], root / "input" / "base.nsp")
+          download(os.environ["KEYS_URL"], root / "keys" / "prod.keys")
+          PY
+
+      - name: Verify game identity and extract RomFS image
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -x dm/tools/nx_extract_bin/nx_extract
+          mkdir -p "$RUNNER_TEMP/extracted"
+          dm/tools/nx_extract_bin/nx_extract "$RUNNER_TEMP/keys/prod.keys" "$RUNNER_TEMP/input/base.nsp" - "$RUNNER_TEMP/extracted" --romfs-image
+          test -s "$RUNNER_TEMP/extracted/RomFS.img"
+          python3 - <<'PY'
+          import sys
+          from pathlib import Path
+          sys.path.insert(0, "dm/tools")
+          import romfs
+          image = romfs.Image(Path(__import__("os").environ["RUNNER_TEMP"]) / "extracted" / "RomFS.img")
+          root = image.entry(0)
+          print("RomFS image index valid; entries:", image.count)
+          PY
+
+      - name: Create metadata-only Myanmar text and font inventory
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json, os, sys
+          from pathlib import Path
+          sys.path.insert(0, "dm/tools")
+          import romfs
+
+          img = Path(os.environ["RUNNER_TEMP"]) / "extracted" / "RomFS.img"
+          image = romfs.Image(img)
+          rows = []
+          magic = {
+              b"MsgStdBn": "MSBT", b"MsgFlwBn": "MSBF", b"SARC": "SARC",
+              b"Yaz0": "Yaz0", b"FLYT": "FLYT", b"FLIM": "FLIM",
+              b"FFNT": "FFNT", b"RFNT": "RFNT", b"FRES": "FRES",
+              b"BFNT": "BFNT", b"CFNT": "CFNT", b"CTPK": "CTPK",
+          }
+          text_ext = {".msbt", ".msbf", ".bmg", ".bfmsg", ".msg", ".txt", ".xml", ".json", ".csv"}
+          font_ext = {".brfnt", ".bffnt", ".bcfnt", ".bfnt", ".ttf", ".otf", ".fnt"}
+          def visit(parent, index):
+              for name, child in image.children(index):
+                  rel = f"{parent}/{name}" if parent else name
+                  a, size, no, nl, is_file, flags = image.entry(child)
+                  if not is_file:
+                      visit(rel, child)
+                      continue
+                  suffix = Path(name).suffix.lower()
+                  with romfs.open(str(img) + "/" + rel, "rb") as f:
+                      head = f.read(32)
+                  sig = next((label for key, label in magic.items() if head.startswith(key)), None)
+                  if suffix in font_ext or (sig and sig in {"FFNT","RFNT","BFNT","CFNT"}): kind = "font_candidate"
+                  elif suffix in text_ext or sig in {"MSBT","MSBF"}: kind = "text_candidate"
+                  elif suffix in {".pack",".arc",".sarc",".szs",".szp",".bin",".dat",".bfres"} or sig in {"SARC","Yaz0"}: kind = "archive_candidate"
+                  else: kind = "other"
+                  rows.append({"path": rel, "size": size, "extension": suffix, "kind": kind, "magic": sig, "header_hex": head[:16].hex()})
+          visit("", 0)
+          counts = {k: sum(r["kind"] == k for r in rows) for k in ("text_candidate","font_candidate","archive_candidate","other")}
+          out = Path(os.environ["RUNNER_TEMP"]) / "skyward-myanmar-scan.json"
+          out.write_text(json.dumps({"schema_version":1,"game":"The Legend of Zelda: Skyward Sword HD","title_id":"01002DA013484000","note":"Metadata only; no game asset contents are included.","file_count":len(rows),"counts":counts,"files":rows}, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+          print(json.dumps({"file_count":len(rows),"counts":counts}, ensure_ascii=False))
+          PY
+
+      - name: Upload metadata report only
+        uses: actions/upload-artifact@v4
+        with:
+          name: Skyward-Sword-HD-Myanmar-Metadata-Scan
+          path: ${{ runner.temp }}/skyward-myanmar-scan.json
+          if-no-files-found: error
+          retention-days: 7
