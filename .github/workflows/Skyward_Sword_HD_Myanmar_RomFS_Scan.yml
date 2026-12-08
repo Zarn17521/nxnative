@@ -91,7 +91,7 @@ jobs:
           set -euo pipefail
           test -x dm/tools/nx_extract_bin/nx_extract
           mkdir -p "$RUNNER_TEMP/extracted"
-          dm/tools/nx_extract_bin/nx_extract "$RUNNER_TEMP/keys/prod.keys" "$RUNNER_TEMP/input/base.nsp" - "$RUNNER_TEMP/extracted" --romfs-image
+          dm/tools/nx_extract_bin/nx_extract "$RUNNER_TEMP/keys/prod.keys" "$RUNNER_TEMP/input/base.nsp" - "$RUNNER_TEMP/extracted" --romfs-image --app "$GAME"
           test -s "$RUNNER_TEMP/extracted/RomFS.img"
           python3 - <<'PY'
           import sys
