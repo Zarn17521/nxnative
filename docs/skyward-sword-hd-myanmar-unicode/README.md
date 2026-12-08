@@ -1,0 +1,54 @@
+# Skyward Sword HD — Myanmar Unicode Localization
+
+Target game: The Legend of Zelda: Skyward Sword HD
+Base title ID: `01002DA013484000`
+Update title ID: `01002DA013484800`
+Target device: iPhone 15 (A16)
+Existing runtime profile: update 1.0.1 / package v65536, Docked Mode, render scale 1.0x, 60 FPS target, No-BC ASTC.
+
+## Goal
+
+Produce a complete, natural Burmese localization using Myanmar Unicode. Translation quality is a release requirement: correct spelling and orthography, faithful meaning, consistent terminology, and readable in-game presentation.
+
+This branch starts from the existing `no-bc` runtime profile. Localization work must remain an overlay/tooling change where possible; do not alter the protected game profile or runtime settings merely to add text.
+
+## Quality gates
+
+1. **Asset discovery:** inspect the user's legally obtained game dump locally; identify message archives, message-table format, locale selection, font resources, glyph encoding, and control tags. Do not assume the format from the file extension or from another Zelda title.
+2. **Unicode feasibility:** verify actual Myanmar glyph coverage and shaping in the game's renderer. UTF-8/UTF-16 encoding alone does not guarantee correct Myanmar rendering. Test stacked consonants, kinzi, medials, vowel signs, asat, punctuation, and mixed Latin/controller glyphs.
+3. **Extraction:** preserve archive paths, message IDs, source text, control codes, placeholders, and ordering. Never rewrite IDs or strip runtime tags.
+4. **Translation:** maintain a key-based catalog with source text, Burmese text, context, and review status. Use a consistent glossary for characters, places, items, abilities, quests, and UI terms.
+5. **Proofreading:** perform a separate Burmese spelling/grammar pass and a meaning/context pass. Flag ambiguous lines rather than guessing.
+6. **In-game QA:** verify glyph shaping, line breaks, text-box fit, menus, dialogue, quest descriptions, item names, and controller prompts on device.
+
+## Initial Myanmar Unicode test set
+
+Use original test strings, not extracted game dialogue:
+
+- မြန်မာစာ
+- ကောင်းကင်
+- ကြိုးစားပါ
+- ကျေးဇူးတင်ပါတယ်
+- မြှား၊ ဓား၊ ဒိုင်း
+- ကင်ဇီ၊ ဗျည်းတွဲ၊ သရ/အသတ် စမ်းသပ်မှု
+
+The test must include combining marks and stacked forms at the game's real font size and UI scale.
+
+## Repository and data rules
+
+- Keep copyrighted game archives, extracted RomFS files, Nintendo fonts, and other proprietary assets out of Git.
+- Commit only original tools, documentation, and translation material that is appropriate to distribute.
+- Keep user-provided game data local/private; do not ask the user to publish it.
+- Do not claim the font pipeline, full translation, IPA, or iPhone runtime is complete until each has been built and tested.
+
+## Current status
+
+- Existing Skyward Sword HD profile inspected: `dm/games/01002DA013484000/`.
+- Profile identifies update 1.0.1, package v65536, NVN, and includes `.brfnt` among stored file extensions.
+- The profile README documents Mac testing only; iPhone 15 A16 gameplay remains unverified.
+- Message archive paths, message-table format, locale behavior, and Myanmar glyph shaping have **not** yet been verified.
+- No translated game assets or localized IPA have been produced.
+
+## Next engineering step
+
+Inspect a small, privately held sample of the Skyward Sword HD RomFS and enumerate candidate message/font resources. Determine the real message format and whether the current renderer can shape Myanmar Unicode before beginning bulk translation.
