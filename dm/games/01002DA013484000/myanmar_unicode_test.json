@@ -1,0 +1,43 @@
+{
+  "schema_version": 1,
+  "locale": "my-MM",
+  "encoding": "UTF-8",
+  "purpose": "Original Myanmar Unicode renderer test strings; not game dialogue.",
+  "tests": [
+    {
+      "id": "my_basic_001",
+      "text": "မြန်မာစာ",
+      "checks": ["basic_consonants", "vowel_signs"]
+    },
+    {
+      "id": "my_stack_001",
+      "text": "ကျေးဇူးတင်ပါတယ်",
+      "checks": ["stacked_consonants", "vowel_order", "medials"]
+    },
+    {
+      "id": "my_kinzi_001",
+      "text": "ကင်ဇီ",
+      "checks": ["kinzi", "anusvara"]
+    },
+    {
+      "id": "my_medial_001",
+      "text": "ကြိုးစားပါ",
+      "checks": ["medial_ya", "vowel_signs", "asat"]
+    },
+    {
+      "id": "my_ui_001",
+      "text": "ဆက်လက်ရန်",
+      "checks": ["ui_label_fit", "line_width"]
+    },
+    {
+      "id": "my_mixed_001",
+      "text": "A ခလုတ်ကို နှိပ်ပါ",
+      "checks": ["latin_myanmar_mixed", "controller_prompt"]
+    },
+    {
+      "id": "my_punctuation_001",
+      "text": "မြှား၊ ဓား၊ ဒိုင်း။",
+      "checks": ["myanmar_punctuation", "stacked_consonants"]
+    }
+  ]
+}
