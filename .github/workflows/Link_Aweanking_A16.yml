@@ -1,6 +1,16 @@
 name: Zelda Link's Awakening No-BC 60FPS Selectable HDR IPA
 on:
   workflow_dispatch:
+    inputs:
+      render_scale:
+        description: 'Render scale for the A16 performance test'
+        required: true
+        type: choice
+        default: '0.625'
+        options:
+          - '0.5'
+          - '0.625'
+          - '0.75'
 permissions:
   contents: read
 jobs:
@@ -14,6 +24,7 @@ jobs:
       BASE_URL: ${{ secrets.ZELDA_BASE_URL }}
       UPDATE_URL: ${{ secrets.ZELDA_UPDATE_URL }}
       KEYS_URL: ${{ secrets.ZELDA_KEYS_URL }}
+      RENDER_SCALE: ${{ inputs.render_scale }}
     steps:
       - name: Checkout No-BC branch
         uses: actions/checkout@v4
@@ -82,14 +93,18 @@ jobs:
           test -s "$RUNNER_TEMP/zelda-input/base.nsp"
           test -s "$RUNNER_TEMP/zelda-input/update.nsp"
           test -s "$RUNNER_TEMP/zelda-keys/prod.keys"
-      - name: Configure No-BC (BC1) and Render Scale 0.75
+      - name: Configure No-BC (BC1) and selected Render Scale
         shell: bash
         run: |
           set -euo pipefail
-          cat > "$RUNNER_TEMP/zelda-env.txt" <<'EOF'
-          DM_NO_BC_ASTC=bc1
-          DM_RENDER_SCALE=0.75
-          EOF
+          case "$RENDER_SCALE" in
+            0.5|0.625|0.75) ;;
+            *) echo "Unsupported render scale: $RENDER_SCALE" >&2; exit 1 ;;
+          esac
+          {
+            echo 'DM_NO_BC_ASTC=bc1'
+            echo "DM_RENDER_SCALE=$RENDER_SCALE"
+          } > "$RUNNER_TEMP/zelda-env.txt"
           cat "$RUNNER_TEMP/zelda-env.txt"
       - name: Build IPA from No-BC source
         shell: bash
@@ -119,7 +134,7 @@ jobs:
           test -s "$ENV_FILE"
           test "$(grep -c '^[^#[:space:]]' "$ENV_FILE")" -eq 2
           grep -qx 'DM_NO_BC_ASTC=bc1' "$ENV_FILE"
-          grep -qx 'DM_RENDER_SCALE=0.75' "$ENV_FILE"
+          grep -qx "DM_RENDER_SCALE=$RENDER_SCALE" "$ENV_FILE"
           if grep -Eq '^DM_(OPMODE|SHOW_FPS|HDR|FPS_TARGET)=' "$ENV_FILE"; then
             echo "Unexpected launcher setting found in env.txt" >&2
             exit 1
@@ -130,12 +145,12 @@ jobs:
           grep -q '^# RENDER_SCALE' "$FIX" || { echo "render scale stub not installed" >&2; exit 1; }
           echo "IPA verification passed."
           echo "No-BC ASTC: BC1"
-          echo "Render Scale: 0.75 (stub main+0x102376c)"
+          echo "Render Scale: $RENDER_SCALE (stub main+0x102376c)"
           echo "Console mode, FPS target, FPS counter and HDR remain launcher-controlled."
       - name: Upload IPA artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Zelda-Links-Awakening-NoBC-BC1-RenderScale
+          name: Zelda-Links-Awakening-NoBC-BC1-Scale-${{ inputs.render_scale }}
           path: ${{ runner.temp }}/zelda-input/ZeldaLinksAwakening.ipa
           if-no-files-found: error
           compression-level: 0
