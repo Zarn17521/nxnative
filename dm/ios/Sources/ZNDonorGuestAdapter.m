@@ -117,7 +117,7 @@ void ZNNxDonorGuestAdapterStart(void) {
                                    minimumBytes:probeBytes
                                   preferredBytes:probeBytes
                                       alignment:4096
-                                         purpose:@"nxnative-guest-bootstrap-512mb"
+                                         purpose:@"nxnative-guest-heap-backing-512mb"
                                            reply:^(BOOL accepted, NSString *identifier, NSString *path,
                                                    uint64_t bytes, NSString *errorMessage) {
                 regionAccepted = accepted;
