@@ -22,8 +22,8 @@ def probe(data):
         raise ValueError("unknown MSBT byte-order mark")
     order, endian = BOMS[bom]
     encoding_id = data[10]
-    section_count = struct.unpack_from(order + "H", data, 0x0E)[0]
-    declared_size = struct.unpack_from(order + "I", data, 0x10)[0]
+    section_count = struct.unpack_from(order + "H", data, 0x0C)[0]
+    declared_size = struct.unpack_from(order + "I", data, 0x0E)[0]
     if section_count > 256:
         raise ValueError("unreasonable MSBT section count")
     if declared_size and declared_size > len(data):
@@ -69,7 +69,7 @@ def self_test():
     header[:8] = MAGIC
     header[8:10] = b"\xfe\xff"
     header[10] = 1
-    struct.pack_into(">H", header, 0x0E, 1)
+    struct.pack_into(">H", header, 0x0C, 1)
     section = b"TXT2" + struct.pack(">I", 4) + bytes(8) + struct.pack(">I", 0)
     sample = bytes(header) + section
     result = probe(sample)
