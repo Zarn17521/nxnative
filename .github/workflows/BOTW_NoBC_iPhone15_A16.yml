@@ -265,11 +265,75 @@ jobs:
           df -h /
           df -Pk "$RUNNER_TEMP"
 
-      - name: Upload BOTW IPA artifact
+      - name: Split BOTW IPA into four verified parts
+        shell: bash
+        run: |
+          set -euo pipefail
+          IPA="$RUNNER_TEMP/botw-input/ZeldaBreathOfTheWild.ipa"
+          OUT="$RUNNER_TEMP/botw-ipa-parts"
+          test -s "$IPA"
+          mkdir -p "$OUT"
+          python3 - "$IPA" "$OUT" <<'PY'
+          import hashlib
+          import sys
+          from pathlib import Path
+
+          source = Path(sys.argv[1])
+          out = Path(sys.argv[2])
+          data_size = source.stat().st_size
+          part_size = (data_size + 3) // 4
+          with source.open("rb") as src:
+              for index in range(4):
+                  chunk = src.read(part_size)
+                  if not chunk:
+                      raise SystemExit(f"Part {index + 1} is unexpectedly empty.")
+                  (out / f"BOTW-NoBC-iPhone15-A16.part{index + 1}-of-4").write_bytes(chunk)
+
+          parts = sorted(out.glob("BOTW-NoBC-iPhone15-A16.part*-of-4"))
+          digest = hashlib.sha256()
+          total = 0
+          for part in parts:
+              block = part.read_bytes()
+              digest.update(block)
+              total += len(block)
+              print(f"{part.name}: {len(block)} bytes")
+          if len(parts) != 4 or total != data_size or digest.hexdigest() != hashlib.sha256(source.read_bytes()).hexdigest():
+              raise SystemExit("Four-part split verification failed.")
+          print(f"Four parts verified; total={total} bytes.")
+          PY
+
+      - name: Upload BOTW IPA part 1 of 4
         uses: actions/upload-artifact@v4
         with:
-          name: BOTW-NoBC-iPhone15-A16-HDR-60FPS
-          path: ${{ runner.temp }}/botw-input/ZeldaBreathOfTheWild.ipa
+          name: BOTW-NoBC-iPhone15-A16-Part-1-of-4
+          path: ${{ runner.temp }}/botw-ipa-parts/BOTW-NoBC-iPhone15-A16.part1-of-4
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+
+      - name: Upload BOTW IPA part 2 of 4
+        uses: actions/upload-artifact@v4
+        with:
+          name: BOTW-NoBC-iPhone15-A16-Part-2-of-4
+          path: ${{ runner.temp }}/botw-ipa-parts/BOTW-NoBC-iPhone15-A16.part2-of-4
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+
+      - name: Upload BOTW IPA part 3 of 4
+        uses: actions/upload-artifact@v4
+        with:
+          name: BOTW-NoBC-iPhone15-A16-Part-3-of-4
+          path: ${{ runner.temp }}/botw-ipa-parts/BOTW-NoBC-iPhone15-A16.part3-of-4
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+
+      - name: Upload BOTW IPA part 4 of 4
+        uses: actions/upload-artifact@v4
+        with:
+          name: BOTW-NoBC-iPhone15-A16-Part-4-of-4
+          path: ${{ runner.temp }}/botw-ipa-parts/BOTW-NoBC-iPhone15-A16.part4-of-4
           if-no-files-found: error
           compression-level: 0
           retention-days: 14
