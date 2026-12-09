@@ -147,6 +147,22 @@ jobs:
           print(json.dumps({"file_count":len(rows),"counts":counts}, ensure_ascii=False))
           PY
 
+      - name: Run recursive U8 archive scan
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 dm/tools/skyward_arc_scan.py \
+            --romfs-image "$RUNNER_TEMP/extracted/RomFS.img" \
+            --output "$RUNNER_TEMP/skyward-myanmar-deep-scan.json"
+
+      - name: Upload recursive archive scan report
+        uses: actions/upload-artifact@v4
+        with:
+          name: Skyward-Sword-HD-Myanmar-Deep-Scan
+          path: ${{ runner.temp }}/skyward-myanmar-deep-scan.json
+          if-no-files-found: error
+          retention-days: 7
+
       - name: Upload metadata report only
         uses: actions/upload-artifact@v4
         with:
