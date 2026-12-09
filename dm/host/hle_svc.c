@@ -485,6 +485,36 @@ void *dm_guest_donor_attach(int fd, size_t size) {
     return g_heap;
 }
 
+int dm_guest_donor_detach(void) {
+    int donorFD = atomic_load(&g_donor_heap_fd);
+    size_t donorSize = atomic_load(&g_donor_heap_size);
+    if (donorFD < 0) return 1;
+    if (!g_gf_n || atomic_load(&g_heap_cur) || g_heap_seen) return 0;
+    uintptr_t lo = (uintptr_t)g_heap, hi = lo + donorSize;
+    while (lo < hi) {
+        size_t offset = lo - (uintptr_t)g_as;
+        size_t fileIndex = offset / g_gf_chunk;
+        size_t fileOffset = offset - fileIndex * g_gf_chunk;
+        if (fileIndex >= (size_t)g_gf_n) return 0;
+        size_t fileSize = fileIndex == (size_t)g_gf_n - 1
+            ? g_reserve - fileIndex * g_gf_chunk : g_gf_chunk;
+        size_t length = hi - lo < fileSize - fileOffset ? hi - lo : fileSize - fileOffset;
+        void *restored = mmap((void *)lo, length, PROT_NONE, MAP_SHARED | MAP_FIXED,
+                              g_gf_tab[fileIndex], (off_t)fileOffset);
+        if (restored != (void *)lo) {
+            LOG("[RED] ZN Donor detach could not restore guest-file mapping at %p+%#zx (errno %d)",
+                (void *)lo, length, errno);
+            return 0;
+        }
+        lo += length;
+    }
+    atomic_store(&g_donor_heap_size, 0);
+    atomic_store(&g_donor_heap_fd, -1);
+    close(donorFD);
+    LOG("[mem] ZN Donor heap window detached before guest heap startup");
+    return 1;
+}
+
 // Application memory pool = the 3285 MB the Switch (4 GB model) gives applications. At startup (main+0x1b66160) the game sets the whole total reported by QueryMemoryInfo as the heap, retrying with 2 MB less on failure,
 // and hands the whole block to its own StandardAllocator (main+0x32137a0) -- so heap size = pool − image footprint, it has only as much as the host reports.
 // Previously 3 GB was reported here and SetHeapSize never failed: the heap was about 150 MB smaller than on the real device, at the run entry peak the main heap had only about 18 MB left, and under high local load a timing shift made a 128 KB request return null,
