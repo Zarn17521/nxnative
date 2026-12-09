@@ -15,6 +15,7 @@ jobs:
       BASE_URL: ${{ secrets.SSHD_BASE_URL }}
       KEYS_URL: ${{ secrets.SSHD_KEYS_URL }}
       GDRIVE_SERVICE_ACCOUNT_JSON: ${{ secrets.GDRIVE_SERVICE_ACCOUNT_JSON }}
+      SSHD_EXPORT_FOLDER_ID: ${{ secrets.SSHD_EXPORT_FOLDER_ID }}
     steps:
       - name: Checkout localization branch
         uses: actions/checkout@v4
@@ -29,6 +30,7 @@ jobs:
           test -n "$BASE_URL"
           test -n "$KEYS_URL"
           test -n "$GDRIVE_SERVICE_ACCOUNT_JSON"
+          test -n "$SSHD_EXPORT_FOLDER_ID"
           python3 -m venv "$RUNNER_TEMP/venv"
           source "$RUNNER_TEMP/venv/bin/activate"
           python -m pip install --upgrade pip
@@ -152,6 +154,7 @@ jobs:
         run: |
           set -euo pipefail
           python3 dm/tools/skyward_msbt_probe.py --self-test
+          python3 dm/tools/skyward_msbt_extract.py --self-test
 
       - name: Run recursive U8 archive scan
         shell: bash
@@ -159,7 +162,41 @@ jobs:
           set -euo pipefail
           python3 dm/tools/skyward_arc_scan.py \
             --romfs-image "$RUNNER_TEMP/extracted/RomFS.img" \
-            --output "$RUNNER_TEMP/skyward-myanmar-deep-scan.json"
+            --output "$RUNNER_TEMP/skyward-myanmar-deep-scan.json" \\
+            --extract-locale US \\
+            --extract-output "$RUNNER_TEMP/skyward-us-strings.jsonl"
+
+
+      - name: Upload extracted US English strings to private Google Drive
+        shell: bash
+        run: |
+          set -euo pipefail
+          source "$RUNNER_TEMP/venv/bin/activate"
+          export GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/drive.json"
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          from google.oauth2 import service_account
+          from googleapiclient.discovery import build
+          from googleapiclient.http import MediaFileUpload
+
+          creds = service_account.Credentials.from_service_account_file(
+              os.environ["GOOGLE_APPLICATION_CREDENTIALS"],
+              scopes=["https://www.googleapis.com/auth/drive.file"])
+          drive = build("drive", "v3", credentials=creds, cache_discovery=False)
+          source = Path(os.environ["RUNNER_TEMP"]) / "skyward-us-strings.jsonl"
+          if not source.is_file() or source.stat().st_size == 0:
+              raise RuntimeError("No US English MSBT extraction was produced")
+          body = {
+              "name": f"Skyward-Sword-HD-US-MSBT-Run-{os.environ['GITHUB_RUN_NUMBER']}.jsonl",
+              "mimeType": "application/x-ndjson",
+              "parents": [os.environ["SSHD_EXPORT_FOLDER_ID"]],
+              "description": "Private extraction for personal Myanmar localization. Contains source game text; do not share publicly."
+          }
+          media = MediaFileUpload(str(source), mimetype="application/x-ndjson", resumable=True)
+          result = drive.files().create(body=body, media_body=media, fields="id,name,size", supportsAllDrives=True).execute()
+          print("Private Drive upload complete:", result.get("name"), "bytes:", result.get("size"))
+          PY
 
       - name: Upload recursive archive scan report
         uses: actions/upload-artifact@v4
