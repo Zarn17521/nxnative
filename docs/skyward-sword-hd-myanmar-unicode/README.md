@@ -50,6 +50,7 @@ The test must include combining marks and stacked forms at the game's real font 
 - The scan extracted exactly **8,103 English `en_US` records** (7,009 nonblank and 1,094 blank) from `US/Object/en_US`; Spanish and French locale records are excluded.
 - Scan summary: 1,624 MSBT files, 0 MSBT probe errors, 0 unparsed archives, and 0 scan errors. Candidate inventory: 2,744 text, 3 font, 997 layout, and 1,709 image candidates.
 - This verifies archive/MSBT extraction and locale filtering only. Myanmar glyph coverage/shaping, line wrapping, and in-game rendering remain unverified.
+- Draft action/UI glossary added at `docs/skyward-sword-hd-myanmar-unicode/action-ui-glossary.json`: 102 distinct English prompt strings mapped to Myanmar Unicode for the `001-Action.msbt` message family. It is a context-review draft, not an approved in-game translation; repeated English words may require different Burmese wording depending on context.
 - No complete game translation, translated game assets, or localized IPA have been produced.
 
 ## Next engineering step
