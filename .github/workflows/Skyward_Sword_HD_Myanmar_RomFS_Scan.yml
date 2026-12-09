@@ -9,7 +9,7 @@ permissions:
 
 jobs:
   scan:
-    runs-on: macos-14
+    runs-on: macos-15
     timeout-minutes: 360
     env:
       GAME: "01002DA013484000"
