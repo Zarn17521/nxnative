@@ -35,7 +35,7 @@ jobs:
       BASE_URL: ${{ secrets.ZELDA_BASE_URL }}
       UPDATE_URL: ${{ secrets.ZELDA_UPDATE_URL }}
       KEYS_URL: ${{ secrets.ZELDA_KEYS_URL }}
-      RENDER_SCALE: ${{ inputs.render_scale }}
+      RENDER_SCALE: ${{ inputs.render_scale || '0.625' }}
     steps:
       - name: Checkout No-BC branch
         uses: actions/checkout@v4
@@ -178,7 +178,7 @@ jobs:
       - name: Upload IPA artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Zelda-Links-Awakening-NoBC-ZN-Donor-512MiB-BC1-Scale-${{ inputs.render_scale }}
+          name: Zelda-Links-Awakening-NoBC-ZN-Donor-512MiB-BC1-Scale-${{ inputs.render_scale || '0.625' }}
           path: ${{ runner.temp }}/zelda-input/ZeldaLinksAwakening.ipa
           if-no-files-found: error
           compression-level: 0
