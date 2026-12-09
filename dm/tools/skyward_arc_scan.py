@@ -95,18 +95,26 @@ def scan_archive(path,blob,r,depth=0):
         row={"archive":path,"member_path":e["path"],"size":e["size"],"offset":e["offset"],"error":e["error"]}
         if e["data"] is None: r["errors"].append({"path":full,"error":e["error"]}); r["members"].append(row); continue
         blob=e["data"]; kind,magic=identify(blob,e["path"])
-        row.update({"kind":kind,"magic":magic,"header_hex":blob[:16].hex()}); r["members"].append(row)
+        row.update({"kind":kind,"magic":magic,"header_hex":blob[:16].hex()})
+        if magic == "MsgStdBn":
+            try:
+                row["msbt_probe"] = skyward_msbt_probe.probe(blob)
+                r["msbt_files"].append({"path":full, **row["msbt_probe"]})
+            except Exception as exc:
+                row["msbt_probe_error"] = str(exc)
+                r["msbt_probe_errors"].append({"path":full,"error":str(exc)})
+        r["members"].append(row)
         if kind.endswith("_candidate"): r[kind.replace("_candidate","_candidates")].append(row)
         if blob.startswith(U8) or blob.startswith(YAZ0): scan_archive(full,blob,r,depth+1)
 def main():
     p=argparse.ArgumentParser(); p.add_argument("--romfs-image",required=True); p.add_argument("--output",required=True); a=p.parse_args()
-    sys.path.insert(0,"dm/tools"); import romfs
+    sys.path.insert(0,"dm/tools"); import romfs, skyward_msbt_probe
     image_path=Path(a.romfs_image); image=romfs.Image(image_path)
     r={"schema_version":2,"game":"The Legend of Zelda: Skyward Sword HD","title_id":"01002DA013484000",
        "scan_type":"read-only recursive U8 archive inventory","archive_format":"Nintendo U8 (55 AA 38 2D); Yaz0 wrappers decompressed in memory",
        "note":"Inventory only. No game files are modified and no asset payloads are included.",
        "romfs_entry_count":image.count,"outer_arc_count":0,"archives_parsed":0,"archive_members":0,
-       "text_candidates":[],"font_candidates":[],"layout_candidates":[],"image_candidates":[],"members":[],"unparsed_archives":[],"errors":[]}
+       "text_candidates":[],"font_candidates":[],"layout_candidates":[],"image_candidates":[],"msbt_files":[],"msbt_probe_errors":[],"members":[],"unparsed_archives":[],"errors":[]}
     def visit(parent,index):
         for name,child in image.children(index):
             rel=parent+"/"+name if parent else name
@@ -120,7 +128,7 @@ def main():
     visit("",0)
     r["summary"]={"text_candidate_count":len(r["text_candidates"]),"font_candidate_count":len(r["font_candidates"]),
       "layout_candidate_count":len(r["layout_candidates"]),"image_candidate_count":len(r["image_candidates"]),
-      "unparsed_archive_count":len(r["unparsed_archives"]),"error_count":len(r["errors"])}
+      "unparsed_archive_count":len(r["unparsed_archives"]),"error_count":len(r["errors"]),"msbt_file_count":len(r["msbt_files"]),"msbt_probe_error_count":len(r["msbt_probe_errors"])}
     Path(a.output).write_text(json.dumps(r,ensure_ascii=False,indent=2)+"\n",encoding="utf-8")
     print(json.dumps({"outer_arc_count":r["outer_arc_count"],"archives_parsed":r["archives_parsed"],"archive_members":r["archive_members"],**r["summary"]}))
 if __name__=="__main__": main()
