@@ -6,7 +6,7 @@ import struct
 from pathlib import Path
 
 MAGIC = b"MsgStdBn"
-BOMS = {b"\\xfe\\xff": (">", "big"), b"\\xff\\xfe": ("<", "little")}
+BOMS = {b"\xfe\xff": (">", "big"), b"\xff\xfe": ("<", "little")}
 ENCODINGS = {0: "utf-8", 1: "utf-16", 2: "utf-32"}
 
 
@@ -87,7 +87,7 @@ def self_test():
     body = b"".join(sections)
     header = bytearray(0x20)
     header[:8] = MAGIC
-    header[8:10] = b"\\xfe\\xff"
+    header[8:10] = b"\xfe\xff"
     header[0x0C] = 1
     header[0x0D] = 3
     struct.pack_into(">H", header, 0x0E, 3)
