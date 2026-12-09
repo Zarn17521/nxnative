@@ -9,7 +9,7 @@ permissions:
 
 jobs:
   scan:
-    runs-on: macos-latest
+    runs-on: macos-15
     timeout-minutes: 360
     env:
       GAME: "01002DA013484000"
@@ -164,7 +164,6 @@ jobs:
             --output "$RUNNER_TEMP/skyward-myanmar-deep-scan.json" \
             --extract-locale US \
             --extract-output "$RUNNER_TEMP/skyward-us-strings.jsonl"
-
 
       - name: Upload extracted US English strings as temporary artifact
         id: upload_us_strings
