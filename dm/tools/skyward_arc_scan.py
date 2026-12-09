@@ -106,7 +106,7 @@ def scan_archive(path,blob,r,depth=0):
                 if EXTRACT_HANDLE is not None and full.startswith(EXTRACT_LOCALE + "/"):
                     extracted = skyward_msbt_extract.extract(blob, full)
                     for message in extracted:
-                        EXTRACT_HANDLE.write(json.dumps(message, ensure_ascii=False) + "\\n")
+                        EXTRACT_HANDLE.write(json.dumps(message, ensure_ascii=False) + "\n")
             except Exception as exc:
                 row["msbt_probe_error"] = str(exc)
                 r["msbt_probe_errors"].append({"path":full,"error":str(exc)})
