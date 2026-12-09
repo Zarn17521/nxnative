@@ -180,3 +180,6 @@
 {"source_file":"US/Object/en_US/0-Common.arc::0-Common/001-Action.msbt","string_index":250,"labels":["ACT_ETC_051"],"source_text":"Stow cannon","raw_hex":"00530074006f0077002000630061006e006e006f006e0000","translation_text":"အမြောက်ကို သိမ်းပါ"}
 {"source_file":"US/Object/en_US/0-Common.arc::0-Common/001-Action.msbt","string_index":251,"labels":["ACT_ETC_052"],"source_text":"Sailcloth","raw_hex":"005300610069006c0063006c006f007400680000","translation_text":"ရွက်ထည်"}
 {"source_file":"US/Object/en_US/0-Common.arc::0-Common/001-Action.msbt","string_index":252,"labels":["ACT_ETC_053"],"source_text":"Return","raw_hex":"00520065007400750072006e0000","translation_text":"ပြန်သွားပါ"}
+{"source_file":"US/Object/en_US/0-Common.arc::0-Common/001-Action.msbt","string_index":28,"labels":["ACT_DO_029"],"source_text":"Pick up","raw_hex":"005000690063006b0020007500700000","translation_text":"ကောက်ယူပါ"}
+{"source_file":"US/Object/en_US/0-Common.arc::0-Common/001-Action.msbt","string_index":87,"labels":["ACT_DO_088"],"source_text":"Grab","raw_hex":"00470072006100620000","translation_text":"ကိုင်ပါ"}
+{"source_file":"US/Object/en_US/0-Common.arc::0-Common/001-Action.msbt","string_index":187,"labels":["ACT_INFO_088"],"source_text":"Grab","raw_hex":"00470072006100620000","translation_text":"ကိုင်ပါ"}
