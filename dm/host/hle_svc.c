@@ -85,6 +85,7 @@ int proc_pid_rusage(int pid, int flavor, rusage_info_t *buffer);   // libproc.h,
 #define GF_MAX 1024
 static int g_gf_tab[GF_MAX];       // the files, open for reading and writing
 static int g_gf_n;                 // how many, or 0 for anonymous memory. Set before mem_init returns and before guest_file_thread starts
+static _Atomic int g_gf_watchdog_ready; // donor heap backing is refused unless the disk-pressure watchdog is running
 int dm_guest_file_active(void) { return g_gf_n != 0; }
 static size_t g_gf_chunk;          // each file's size; the last one holds the rest of the block
 static uint64_t g_gf_min_free;     // DM_GUEST_FILE_MIN_FREE in bytes: the free space on the files' disk, less what the dirty pages may still take, under which the game is stopped; 0 = never
@@ -418,7 +419,7 @@ static void mem_init_once(void) {
     // The watcher's dirty-page scan reads the guest layout, and its sweep reads the alias bitmaps.
     if (g_gf_n) {
         pthread_t th; int rc = pthread_create(&th, NULL, guest_file_thread, NULL);
-        if (!rc) pthread_detach(th);
+        if (!rc) { pthread_detach(th); atomic_store(&g_gf_watchdog_ready, 1); }
         else LOG("[RED] [mem] guest file: no thread to watch it (error %d): no 10-s line, and nothing stops the game when its disk fills", rc);
     }
     LOG("guest AS %p +%#llx  heap %p +%#llx alias %p +%#llx (%.2f GB) stack %p +%#llx",
@@ -451,8 +452,8 @@ void *dm_guest_donor_attach(int fd, size_t size) {
     }
     if (!fileMode || !*fileMode) setenv("DM_GUEST_FILE", "1", 1);
     mem_init();
-    if (!g_gf_n) {
-        LOG("[mem] ZN Donor skipped: file-backed guest memory could not be initialized");
+    if (!g_gf_n || !atomic_load(&g_gf_watchdog_ready)) {
+        LOG("[mem] ZN Donor skipped: file-backed guest memory or its disk-pressure watchdog is unavailable");
         return NULL;
     }
     int existingFD = atomic_load(&g_donor_heap_fd);
@@ -462,9 +463,12 @@ void *dm_guest_donor_attach(int fd, size_t size) {
         LOG("[mem] ZN Donor skipped: heap is already open or the requested window exceeds its capacity");
         return NULL;
     }
-    struct stat st = {0};
-    if (fstat(fd, &st) || !S_ISREG(st.st_mode) || (uint64_t)st.st_size != size) {
-        LOG("[mem] ZN Donor skipped: backing file identity or size is invalid");
+    struct stat st = {0}; struct statfs guestFS = {0}, donorFS = {0};
+    if (fstat(fd, &st) || !S_ISREG(st.st_mode) || (uint64_t)st.st_size != size ||
+        fstatfs(g_gf_tab[0], &guestFS) || fstatfs(fd, &donorFS) ||
+        memcmp(&guestFS.f_fsid, &donorFS.f_fsid, sizeof guestFS.f_fsid) ||
+        strcmp(guestFS.f_fstypename, "apfs") || strcmp(donorFS.f_fstypename, "apfs")) {
+        LOG("[mem] ZN Donor skipped: backing file identity, size, APFS volume, or disk-watchdog volume is invalid");
         return NULL;
     }
     int ownedFD = fcntl(fd, F_DUPFD_CLOEXEC, 0);
