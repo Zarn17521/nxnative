@@ -6,6 +6,7 @@ on:
       - ".github/workflows/Link_Aweanking_A16.yml"
       - "dm/ios/Sources/ZNDonorGuestAdapter.h"
       - "dm/ios/Sources/ZNDonorGuestAdapter.m"
+      - "dm/host/hle_svc.c"
       - "dm/ios/Sources/main.m"
       - "dm/ios/project.yml"
       - "dm/games/01006BB00C6F0000/**"
@@ -121,8 +122,12 @@ jobs:
         run: |
           set -euo pipefail
           grep -q 'ZNNxDonorGuestAdapterStart();' dm/ios/Sources/main.m
-          grep -q 'probeBytes = 512ull \* 1024ull \* 1024ull' dm/ios/Sources/ZNDonorGuestAdapter.m
+          grep -q 'donorBytes = 512ull \* 1024ull \* 1024ull' dm/ios/Sources/ZNDonorGuestAdapter.m
           grep -q 'maximumBytes >= 512ull \* 1024ull \* 1024ull' dm/ios/Sources/ZNDonorGuestAdapter.m
+          grep -q 'purpose:@"nxnative-guest-heap-backing-512mb"' dm/ios/Sources/ZNDonorGuestAdapter.m
+          grep -q 'dm_guest_donor_attach(fd, (size_t)regionBytes)' dm/ios/Sources/ZNDonorGuestAdapter.m
+          grep -q 'void *dm_guest_donor_attach(int fd, size_t size)' dm/host/hle_svc.c
+          grep -q 'guest_release_plain' dm/host/hle_svc.c
           if grep -Eq '^DM_.*FRAME.*GEN' "$RUNNER_TEMP/zelda-env.txt"; then
             echo "Frame Generation must remain disabled for this build." >&2
             exit 1
