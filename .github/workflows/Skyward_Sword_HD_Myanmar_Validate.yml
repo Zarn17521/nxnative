@@ -36,3 +36,9 @@ jobs:
           --source docs/skyward-sword-hd-myanmar-unicode/samples/item-captions-079-096-source.jsonl
           --translated docs/skyward-sword-hd-myanmar-unicode/samples/item-captions-079-096-myanmar.jsonl
           --report skyward-translation-validation.json
+      - name: Validate second translated caption batch
+        run: >-
+          python3 dm/tools/skyward_myanmar_validate.py
+          --source docs/skyward-sword-hd-myanmar-unicode/samples/item-captions-099-123-source.jsonl
+          --translated docs/skyward-sword-hd-myanmar-unicode/samples/item-captions-099-123-myanmar.jsonl
+          --report skyward-translation-validation-099-123.json
