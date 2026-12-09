@@ -2,7 +2,9 @@
 """Read-only recursive Nintendo U8 archive inventory for Skyward Sword HD."""
 import argparse, json, struct, sys
 from pathlib import Path
-import skyward_msbt_probe
+import skyward_msbt_probe, skyward_msbt_extract
+EXTRACT_HANDLE = None
+EXTRACT_LOCALE = "US"
 U8=b"\x55\xaa\x38\x2d"; YAZ0=b"Yaz0"
 TEXT=(b"MESGbmg1",b"BMG1",b"MsgStdBn",b"MsgFlwBn",b"MSBT",b"MSBF")
 FONTS=(b"RFNT",b"FFNT",b"CFNT",b"BFNT",b"FNT0")
@@ -101,6 +103,10 @@ def scan_archive(path,blob,r,depth=0):
             try:
                 row["msbt_probe"] = skyward_msbt_probe.probe(blob)
                 r["msbt_files"].append({"path":full, **row["msbt_probe"]})
+                if EXTRACT_HANDLE is not None and full.startswith(EXTRACT_LOCALE + "/"):
+                    extracted = skyward_msbt_extract.extract(blob, full)
+                    for message in extracted:
+                        EXTRACT_HANDLE.write(json.dumps(message, ensure_ascii=False) + "\\n")
             except Exception as exc:
                 row["msbt_probe_error"] = str(exc)
                 r["msbt_probe_errors"].append({"path":full,"error":str(exc)})
@@ -108,7 +114,12 @@ def scan_archive(path,blob,r,depth=0):
         if kind.endswith("_candidate"): r[kind.replace("_candidate","_candidates")].append(row)
         if blob.startswith(U8) or blob.startswith(YAZ0): scan_archive(full,blob,r,depth+1)
 def main():
-    p=argparse.ArgumentParser(); p.add_argument("--romfs-image",required=True); p.add_argument("--output",required=True); a=p.parse_args()
+    global EXTRACT_HANDLE, EXTRACT_LOCALE
+    p=argparse.ArgumentParser(); p.add_argument("--romfs-image",required=True); p.add_argument("--output",required=True)
+    p.add_argument("--extract-locale", default=None); p.add_argument("--extract-output", default=None); a=p.parse_args()
+    if bool(a.extract_locale) != bool(a.extract_output): p.error("--extract-locale and --extract-output must be used together")
+    EXTRACT_LOCALE = a.extract_locale or "US"
+    if a.extract_output: EXTRACT_HANDLE = open(a.extract_output, "w", encoding="utf-8")
     sys.path.insert(0,"dm/tools"); import romfs, skyward_msbt_probe
     image_path=Path(a.romfs_image); image=romfs.Image(image_path)
     r={"schema_version":2,"game":"The Legend of Zelda: Skyward Sword HD","title_id":"01002DA013484000",
@@ -131,5 +142,8 @@ def main():
       "layout_candidate_count":len(r["layout_candidates"]),"image_candidate_count":len(r["image_candidates"]),
       "unparsed_archive_count":len(r["unparsed_archives"]),"error_count":len(r["errors"]),"msbt_file_count":len(r["msbt_files"]),"msbt_probe_error_count":len(r["msbt_probe_errors"])}
     Path(a.output).write_text(json.dumps(r,ensure_ascii=False,indent=2)+"\n",encoding="utf-8")
+    if EXTRACT_HANDLE is not None:
+        EXTRACT_HANDLE.close()
+        EXTRACT_HANDLE = None
     print(json.dumps({"outer_arc_count":r["outer_arc_count"],"archives_parsed":r["archives_parsed"],"archive_members":r["archive_members"],**r["summary"]}))
 if __name__=="__main__": main()
