@@ -21,7 +21,6 @@
 {"source_file":"US/Object/en_US/0-Common.arc::0-Common/001-Action.msbt","string_index":29,"labels":["ACT_DO_030"],"source_text":"Pick up","raw_hex":"005000690063006b0020007500700000","translation_text":"ကောက်ယူပါ"}
 {"source_file":"US/Object/en_US/0-Common.arc::0-Common/001-Action.msbt","string_index":30,"labels":["ACT_DO_031"],"source_text":"Sit","raw_hex":"0053006900740000","translation_text":"ထိုင်ပါ"}
 {"source_file":"US/Object/en_US/0-Common.arc::0-Common/001-Action.msbt","string_index":31,"labels":["ACT_DO_032"],"source_text":"Stand","raw_hex":"005300740061006e00640000","translation_text":"မတ်တပ်ရပ်ပါ"}
-{"source_file":"US/Object/en_US/0-Common.arc::0-Common/001-Action.msbt","string_index":32,"labels":["ACT_DO_033"],"source_text":"Dig","raw_hex":"0044006900670000","translation_text":"တူးပါ"}
 {"source_file":"US/Object/en_US/0-Common.arc::0-Common/001-Action.msbt","string_index":34,"labels":["ACT_DO_035"],"source_text":"Break free","raw_hex":"0042007200650061006b002000660072006500650000","translation_text":"ရုန်းထွက်ပါ"}
 {"source_file":"US/Object/en_US/0-Common.arc::0-Common/001-Action.msbt","string_index":37,"labels":["ACT_DO_038"],"source_text":"Plant","raw_hex":"0050006c0061006e00740000","translation_text":"စိုက်ပါ"}
 {"source_file":"US/Object/en_US/0-Common.arc::0-Common/001-Action.msbt","string_index":38,"labels":["ACT_DO_039"],"source_text":"Catch","raw_hex":"004300610074006300680000","translation_text":"ဖမ်းပါ"}
