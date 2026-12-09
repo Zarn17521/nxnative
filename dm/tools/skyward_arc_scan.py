@@ -2,6 +2,7 @@
 """Read-only recursive Nintendo U8 archive inventory for Skyward Sword HD."""
 import argparse, json, struct, sys
 from pathlib import Path
+import skyward_msbt_probe
 U8=b"\x55\xaa\x38\x2d"; YAZ0=b"Yaz0"
 TEXT=(b"MESGbmg1",b"BMG1",b"MsgStdBn",b"MsgFlwBn",b"MSBT",b"MSBF")
 FONTS=(b"RFNT",b"FFNT",b"CFNT",b"BFNT",b"FNT0")
