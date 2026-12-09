@@ -102,7 +102,7 @@ void ZNNxDonorGuestAdapterStart(void) {
                 return;
             }
 
-            const uint64_t probeBytes = 512ull * 1024ull * 1024ull;
+            const uint64_t donorBytes = 512ull * 1024ull * 1024ull;
             dispatch_semaphore_t requested = dispatch_semaphore_create(0);
             __block BOOL regionAccepted = NO;
             __block NSString *regionID = nil;
@@ -114,8 +114,8 @@ void ZNNxDonorGuestAdapterStart(void) {
                 dispatch_semaphore_signal(requested);
             }];
             [proxy requestDonorRegionForSession:sessionToken
-                                   minimumBytes:probeBytes
-                                  preferredBytes:probeBytes
+                                   minimumBytes:donorBytes
+                                  preferredBytes:donorBytes
                                       alignment:4096
                                          purpose:@"nxnative-guest-heap-backing-512mb"
                                            reply:^(BOOL accepted, NSString *identifier, NSString *path,
@@ -128,7 +128,7 @@ void ZNNxDonorGuestAdapterStart(void) {
                 dispatch_semaphore_signal(requested);
             }];
             if (!ZNWait(requested, 12.0) || !regionAccepted || !regionID.length ||
-                !relativePath.length || regionBytes != probeBytes) {
+                !relativePath.length || regionBytes != donorBytes) {
                 NSLog(@"[ZN Donor] Guest region request failed: %@", regionError ?: @"invalid region response");
                 dispatch_semaphore_t closed = dispatch_semaphore_create(0);
                 [proxy closeDonorSession:sessionToken reply:^(BOOL ok, NSString *message) {
