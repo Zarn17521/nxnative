@@ -52,3 +52,29 @@ The test must include combining marks and stacked forms at the game's real font 
 ## Next engineering step
 
 Inspect a small, privately held sample of the Skyward Sword HD RomFS and enumerate candidate message/font resources. Determine the real message format and whether the current renderer can shape Myanmar Unicode before beginning bulk translation.
+
+
+## Translation JSONL contract and validation
+
+The translation working file must contain one JSON object per source row. Keep the
+original source_file, string_index, labels, source_text, and raw_hex fields
+unchanged, and add translation_text for the Burmese Unicode text. Do not translate
+blank source rows. Preserve every ⟦CTRL:...⟧ and ⟦END:...⟧ token exactly and in
+the same order.
+
+Validate before any game-asset rebuild:
+
+```sh
+python3 dm/tools/skyward_myanmar_validate.py --self-test
+python3 dm/tools/skyward_myanmar_validate.py \
+  --source skyward-us-strings.jsonl \
+  --translated skyward-us-myanmar.jsonl \
+  --report skyward-translation-validation.json
+```
+
+The validator fails on missing/extra rows, changed labels or raw bytes, missing
+translations (unless --allow-untranslated is explicitly used), changed control
+tags, or changed formatting placeholders. It warns about changed line-break
+counts and translations with no Myanmar Unicode characters. A successful
+validation is a data-integrity gate only; it does not prove that the game's font
+supports Myanmar shaping or that the translation is linguistically correct.
