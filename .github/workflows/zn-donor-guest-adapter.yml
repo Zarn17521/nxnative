@@ -6,6 +6,7 @@ on:
     paths:
       - "dm/ios/Sources/ZNDonorGuestAdapter.h"
       - "dm/ios/Sources/ZNDonorGuestAdapter.m"
+      - "dm/host/hle_svc.c"
       - "dm/ios/Sources/main.m"
       - "dm/ios/project.yml"
       - ".github/workflows/zn-donor-guest-adapter.yml"
