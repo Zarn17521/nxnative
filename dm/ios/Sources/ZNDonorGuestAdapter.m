@@ -1,11 +1,13 @@
 #import "ZNDonorGuestAdapter.h"
 #import <CoreFoundation/CoreFoundation.h>
 #import <dlfcn.h>
-#import <sys/mman.h>
 #import <sys/stat.h>
 #import <fcntl.h>
 #import <unistd.h>
 #import <errno.h>
+
+extern void *dm_guest_donor_attach(int fd, size_t size);
+extern int dm_guest_donor_detach(void);
 
 @protocol ZNNxDonorGuestBridge
 - (void)openDonorSessionForGuestBundleID:(NSString *)guestBundleID
@@ -49,7 +51,8 @@ void ZNNxDonorGuestAdapterStart(void) {
         (ZNBootstrapFunction)dlsym(RTLD_DEFAULT, "ZNLiveProcessCopyDonorBootstrap");
     if (!bootstrapFunction) return;
 
-    dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+    // Complete the heap attachment before UIApplicationMain can start the guest game.
+    dispatch_sync(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
         @autoreleasepool {
             CFDictionaryRef bootstrap = bootstrapFunction();
             if (!bootstrap) return;
@@ -159,12 +162,13 @@ void ZNNxDonorGuestAdapterStart(void) {
             BOOL validFile = fd >= 0 && fstat(fd, &st) == 0 &&
                              S_ISREG(st.st_mode) && (uint64_t)st.st_size == regionBytes;
             void *mapping = validFile
-                ? mmap(NULL, (size_t)regionBytes, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0)
-                : MAP_FAILED;
+                ? dm_guest_donor_attach(fd, (size_t)regionBytes)
+                : NULL;
             if (fd >= 0) close(fd);
 
-            if (mapping == MAP_FAILED) {
-                NSLog(@"[ZN Donor] Guest MAP_SHARED failed (errno=%d): %@", errno, regionError ?: @"invalid backing file");
+            if (!mapping) {
+                NSLog(@"[ZN Donor] Could not attach the shared region to the guest heap: %@",
+                      regionError ?: @"file validation, file-backed guest memory, or heap-window attachment failed");
                 dispatch_semaphore_t released = dispatch_semaphore_create(0);
                 [proxy releaseDonorRegionForSession:sessionToken regionID:regionID
                                   guestUnmapConfirmed:YES reply:^(BOOL ok, NSString *message) {
@@ -195,21 +199,32 @@ void ZNNxDonorGuestAdapterStart(void) {
                 dispatch_semaphore_signal(confirmed);
             }];
             if (!ZNWait(confirmed, 12.0) || !mapAccepted) {
-                (void)munmap(mapping, (size_t)regionBytes);
-                dispatch_semaphore_t released = dispatch_semaphore_create(0);
-                [proxy releaseDonorRegionForSession:sessionToken regionID:regionID
-                                  guestUnmapConfirmed:YES reply:^(BOOL ok, NSString *message) {
-                    (void)ok; (void)message; dispatch_semaphore_signal(released);
-                }];
-                (void)ZNWait(released, 5.0);
-                NSLog(@"[ZN Donor] Host rejected Guest map acknowledgement: %@", mapError ?: @"timeout");
-                [connection invalidate];
-                return;
+                BOOL detached = dm_guest_donor_detach();
+                NSLog(@"[ZN Donor] Host rejected Guest heap-map acknowledgement: %@ (heap mapping detached: %@)",
+                      mapError ?: @"timeout", detached ? @"YES" : @"NO");
+                if (detached) {
+                    dispatch_semaphore_t released = dispatch_semaphore_create(0);
+                    [proxy releaseDonorRegionForSession:sessionToken regionID:regionID
+                                      guestUnmapConfirmed:YES reply:^(BOOL ok, NSString *message) {
+                        (void)ok; (void)message; dispatch_semaphore_signal(released);
+                    }];
+                    (void)ZNWait(released, 5.0);
+                    dispatch_semaphore_t closed = dispatch_semaphore_create(0);
+                    [proxy closeDonorSession:sessionToken reply:^(BOOL ok, NSString *message) {
+                        (void)ok; (void)message; dispatch_semaphore_signal(closed);
+                    }];
+                    (void)ZNWait(closed, 3.0);
+                    [connection invalidate];
+                    return;
+                }
+                // If the heap has already opened, retaining the mapping and XPC
+                // peer is safer than releasing a region the game may be using.
             }
 
-            // Keep the mapping and XPC peer alive for this LiveProcess lifetime.
-            // This is a handshake/mapping proof only; it is NOT yet wired into
-            // dm_ue_malloc or the game's allocator.
+            // The Host-created MAP_SHARED file now backs the first 512 MiB of
+            // the real guest heap. SetHeapSize commits pages on demand, so the
+            // game's ordinary allocator can use this window without pointer
+            // rewriting. Keep the XPC peer alive for the LiveProcess lifetime.
             @synchronized ([NSProcessInfo processInfo]) {
                 gZNDonorConnection = connection;
                 gZNDonorMapping = mapping;
@@ -217,7 +232,7 @@ void ZNNxDonorGuestAdapterStart(void) {
                 gZNDonorSessionToken = sessionToken;
                 gZNDonorRegionID = regionID;
             }
-            NSLog(@"[ZN Donor] Guest session established; MAP_SHARED %@ bytes.", @(regionBytes));
+            NSLog(@"[ZN Donor] Guest heap uses %@ bytes of Host-owned MAP_SHARED backing at %p.", @(regionBytes), mapping);
         }
     });
 }
