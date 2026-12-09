@@ -15,6 +15,7 @@
 #include "romfs_identity.h"
 #include "player_env.h"
 #include "session_events.h"
+#import "ZNDonorGuestAdapter.h"
 #ifndef DM_PLAYER_BUILD
 #define DM_PLAYER_BUILD 0
 #endif
@@ -340,6 +341,9 @@ int front_ios_boot_ok(void) { return g_boot_ok; }
 @end
 
 int main(int argc, char **argv) {
-    @autoreleasepool { g_boot_ok = boot_env(); }
+    @autoreleasepool {
+        g_boot_ok = boot_env();
+        ZNNxDonorGuestAdapterStart();  // Opt-in LiveProcess bootstrap; no-op in standalone IPA builds.
+    }
     @autoreleasepool { return UIApplicationMain(argc, argv, nil, NSStringFromClass(App.class)); }
 }
