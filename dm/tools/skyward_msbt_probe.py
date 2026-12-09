@@ -49,14 +49,21 @@ def probe(data):
             if count > 1000000 or 4 + count * 4 > size:
                 raise ValueError("invalid TXT2 string-offset table")
             offsets = list(struct.unpack_from(order + str(count) + "I", data, start + 4)) if count else []
-            pool_start = start + 4 + count * 4
-            pool_size = end - pool_start
-            valid_pool = all(0 <= x < pool_size for x in offsets)
-            valid_section = all(pool_start <= x < end for x in offsets)
+            # LMS TXT2 offsets are relative to the beginning of the section
+            # payload (immediately after the 16-byte section header), not to
+            # the beginning of the string pool. The payload starts with the
+            # count and offset table, followed by the encoded strings.
+            table_end = 4 + count * 4
+            monotonic = offsets == sorted(offsets)
+            aligned = (encoding_id != 1 or all(x % 2 == 0 for x in offsets))
+            valid_payload = all(table_end <= x < size for x in offsets)
             item.update({
                 "string_count": count,
-                "offsets_valid": bool(valid_pool or valid_section),
-                "offset_origin": "pool" if valid_pool else ("section" if valid_section else "unknown"),
+                "offsets_valid": bool(valid_payload and monotonic and aligned),
+                "offset_origin": "section_payload" if valid_payload and monotonic and aligned else "unknown",
+                "offset_min": min(offsets) if offsets else None,
+                "offset_max": max(offsets) if offsets else None,
+                "offset_table_end": table_end,
             })
         sections.append(item)
         # LMS blocks are padded/aligned to 0x10 bytes.
@@ -81,7 +88,12 @@ def self_test():
     # FE FF 00 00 01 03 00 03 00 00 <file size>.
     sections = []
     for tag in (b"LBL1", b"ATR1", b"TXT2"):
-        payload = struct.pack(">I", 0) if tag == b"TXT2" else b""
+        if tag == b"TXT2":
+            # Two UTF-16BE strings. Offsets are relative to TXT2 payload:
+            # count (4) + two offsets (8) = first string at 12.
+            payload = struct.pack(">III", 2, 12, 16) + "A\\0B\\0".encode("utf-16-be")
+        else:
+            payload = b""
         block = tag + struct.pack(">I", len(payload)) + bytes(8) + payload
         sections.append(block + bytes(align16(len(block)) - len(block)))
     body = b"".join(sections)
@@ -96,7 +108,11 @@ def self_test():
     assert result["encoding"] == "utf-16"
     assert result["version"] == 3
     assert result["section_count"] == 3
-    assert result["txt2_string_count"] == 0
+    assert result["txt2_string_count"] == 2
+    txt2 = next(x for x in result["sections"] if x["tag"] == "TXT2")
+    assert txt2["offsets_valid"] is True
+    assert txt2["offset_origin"] == "section_payload"
+    assert txt2["offset_min"] == 12 and txt2["offset_max"] == 16
     assert [x["tag"] for x in result["sections"]] == ["LBL1", "ATR1", "TXT2"]
     print("MSBT_PROBE_SELF_TEST=PASS")
 
