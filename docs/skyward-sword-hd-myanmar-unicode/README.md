@@ -46,8 +46,11 @@ The test must include combining marks and stacked forms at the game's real font 
 - Existing Skyward Sword HD profile inspected: `dm/games/01002DA013484000/`.
 - Profile identifies update 1.0.1, package v65536, NVN, and includes `.brfnt` among stored file extensions.
 - The profile README documents Mac testing only; iPhone 15 A16 gameplay remains unverified.
-- Message archive paths, message-table format, locale behavior, and Myanmar glyph shaping have **not** yet been verified.
-- No translated game assets or localized IPA have been produced.
+- **RomFS deep scan verified** in GitHub Actions run [#23](https://github.com/Zarn17521/nxnative/actions/runs/48392857248), commit `b26def09ca670a9bbf51aac63d44f024828d9e9c`.
+- The scan extracted exactly **8,103 English `en_US` records** (7,009 nonblank and 1,094 blank) from `US/Object/en_US`; Spanish and French locale records are excluded.
+- Scan summary: 1,624 MSBT files, 0 MSBT probe errors, 0 unparsed archives, and 0 scan errors. Candidate inventory: 2,744 text, 3 font, 997 layout, and 1,709 image candidates.
+- This verifies archive/MSBT extraction and locale filtering only. Myanmar glyph coverage/shaping, line wrapping, and in-game rendering remain unverified.
+- No complete game translation, translated game assets, or localized IPA have been produced.
 
 ## Next engineering step
 
