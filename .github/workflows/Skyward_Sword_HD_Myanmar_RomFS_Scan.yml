@@ -147,10 +147,47 @@ jobs:
           print(json.dumps({"file_count":len(rows),"counts":counts}, ensure_ascii=False))
           PY
 
+      - name: Deep-scan U8 archives and extract US English MSBT strings
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m py_compile dm/tools/skyward_arc_scan.py dm/tools/skyward_msbt_probe.py dm/tools/skyward_msbt_extract.py
+          python3 dm/tools/skyward_msbt_probe.py --self-test
+          python3 dm/tools/skyward_msbt_extract.py --self-test
+          python3 dm/tools/skyward_arc_scan.py \
+            --romfs-image "$RUNNER_TEMP/extracted/RomFS.img" \
+            --output "$RUNNER_TEMP/skyward-myanmar-deep-scan.json" \
+            --extract-locale US \
+            --extract-output "$RUNNER_TEMP/skyward-us-english-extracted.jsonl"
+          test -s "$RUNNER_TEMP/skyward-myanmar-deep-scan.json"
+          test -s "$RUNNER_TEMP/skyward-us-english-extracted.jsonl"
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          report = json.loads(Path(__import__("os").environ["RUNNER_TEMP"], "skyward-myanmar-deep-scan.json").read_text(encoding="utf-8"))
+          rows = Path(__import__("os").environ["RUNNER_TEMP"], "skyward-us-english-extracted.jsonl").read_text(encoding="utf-8").splitlines()
+          summary = report.get("summary", {})
+          print(json.dumps({"summary": summary, "extracted_us_records": len(rows)}, ensure_ascii=False))
+          if summary.get("error_count", 0) or summary.get("unparsed_archive_count", 0) or summary.get("msbt_probe_error_count", 0):
+              raise SystemExit("Deep scan reported archive or MSBT parsing errors; inspect report before localization.")
+          if summary.get("msbt_file_count", 0) == 0 or not rows:
+              raise SystemExit("No US MSBT strings were extracted; stop before translation.")
+          PY
+
       - name: Upload metadata report only
         uses: actions/upload-artifact@v4
         with:
           name: Skyward-Sword-HD-Myanmar-Metadata-Scan
           path: ${{ runner.temp }}/skyward-myanmar-scan.json
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Upload deep scan and extracted US English strings
+        uses: actions/upload-artifact@v4
+        with:
+          name: Skyward-Sword-HD-Myanmar-Deep-Scan-and-US-Strings
+          path: |
+            ${{ runner.temp }}/skyward-myanmar-deep-scan.json
+            ${{ runner.temp }}/skyward-us-english-extracted.jsonl
           if-no-files-found: error
           retention-days: 7
