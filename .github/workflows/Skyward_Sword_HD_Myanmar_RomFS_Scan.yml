@@ -5,6 +5,7 @@ on:
 
 permissions:
   contents: read
+  actions: write
 
 jobs:
   scan:
@@ -207,6 +208,28 @@ jobs:
           result = drive.files().create(body=body, media_body=media, fields="id,name,size", supportsAllDrives=True).execute()
           print("Private Drive upload complete:", result.get("name"), "bytes:", result.get("size"))
           PY
+
+      - name: Upload extracted US English strings as temporary artifact
+        id: upload_us_strings
+        uses: actions/upload-artifact@v4
+        with:
+          name: Skyward-Sword-HD-US-Strings
+          path: ${{ runner.temp }}/skyward-us-strings.jsonl
+          if-no-files-found: error
+          retention-days: 1
+
+      - name: Keep strings artifact available for 60 minutes, then delete it
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT_ID: ${{ steps.upload_us_strings.outputs.artifact-id }}
+        run: |
+          set -euo pipefail
+          test -n "$ARTIFACT_ID"
+          echo "Artifact is available for 60 minutes: $ARTIFACT_ID"
+          sleep 3600
+          gh api --method DELETE "repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT_ID"
+          echo "Temporary strings artifact deleted."
 
       - name: Upload recursive archive scan report
         uses: actions/upload-artifact@v4
