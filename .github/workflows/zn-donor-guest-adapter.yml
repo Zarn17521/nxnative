@@ -21,6 +21,10 @@ on:
       - "dm/ios/tools/compile_check.py"
   workflow_dispatch:
 
+concurrency:
+  group: link-awakening-donor-compile-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
