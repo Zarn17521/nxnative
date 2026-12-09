@@ -89,6 +89,7 @@ def identify(blob,path):
     else: kind="other"
     return kind,magic or ("U8" if blob.startswith(U8) else "Yaz0" if blob.startswith(YAZ0) else None)
 def scan_archive(path,blob,r,depth=0):
+    global EXTRACTED_COUNT
     if depth>MAX_DEPTH: r["errors"].append({"path":path,"error":"maximum nested archive depth reached"}); return
     try: raw=yaz0_decode(blob) if blob.startswith(YAZ0) else blob; entries=parse_u8(raw)
     except Exception as e:
@@ -104,7 +105,7 @@ def scan_archive(path,blob,r,depth=0):
             try:
                 row["msbt_probe"] = skyward_msbt_probe.probe(blob)
                 r["msbt_files"].append({"path":full, **row["msbt_probe"]})
-                if EXTRACT_HANDLE is not None and full.startswith(EXTRACT_LOCALE + "/"):
+                if EXTRACT_HANDLE is not None and (full.startswith(EXTRACT_LOCALE + "/") or ("::" + EXTRACT_LOCALE + "/") in full):
                     extracted = skyward_msbt_extract.extract(blob, full)
                     for message in extracted:
                         EXTRACT_HANDLE.write(json.dumps(message, ensure_ascii=False) + "\n")
