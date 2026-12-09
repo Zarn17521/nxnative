@@ -1,4 +1,4 @@
-name: ZN Donor Guest Adapter iOS Compile Check
+name: ZN Donor Guest Adapter iOS Compile Check (Link's Awakening)
 
 on:
   push:
@@ -25,12 +25,12 @@ permissions:
 
 jobs:
   ios-compile:
-    name: iOS arm64 source compile / BOTW profile
+    name: iOS arm64 source compile / Link's Awakening profile
     runs-on: xcode-27
     timeout-minutes: 20
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
-      GAME: "01007EF00011E000"
+      GAME: "01006BB00C6F0000"
     steps:
       - uses: actions/checkout@v4
         with:
