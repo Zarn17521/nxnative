@@ -33,7 +33,11 @@ __attribute__((weak)) void dm_session_events_end_crash_exit(int exit_code) { (vo
 static uint8_t *g_as;              // ASLR region base = the whole block
 static size_t g_reserve;           // its size: RESERVE less the profile's alias region plus the one in use (mem_init_once)
 static uint8_t *g_heap; static _Atomic size_t g_heap_cur; static size_t g_heap_cap;
-static size_t g_heap_seen;        // the largest heap opened so far: with the guest in files, SetHeapSize zeroes a heap that grows back below it
+static size_t g_heap_seen;
+// The first bounded window of the guest heap may be backed by the Host-owned ZN Donor file.
+// It remains a normal guest heap address; SetHeapSize and the game's allocator use it unchanged.
+static _Atomic int g_donor_heap_fd = -1;
+static _Atomic size_t g_donor_heap_size;        // the largest heap opened so far: with the guest in files, SetHeapSize zeroes a heap that grows back below it
 // The address range lies entirely within the currently opened (readable and writable) part of the guest heap: such reads need no kernel trap to check, memcpy directly (used where guest memory is read every tick, such as diag.c tk_rd)
 int dm_guest_heap_readable(uint64_t a, size_t n) { uint64_t b = (uint64_t)(uintptr_t)g_heap; size_t cur = g_heap_cur; return g_heap && a >= b && n <= cur && a - b <= cur - n; }
 // The opened heap span for callers that address guest memory by region (hle_cheats.c region 1, like dmnt's heap extents): the
@@ -129,7 +133,11 @@ static void guest_file_scan(const char *vec, size_t pg) {
         uint8_t *a = g_as + i * pg; size_t off = i * pg, k = off / g_gf_chunk;
         int r = a >= g_heap && a < g_heap + g_heap_cap ? R_HEAP : a >= g_alias && a < g_alias + g_alias_cap ? R_ALIAS : a >= g_stack && a < g_stack + g_stack_cap ? R_STACK : R_OTHER;
         dirty[r] += pg;
-        if (pread(g_gf_tab[k], buf, pg, (off_t)(off - k * g_gf_chunk)) != (ssize_t)pg) continue;
+        int donorFD = atomic_load(&g_donor_heap_fd);
+        size_t donorSize = atomic_load(&g_donor_heap_size);
+        int readFD = donorFD >= 0 && a >= g_heap && a < g_heap + donorSize ? donorFD : g_gf_tab[k];
+        off_t readOffset = readFD == donorFD && donorFD >= 0 ? (off_t)(a - g_heap) : (off_t)(off - k * g_gf_chunk);
+        if (pread(readFD, buf, pg, readOffset) != (ssize_t)pg) continue;
         uint64_t any = 0; for (size_t j = 0; j < pg / 8 && !any; j++) any = buf[j];
         if (!any) zero[r] += pg;
     }
@@ -192,6 +200,8 @@ static void *guest_file_thread(void *arg) {
         if (sec - imp_at >= 10) { imp = guest_file_free_important(); imp_at = sec; }
         if (scan && vec && dirty >= 0 && sec % 30 == 0) guest_file_scan(vec, pg);
         for (int i = 0; i < g_gf_n; i++) if (!fstat(g_gf_tab[i], &st)) held += st.st_blocks * 512.0;
+        int donorFD = atomic_load(&g_donor_heap_fd);
+        if (donorFD >= 0 && !fstat(donorFD, &st)) held += st.st_blocks * 512.0;
         int ru_ok = !proc_pid_rusage(getpid(), RUSAGE_INFO_V4, (rusage_info_t *)&ru);
         if (task_info(mach_task_self(), TASK_VM_INFO, (task_info_t)&vi, &n) != KERN_SUCCESS) memset(&vi, 0, sizeof vi);
         LOG("%s[mem] guest file: %.2f GB allocated on disk, %.2f GB dirty in memory (%.0f ms to count, every 10 s), %.2f GB given back as holes; process read %.2f GB, %llu page-ins, logical writes %.2f GB; "
@@ -427,6 +437,52 @@ static void mem_init_once(void) {
 static void mem_init(void) {
     static pthread_once_t once = PTHREAD_ONCE_INIT;
     pthread_once(&once, mem_init_once);
+}
+
+// Attach the Host-created shared file to the beginning of the guest's real heap.
+// This must happen before the guest opens SetHeapSize; the first window is then
+// used by the game's ordinary allocator without changing any guest pointers.
+void *dm_guest_donor_attach(int fd, size_t size) {
+    if (fd < 0 || !size || (size & ((size_t)getpagesize() - 1))) return NULL;
+    const char *fileMode = getenv("DM_GUEST_FILE");
+    if (fileMode && *fileMode && atoi(fileMode) == 0) {
+        LOG("[mem] ZN Donor skipped: DM_GUEST_FILE=0 disables the file-backed heap required for safe release");
+        return NULL;
+    }
+    if (!fileMode || !*fileMode) setenv("DM_GUEST_FILE", "1", 1);
+    mem_init();
+    if (!g_gf_n) {
+        LOG("[mem] ZN Donor skipped: file-backed guest memory could not be initialized");
+        return NULL;
+    }
+    int existingFD = atomic_load(&g_donor_heap_fd);
+    if (existingFD >= 0)
+        return atomic_load(&g_donor_heap_size) == size ? g_heap : NULL;
+    if (!g_heap || size > g_heap_cap || atomic_load(&g_heap_cur) || g_heap_seen) {
+        LOG("[mem] ZN Donor skipped: heap is already open or the requested window exceeds its capacity");
+        return NULL;
+    }
+    struct stat st = {0};
+    if (fstat(fd, &st) || !S_ISREG(st.st_mode) || (uint64_t)st.st_size != size) {
+        LOG("[mem] ZN Donor skipped: backing file identity or size is invalid");
+        return NULL;
+    }
+    int ownedFD = fcntl(fd, F_DUPFD_CLOEXEC, 0);
+    if (ownedFD < 0) {
+        LOG("[mem] ZN Donor skipped: cannot retain backing file descriptor (errno %d)", errno);
+        return NULL;
+    }
+    void *mapped = mmap(g_heap, size, PROT_NONE, MAP_SHARED | MAP_FIXED, ownedFD, 0);
+    if (mapped != g_heap) {
+        int saved = errno; close(ownedFD);
+        LOG("[mem] ZN Donor skipped: cannot map shared heap window (errno %d)", saved);
+        return NULL;
+    }
+    atomic_store(&g_donor_heap_size, size);
+    atomic_store(&g_donor_heap_fd, ownedFD);
+    LOG("[mem] ZN Donor shared heap backing attached: %zu MiB at %p; SetHeapSize commits pages on demand",
+        size >> 20, g_heap);
+    return g_heap;
 }
 
 // Application memory pool = the 3285 MB the Switch (4 GB model) gives applications. At startup (main+0x1b66160) the game sets the whole total reported by QueryMemoryInfo as the heap, retrying with 2 MB less on failure,
@@ -742,7 +798,7 @@ static void alias_query(uint64_t addr, uint64_t *base, uint64_t *size, int *mapp
 // bytes, so the call returns 0 and alias_initialize zeroes what does not read 0 when they are mapped again
 // alias: the range lies in the alias region, where the game maps and unmaps the same ranges every frame (Zelda: about 0.5 GB a second): punching those at once would make every page fault
 // in again from a hole; they are only marked (g_alias_rel), and guest_file_sweep punches those still given back after a whole sweep interval. The heap's are punched at once
-static int guest_release(uintptr_t lo, uintptr_t hi, int alias) {
+static int guest_release_plain(uintptr_t lo, uintptr_t hi, int alias) {
     if (g_gf_n) {
         if (mprotect((void *)lo, hi - lo, PROT_NONE)) die("guest_release mprotect %#lx+%#lx errno=%d", (unsigned long)lo, (unsigned long)(hi - lo), errno);
         if (g_gf_punch && !alias) guest_file_punch(lo, hi);
@@ -753,6 +809,38 @@ static int guest_release(uintptr_t lo, uintptr_t hi, int alias) {
     static _Atomic int nred; if (atomic_fetch_add(&nred, 1) < 8) LOG("[RED] guest memory %#lx+%#lx not given back (errno %d): it stays resident", (unsigned long)lo, (unsigned long)(hi - lo), errno);
     if (mprotect((void *)lo, hi - lo, PROT_NONE)) die("guest_release mprotect %#lx+%#lx errno=%d", (unsigned long)lo, (unsigned long)(hi - lo), errno);
     return 0;
+}
+// The donor window is part of g_heap, but its backing file is owned by the Host.
+// Decommit it by punching the matching donor-file offsets, never the guest temp file.
+static int guest_release(uintptr_t lo, uintptr_t hi, int alias) {
+    int donorFD = atomic_load(&g_donor_heap_fd);
+    size_t donorSize = atomic_load(&g_donor_heap_size);
+    uintptr_t donorBase = (uintptr_t)g_heap, donorEnd = donorBase + donorSize;
+    if (donorFD < 0 || !donorSize || lo >= donorEnd || hi <= donorBase)
+        return guest_release_plain(lo, hi, alias);
+    uintptr_t donorLo = lo > donorBase ? lo : donorBase;
+    uintptr_t donorHi = hi < donorEnd ? hi : donorEnd;
+    int zeroPages = 1;
+    if (lo < donorLo) zeroPages &= guest_release_plain(lo, donorLo, alias);
+    if (mprotect((void *)donorLo, donorHi - donorLo, PROT_NONE))
+        die("Donor heap decommit mprotect %#lx+%#lx errno=%d",
+            (unsigned long)donorLo, (unsigned long)(donorHi - donorLo), errno);
+    if (!g_gf_punch) {
+        zeroPages = 0;
+    } else {
+        fpunchhole_t hole = {0};
+        hole.fp_offset = (off_t)(donorLo - donorBase);
+        hole.fp_length = (off_t)(donorHi - donorLo);
+        if (fcntl(donorFD, F_PUNCHHOLE, &hole)) {
+            static _Atomic int nred;
+            if (atomic_fetch_add(&nred, 1) < 8)
+                LOG("[RED] Donor heap: F_PUNCHHOLE +%#lx+%#lx failed (errno %d); pages will be zeroed on reuse",
+                    (unsigned long)(donorLo - donorBase), (unsigned long)(donorHi - donorLo), errno);
+            zeroPages = 0;
+        }
+    }
+    if (hi > donorHi) zeroPages &= guest_release_plain(donorHi, hi, alias);
+    return zeroPages;
 }
 // Zero the 4 KB pages [a, a + n) over the files: one that reads 0 already is left as it is, since reading a hole maps a clean zero page and dirties nothing, where the memset would dirty it and the
 // kernel then write zeros back, as it would for all of a range the game mapped and unmapped without touching it
@@ -1154,7 +1242,9 @@ uint64_t svc_dispatch(int num, uint64_t *regs, uint64_t orig_addr) {
         else if (size < g_heap_cur) (void)guest_release((uintptr_t)g_heap + size, (uintptr_t)g_heap + g_heap_cur, 0);
         if (rc) die("SetHeapSize mprotect failed: req=%#zx errno=%d", size, errno);
         // With the guest in files a heap given back kept its old bytes (guest_release): one that grows back over them reads 0 there, as the fresh mapping reads without the files
-        if (size > g_heap_cur && g_heap_seen > g_heap_cur && g_gf_n) guest_zero(g_heap + g_heap_cur, (size < g_heap_seen ? size : g_heap_seen) - g_heap_cur);
+        if (size > g_heap_cur && g_heap_seen > g_heap_cur &&
+            (g_gf_n || atomic_load(&g_donor_heap_fd) >= 0))
+            guest_zero(g_heap + g_heap_cur, (size < g_heap_seen ? size : g_heap_seen) - g_heap_cur);
         if (size > g_heap_seen) g_heap_seen = size;
         if (g_flag.svc) LOG("SetHeapSize %#zx -> base %p mprotect=%d errno=%d", size, g_heap, rc, errno);
         else if (size > g_heap_cur) LOG("[mem] heap %.2f GB (heap region %.2f GB)", size / 1073741824.0, g_heap_cap / 1073741824.0);
