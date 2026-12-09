@@ -871,6 +871,8 @@ static int guest_release(uintptr_t lo, uintptr_t hi, int alias) {
                 LOG("[RED] Donor heap: F_PUNCHHOLE +%#lx+%#lx failed (errno %d); pages will be zeroed on reuse",
                     (unsigned long)(donorLo - donorBase), (unsigned long)(donorHi - donorLo), errno);
             zeroPages = 0;
+        } else {
+            atomic_fetch_add(&g_gf_punched, donorHi - donorLo);
         }
     }
     if (hi > donorHi) zeroPages &= guest_release_plain(donorHi, hi, alias);
