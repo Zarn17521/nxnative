@@ -78,3 +78,24 @@ tags, or changed formatting placeholders. It warns about changed line-break
 counts and translations with no Myanmar Unicode characters. A successful
 validation is a data-integrity gate only; it does not prove that the game's font
 supports Myanmar shaping or that the translation is linguistically correct.
+
+
+## Provisional terminology glossary
+
+These are working terms for the first item-description review. They remain
+provisional until checked against the in-game context and the Spanish/French
+reference strings:
+
+| English | Myanmar Unicode |
+|---|---|
+| Potion | ဆေးရည် |
+| Hearts | နှလုံး |
+| Stamina Gauge | သက်လုံဘား |
+| Oxygen Gauge | အောက်ဆီဂျင်ဘား |
+| Iron Bow | သံလေး |
+| Bomb Bag | ဗုံးအိတ် |
+| Piece of Heart | နှလုံးသားအပိုင်းအစ |
+
+Use the same term consistently in item captions, menus, tutorials, and dialogue.
+If a term has a lore-specific meaning, record that context before changing the
+glossary.
