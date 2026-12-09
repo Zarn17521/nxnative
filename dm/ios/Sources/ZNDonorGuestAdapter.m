@@ -86,8 +86,9 @@ void ZNNxDonorGuestAdapterStart(void) {
                                              reply:^(BOOL accepted, NSString *token, NSUInteger version,
                                                      uint64_t maximumBytes, NSArray<NSString *> *features,
                                                      NSString *errorMessage) {
-                (void)maximumBytes; (void)features;
-                sessionAccepted = accepted && version == 1 && token.length > 0;
+                (void)features;
+                sessionAccepted = accepted && version == 1 && token.length > 0 &&
+                                 maximumBytes >= 512ull * 1024ull * 1024ull;
                 sessionToken = token;
                 sessionError = errorMessage;
                 dispatch_semaphore_signal(opened);
@@ -98,7 +99,7 @@ void ZNNxDonorGuestAdapterStart(void) {
                 return;
             }
 
-            const uint64_t probeBytes = 16ull * 1024ull * 1024ull;
+            const uint64_t probeBytes = 512ull * 1024ull * 1024ull;
             dispatch_semaphore_t requested = dispatch_semaphore_create(0);
             __block BOOL regionAccepted = NO;
             __block NSString *regionID = nil;
@@ -113,7 +114,7 @@ void ZNNxDonorGuestAdapterStart(void) {
                                    minimumBytes:probeBytes
                                   preferredBytes:probeBytes
                                       alignment:4096
-                                         purpose:@"nxnative-guest-bootstrap"
+                                         purpose:@"nxnative-guest-bootstrap-512mb"
                                            reply:^(BOOL accepted, NSString *identifier, NSString *path,
                                                    uint64_t bytes, NSString *errorMessage) {
                 regionAccepted = accepted;
