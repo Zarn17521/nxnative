@@ -452,8 +452,8 @@ void *dm_guest_donor_attach(int fd, size_t size) {
     }
     if (!fileMode || !*fileMode) setenv("DM_GUEST_FILE", "1", 1);
     mem_init();
-    if (!g_gf_n || !atomic_load(&g_gf_watchdog_ready)) {
-        LOG("[mem] ZN Donor skipped: file-backed guest memory or its disk-pressure watchdog is unavailable");
+    if (!g_gf_n || !atomic_load(&g_gf_watchdog_ready) || g_gf_min_free < size) {
+        LOG("[mem] ZN Donor skipped: file-backed guest memory, disk-pressure watchdog, or minimum free-space reserve is insufficient");
         return NULL;
     }
     int existingFD = atomic_load(&g_donor_heap_fd);
