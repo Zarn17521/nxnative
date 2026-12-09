@@ -5,7 +5,6 @@ on:
 
 permissions:
   contents: read
-  actions: write
 
 jobs:
   scan:
@@ -16,6 +15,10 @@ jobs:
       BASE_URL: ${{ secrets.SSHD_BASE_URL }}
       KEYS_URL: ${{ secrets.SSHD_KEYS_URL }}
       GDRIVE_SERVICE_ACCOUNT_JSON: ${{ secrets.GDRIVE_SERVICE_ACCOUNT_JSON }}
+      GOOGLE_OAUTH_CLIENT_ID: ${{ secrets.SSHD_GOOGLE_OAUTH_CLIENT_ID }}
+      GOOGLE_OAUTH_CLIENT_SECRET: ${{ secrets.SSHD_GOOGLE_OAUTH_CLIENT_SECRET }}
+      GOOGLE_OAUTH_REFRESH_TOKEN: ${{ secrets.SSHD_GOOGLE_OAUTH_REFRESH_TOKEN }}
+      SSHD_EXPORT_FOLDER_ID: ${{ secrets.SSHD_EXPORT_FOLDER_ID }}
     steps:
       - name: Checkout localization branch
         uses: actions/checkout@v4
@@ -30,6 +33,10 @@ jobs:
           test -n "$BASE_URL"
           test -n "$KEYS_URL"
           test -n "$GDRIVE_SERVICE_ACCOUNT_JSON"
+          test -n "$SSHD_EXPORT_FOLDER_ID"
+          test -n "$GOOGLE_OAUTH_CLIENT_ID"
+          test -n "$GOOGLE_OAUTH_CLIENT_SECRET"
+          test -n "$GOOGLE_OAUTH_REFRESH_TOKEN"
           python3 -m venv "$RUNNER_TEMP/venv"
           source "$RUNNER_TEMP/venv/bin/activate"
           python -m pip install --upgrade pip
@@ -166,27 +173,41 @@ jobs:
             --extract-output "$RUNNER_TEMP/skyward-us-strings.jsonl"
 
 
-      - name: Upload extracted US English strings as temporary artifact
-        id: upload_us_strings
-        uses: actions/upload-artifact@v4
-        with:
-          name: Skyward-Sword-HD-US-Strings
-          path: ${{ runner.temp }}/skyward-us-strings.jsonl
-          if-no-files-found: error
-          retention-days: 1
-
-      - name: Keep strings artifact available for 60 minutes, then delete it
+      - name: Upload extracted US English strings to private Google Drive
         shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-          ARTIFACT_ID: ${{ steps.upload_us_strings.outputs.artifact-id }}
         run: |
           set -euo pipefail
-          test -n "$ARTIFACT_ID"
-          echo "Artifact is available for 60 minutes: $ARTIFACT_ID"
-          sleep 3600
-          gh api --method DELETE "repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT_ID"
-          echo "Temporary strings artifact deleted."
+          source "$RUNNER_TEMP/venv/bin/activate"
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          from google.oauth2.credentials import Credentials
+          from googleapiclient.discovery import build
+          from googleapiclient.http import MediaFileUpload
+
+          creds = Credentials(
+              token=None,
+              refresh_token=os.environ["GOOGLE_OAUTH_REFRESH_TOKEN"],
+              token_uri="https://oauth2.googleapis.com/token",
+              client_id=os.environ["GOOGLE_OAUTH_CLIENT_ID"],
+              client_secret=os.environ["GOOGLE_OAUTH_CLIENT_SECRET"],
+              scopes=["https://www.googleapis.com/auth/drive"])
+          drive = build("drive", "v3", credentials=creds, cache_discovery=False)
+          source = Path(os.environ["RUNNER_TEMP"]) / "skyward-us-strings.jsonl"
+          if not source.is_file() or source.stat().st_size == 0:
+              raise RuntimeError("No US English MSBT extraction was produced")
+          body = {
+              "name": f"Skyward-Sword-HD-US-MSBT-Run-{os.environ['GITHUB_RUN_NUMBER']}.jsonl",
+              "mimeType": "application/x-ndjson",
+              "parents": [os.environ["SSHD_EXPORT_FOLDER_ID"]],
+              "description": "Private US English source strings for Myanmar localization."
+          }
+          media = MediaFileUpload(str(source), mimetype="application/x-ndjson", resumable=True)
+          result = drive.files().create(body=body, media_body=media, fields="id,name,size,webViewLink", supportsAllDrives=True).execute()
+          print("Google Drive upload complete:", result.get("name"), "bytes:", result.get("size"))
+          print("Drive file ID:", result.get("id"))
+          print("Drive link:", result.get("webViewLink"))
+          PY
 
       - name: Upload recursive archive scan report
         uses: actions/upload-artifact@v4
