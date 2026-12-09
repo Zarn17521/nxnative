@@ -7,7 +7,7 @@ from pathlib import Path
 KEY_FIELDS = ("source_file", "string_index")
 TAG_RE = re.compile(r"⟦(?:CTRL|END)(?::[^⟧]*)?⟧")
 PLACEHOLDER_RE = re.compile(r"%(?:\d+\$)?[-+#0 ]*(?:\d+|\*)?(?:\.(?:\d+|\*))?[sdif]|{[0-9]+}")
-MYANMAR_RE = re.compile(r"[\u1000-\u109f\uaa0-\uaa7]")
+MYANMAR_RE = re.compile(r"[\u1000-\u109f\uaa60-\uaa7f]")
 
 def load_jsonl(path):
     rows = []
