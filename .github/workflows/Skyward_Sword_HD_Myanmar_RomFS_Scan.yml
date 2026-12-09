@@ -182,7 +182,7 @@ jobs:
 
           creds = service_account.Credentials.from_service_account_file(
               os.environ["GOOGLE_APPLICATION_CREDENTIALS"],
-              scopes=["https://www.googleapis.com/auth/drive.file"])
+              scopes=["https://www.googleapis.com/auth/drive"])
           drive = build("drive", "v3", credentials=creds, cache_discovery=False)
           source = Path(os.environ["RUNNER_TEMP"]) / "skyward-us-strings.jsonl"
           if not source.is_file() or source.stat().st_size == 0:
