@@ -137,13 +137,19 @@ void ZNNxDonorGuestAdapterStart(void) {
 
             NSURL *root = [NSFileManager.defaultManager
                 containerURLForSecurityApplicationGroupIdentifier:groupID];
-            NSString *base = [root URLByAppendingPathComponent:@"Library/StrataDonor/Regions"
-                                               isDirectory:YES].standardizedURL.path;
-            NSString *path = [[root URLByAppendingPathComponent:relativePath]
-                              .standardizedURL.path copy];
-            NSString *prefix = [base stringByAppendingString:@"/"];
-            if (!root || ![path hasPrefix:prefix] ||
-                [path.pathComponents containsObject:@".."]) {
+            if (!root) {
+                regionError = @"The Donor App Group container is unavailable.";
+            }
+            NSString *base = root
+                ? [root URLByAppendingPathComponent:@"Library/StrataDonor/Regions"
+                                       isDirectory:YES].standardizedURL.path
+                : nil;
+            NSString *path = root
+                ? [root URLByAppendingPathComponent:relativePath].standardizedURL.path
+                : nil;
+            NSString *prefix = base.length ? [base stringByAppendingString:@"/"] : nil;
+            if (!regionError && (!path.length || !prefix.length ||
+                ![path hasPrefix:prefix] || [path.pathComponents containsObject:@".."])) {
                 regionError = @"Host returned a region path outside the trusted Donor directory.";
             }
 
