@@ -11,7 +11,7 @@ import struct
 from pathlib import Path
 
 MAGIC = b"MsgStdBn"
-BOMS = {b"\\xfe\\xff": (">", "big"), b"\\xff\\xfe": ("<", "little")}
+BOMS = {b"\xfe\xff": (">", "big"), b"\xff\xfe": ("<", "little")}
 ENCODINGS = {0: "utf-8", 1: "utf-16", 2: "utf-32"}
 
 def probe(data):
@@ -67,7 +67,7 @@ def self_test():
     # A minimal valid big-endian container with an empty TXT2 string table.
     header = bytearray(0x20)
     header[:8] = MAGIC
-    header[8:10] = b"\\xfe\\xff"
+    header[8:10] = b"\xfe\xff"
     header[10] = 1
     struct.pack_into(">H", header, 0x0E, 1)
     section = b"TXT2" + struct.pack(">I", 4) + bytes(8) + struct.pack(">I", 0)
