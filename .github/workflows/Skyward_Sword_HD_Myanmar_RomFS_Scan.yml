@@ -15,6 +15,9 @@ jobs:
       BASE_URL: ${{ secrets.SSHD_BASE_URL }}
       KEYS_URL: ${{ secrets.SSHD_KEYS_URL }}
       GDRIVE_SERVICE_ACCOUNT_JSON: ${{ secrets.GDRIVE_SERVICE_ACCOUNT_JSON }}
+      GOOGLE_OAUTH_CLIENT_ID: ${{ secrets.SSHD_GOOGLE_OAUTH_CLIENT_ID }}
+      GOOGLE_OAUTH_CLIENT_SECRET: ${{ secrets.SSHD_GOOGLE_OAUTH_CLIENT_SECRET }}
+      GOOGLE_OAUTH_REFRESH_TOKEN: ${{ secrets.SSHD_GOOGLE_OAUTH_REFRESH_TOKEN }}
       SSHD_EXPORT_FOLDER_ID: ${{ secrets.SSHD_EXPORT_FOLDER_ID }}
     steps:
       - name: Checkout localization branch
@@ -31,6 +34,9 @@ jobs:
           test -n "$KEYS_URL"
           test -n "$GDRIVE_SERVICE_ACCOUNT_JSON"
           test -n "$SSHD_EXPORT_FOLDER_ID"
+          test -n "$GOOGLE_OAUTH_CLIENT_ID"
+          test -n "$GOOGLE_OAUTH_CLIENT_SECRET"
+          test -n "$GOOGLE_OAUTH_REFRESH_TOKEN"
           python3 -m venv "$RUNNER_TEMP/venv"
           source "$RUNNER_TEMP/venv/bin/activate"
           python -m pip install --upgrade pip
@@ -176,12 +182,16 @@ jobs:
           python3 - <<'PY'
           import os
           from pathlib import Path
-          from google.oauth2 import service_account
+          from google.oauth2.credentials import Credentials
           from googleapiclient.discovery import build
           from googleapiclient.http import MediaFileUpload
 
-          creds = service_account.Credentials.from_service_account_file(
-              os.environ["GOOGLE_APPLICATION_CREDENTIALS"],
+          creds = Credentials(
+              token=None,
+              refresh_token=os.environ["GOOGLE_OAUTH_REFRESH_TOKEN"],
+              token_uri="https://oauth2.googleapis.com/token",
+              client_id=os.environ["GOOGLE_OAUTH_CLIENT_ID"],
+              client_secret=os.environ["GOOGLE_OAUTH_CLIENT_SECRET"],
               scopes=["https://www.googleapis.com/auth/drive"])
           drive = build("drive", "v3", credentials=creds, cache_discovery=False)
           source = Path(os.environ["RUNNER_TEMP"]) / "skyward-us-strings.jsonl"
