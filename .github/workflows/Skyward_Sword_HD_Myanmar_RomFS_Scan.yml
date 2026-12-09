@@ -147,6 +147,12 @@ jobs:
           print(json.dumps({"file_count":len(rows),"counts":counts}, ensure_ascii=False))
           PY
 
+      - name: Validate MSBT parser
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 dm/tools/skyward_msbt_probe.py --self-test
+
       - name: Run recursive U8 archive scan
         shell: bash
         run: |
