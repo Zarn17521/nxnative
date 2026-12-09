@@ -8,6 +8,7 @@ on:
       - "dm/tools/skyward_myanmar_validate.py"
       - "dm/tools/tests/test_skyward_myanmar_validate.py"
       - ".github/workflows/Skyward_Sword_HD_Myanmar_Validate.yml"
+      - "docs/skyward-sword-hd-myanmar-unicode/samples/**"
   workflow_dispatch:
 
 permissions:
@@ -29,3 +30,9 @@ jobs:
         run: python3 dm/tools/skyward_myanmar_validate.py --self-test
       - name: Run unit tests
         run: python3 -m unittest dm.tools.tests.test_skyward_myanmar_validate -v
+      - name: Validate first translated caption batch
+        run: >-
+          python3 dm/tools/skyward_myanmar_validate.py
+          --source docs/skyward-sword-hd-myanmar-unicode/samples/item-captions-079-096-source.jsonl
+          --translated docs/skyward-sword-hd-myanmar-unicode/samples/item-captions-079-096-myanmar.jsonl
+          --report skyward-translation-validation.json
