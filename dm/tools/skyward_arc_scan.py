@@ -4,7 +4,7 @@ import argparse, json, struct, sys
 from pathlib import Path
 import skyward_msbt_probe, skyward_msbt_extract
 EXTRACT_HANDLE = None
-EXTRACT_LOCALE = "US"
+EXTRACT_LOCALE = "US/Object/en_US"
 EXTRACTED_COUNT = 0
 U8=b"\x55\xaa\x38\x2d"; YAZ0=b"Yaz0"
 TEXT=(b"MESGbmg1",b"BMG1",b"MsgStdBn",b"MsgFlwBn",b"MSBT",b"MSBF")
@@ -121,7 +121,7 @@ def main():
     p=argparse.ArgumentParser(); p.add_argument("--romfs-image",required=True); p.add_argument("--output",required=True)
     p.add_argument("--extract-locale", default=None); p.add_argument("--extract-output", default=None); a=p.parse_args()
     if bool(a.extract_locale) != bool(a.extract_output): p.error("--extract-locale and --extract-output must be used together")
-    EXTRACT_LOCALE = a.extract_locale or "US"
+    EXTRACT_LOCALE = a.extract_locale or "US/Object/en_US"
     if a.extract_output: EXTRACT_HANDLE = open(a.extract_output, "w", encoding="utf-8")
     sys.path.insert(0,"dm/tools"); import romfs, skyward_msbt_probe
     image_path=Path(a.romfs_image); image=romfs.Image(image_path)
