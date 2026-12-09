@@ -47,8 +47,9 @@ def parse_labels(payload, order, text_count):
     for g in range(groups):
         n = u32(payload, 4 + g*8, order)
         off = u32(payload, 8 + g*8, order)
-        if n > 1000000 or off < table_end or off > len(payload):
-            raise ValueError("invalid LBL1 group range")
+        if n > 1000000: raise ValueError("unreasonable LBL1 group size")
+        if n == 0: continue
+        if off < table_end or off >= len(payload): raise ValueError("invalid LBL1 group offset")
         p = off
         for _ in range(n):
             if p >= len(payload): raise ValueError("truncated LBL1 label")
