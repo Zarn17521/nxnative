@@ -5,6 +5,7 @@
 #import <fcntl.h>
 #import <unistd.h>
 #import <errno.h>
+#import <stdlib.h>
 
 extern void *dm_guest_donor_attach(int fd, size_t size);
 extern int dm_guest_donor_detach(void);
@@ -41,6 +42,29 @@ static NSString *gZNDonorRegionID;
 static BOOL ZNWait(dispatch_semaphore_t semaphore, NSTimeInterval seconds) {
     return dispatch_semaphore_wait(semaphore,
         dispatch_time(DISPATCH_TIME_NOW, (int64_t)(seconds * NSEC_PER_SEC))) == 0;
+}
+
+void ZNNxDonorGuestAdapterPrepare(void) {
+    // The guest memory subsystem may initialize during module preload. If the
+    // Donor is enabled, select file-backed guest memory before that can happen.
+    typedef CFDictionaryRef (*ZNBootstrapFunction)(void);
+    ZNBootstrapFunction bootstrapFunction =
+        (ZNBootstrapFunction)dlsym(RTLD_DEFAULT, "ZNLiveProcessCopyDonorBootstrap");
+    if (!bootstrapFunction) return;
+    CFDictionaryRef bootstrap = bootstrapFunction();
+    if (!bootstrap) return;
+    NSDictionary *info = CFBridgingRelease(bootstrap);
+    NSXPCListenerEndpoint *endpoint = info[@"endpoint"];
+    NSString *groupID = info[@"group"];
+    NSString *guestBundleID = info[@"guest"];
+    BOOL enabled = [info[@"enabled"] boolValue];
+    if (!enabled || ![endpoint isKindOfClass:NSXPCListenerEndpoint.class] ||
+        !groupID.length || !guestBundleID.length) return;
+    const char *fileMode = getenv("DM_GUEST_FILE");
+    if (!fileMode || !*fileMode) {
+        setenv("DM_GUEST_FILE", "1", 0);
+        NSLog(@"[ZN Donor] Enabled DM_GUEST_FILE before host preload so the 512 MiB heap window has safe file-backed release and disk-pressure monitoring.");
+    }
 }
 
 void ZNNxDonorGuestAdapterStart(void) {
