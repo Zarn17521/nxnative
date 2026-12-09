@@ -157,7 +157,7 @@ jobs:
           python3 dm/tools/skyward_arc_scan.py \
             --romfs-image "$RUNNER_TEMP/extracted/RomFS.img" \
             --output "$RUNNER_TEMP/skyward-myanmar-deep-scan.json" \
-            --extract-locale US \
+            --extract-locale US/Object/en_US \
             --extract-output "$RUNNER_TEMP/skyward-us-english-extracted.jsonl"
           test -s "$RUNNER_TEMP/skyward-myanmar-deep-scan.json"
           test -s "$RUNNER_TEMP/skyward-us-english-extracted.jsonl"
