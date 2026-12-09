@@ -162,7 +162,7 @@ jobs:
           set -euo pipefail
           python3 dm/tools/skyward_arc_scan.py \
             --romfs-image "$RUNNER_TEMP/extracted/RomFS.img" \
-            --output "$RUNNER_TEMP/skyward-myanmar-deep-scan.json" \\
+            --output "$RUNNER_TEMP/skyward-myanmar-deep-scan.json" \
             --extract-locale US \\
             --extract-output "$RUNNER_TEMP/skyward-us-strings.jsonl"
 
