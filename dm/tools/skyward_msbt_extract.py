@@ -4,7 +4,7 @@ import argparse, json, struct
 from pathlib import Path
 
 MAGIC = b"MsgStdBn"
-BOMS = {b"\\xfe\\xff": ">", b"\\xff\\xfe": "<"}
+BOMS = {b"\xfe\xff": ">", b"\xff\xfe": "<"}
 
 def u16(data, off, order):
     if off < 0 or off + 2 > len(data): raise ValueError("truncated u16")
@@ -65,7 +65,7 @@ def parse_labels(payload, order, text_count):
 
 def decode_string(raw, encoding, order):
     if encoding == 0:
-        return raw.split(b"\\0", 1)[0].decode("utf-8", "replace")
+        return raw.split(b"\0", 1)[0].decode("utf-8", "replace")
     if encoding == 2:
         unit = 4; codec = "utf-32-be" if order == ">" else "utf-32-le"
     else:
@@ -123,12 +123,12 @@ def extract(data, path):
 def self_test():
     label=b"HELLO"
     lbl=struct.pack(">I",1)+struct.pack(">II",1,12)+bytes([len(label)])+label+struct.pack(">I",0)
-    txt=struct.pack(">II",1,8)+"Hello".encode("utf-16-be")+b"\\0\\0"
+    txt=struct.pack(">II",1,8)+"Hello".encode("utf-16-be")+b"\0\0"
     blocks=[]
     for tag,payload in [(b"LBL1",lbl),(b"ATR1",b""),(b"TXT2",txt)]:
         b=tag+struct.pack(">I",len(payload))+bytes(8)+payload
         b+=bytes((-len(b))%16); blocks.append(b)
-    body=b"".join(blocks); h=bytearray(32); h[:8]=MAGIC; h[8:10]=b"\\xfe\\xff"; h[12]=1; h[13]=3
+    body=b"".join(blocks); h=bytearray(32); h[:8]=MAGIC; h[8:10]=b"\xfe\xff"; h[12]=1; h[13]=3
     struct.pack_into(">H",h,14,3); struct.pack_into(">I",h,18,32+len(body))
     rows=extract(bytes(h)+body,"synthetic.msbt")
     assert rows[0]["labels"]==["HELLO"] and rows[0]["source_text"]=="Hello"
@@ -142,6 +142,6 @@ def main():
     if a.input:
         rows=extract(Path(a.input).read_bytes(),a.source_path or Path(a.input).name)
         target=Path(a.output or "msbt-extract.jsonl")
-        target.write_text("".join(json.dumps(x,ensure_ascii=False)+"\\n" for x in rows),encoding="utf-8")
+        target.write_text("".join(json.dumps(x,ensure_ascii=False)+"\n" for x in rows),encoding="utf-8")
         print(json.dumps({"file":a.source_path,"strings":len(rows),"labeled":sum(bool(x["labels"]) for x in rows),"output":str(target)}))
 if __name__=="__main__": main()
