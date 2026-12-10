@@ -1,0 +1,57 @@
+name: Skyward Sword HD Myanmar Draft Merge and Validation
+
+on:
+  push:
+    branches:
+      - codex/skyward-sword-hd-myanmar-unicode
+    paths:
+      - 'docs/skyward-sword-hd-myanmar-unicode/**'
+      - 'dm/tools/skyward_myanmar_build_draft.py'
+      - 'dm/tools/skyward_myanmar_validate.py'
+      - '.github/workflows/skyward-myanmar-draft-validate.yml'
+  workflow_dispatch:
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  merge-and-validate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout localization branch
+        uses: actions/checkout@v4
+
+      - name: Download verified English source extraction
+        uses: actions/download-artifact@v4
+        with:
+          name: Skyward-Sword-HD-Myanmar-Deep-Scan-and-US-Strings
+          path: source-artifact
+          repository: Zarn17521/nxnative
+          run-id: 48392857248
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Merge draft catalogs and validate metadata/control tags
+        run: |
+          python3 dm/tools/skyward_myanmar_validate.py --self-test
+          python3 dm/tools/skyward_myanmar_build_draft.py \
+            --source source-artifact/skyward-us-english-extracted.jsonl \
+            --catalog docs/skyward-sword-hd-myanmar-unicode \
+            --output skyward-us-myanmar-draft.jsonl \
+            --report skyward-myanmar-draft-validation.json
+
+      - name: Upload merged draft and validation report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Skyward-Sword-HD-Myanmar-Merged-Draft
+          path: |
+            skyward-us-myanmar-draft.jsonl
+            skyward-myanmar-draft-validation.json
+          if-no-files-found: warn
+          retention-days: 30
