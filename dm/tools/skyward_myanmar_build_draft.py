@@ -31,6 +31,7 @@ def main():
     p.add_argument("--report",type=Path,required=True)
     a=p.parse_args()
     source=read_jsonl(a.source)
+    source_index={(r.get("source_file"),r.get("string_index")):r for r in source}
     by_file_label=defaultdict(list)
     by_label=defaultdict(list)
     for row in source:
@@ -85,13 +86,16 @@ def main():
             if key in merged:
                 problems.append(f"{action_path.name}: duplicate translation for {key}")
                 continue
-            merged[key]=row
+            canonical=source_index.get(key)
+            if canonical is None:
+                problems.append(f"{action_path.name}: no source row for {key}")
+                continue
+            merged[key]=dict(canonical,translation_text=row["translation_text"])
         catalog_counts[action_path.name]=sum(1 for _ in read_jsonl(action_path))
     else:
         problems.append("missing translations/action-001-Action.my-MM.jsonl")
     ordered=sorted(merged.values(),key=lambda r:(r["source_file"],r["string_index"]))
     # Ensure the source records used by the output are exactly the same records.
-    source_index={(r.get("source_file"),r.get("string_index")):r for r in source}
     subset=[]
     for row in ordered:
         src=source_index.get((row.get("source_file"),row.get("string_index")))
