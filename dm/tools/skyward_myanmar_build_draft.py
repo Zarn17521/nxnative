@@ -43,7 +43,7 @@ def main():
     problems=[]
     # Only the four deliberately source-bound draft families are included here.
     catalog_files=[]
-    for pattern in ("tutorial-*-draft.json","town2-*-draft.json","itemget-*-draft.json"):
+    for pattern in ("tutorial-*-draft.json","town2-*-draft.json","itemget-*-draft.json","item-name-*-draft.json","dowsing-name-caption-draft.json"):
         catalog_files.extend(a.catalog.glob(pattern))
     for path in sorted(set(catalog_files)):
         doc=json.loads(path.read_text(encoding="utf-8"))
@@ -56,9 +56,13 @@ def main():
         for label,translation in translations.items():
             matches=by_file_label.get((source_file,label),[])
             if not matches:
-                # Several older catalog batches store the MSBT path without its enclosing .arc name.
-                wanted=normalized_msbt_path(source_file)
-                matches=[r for r in by_label.get(label,[]) if normalized_msbt_path(r.get("source_file",""))==wanted]
+                # Some legacy catalogs omit the source path; label fallback is allowed only when unique.
+                candidates=by_label.get(label,[])
+                if source_file:
+                    wanted=normalized_msbt_path(source_file)
+                    matches=[r for r in candidates if normalized_msbt_path(r.get("source_file",""))==wanted]
+                elif len(candidates)==1:
+                    matches=candidates
             if len(matches)!=1:
                 problems.append(f"{path.name}:{label}: expected one source row, found {len(matches)}")
                 continue
