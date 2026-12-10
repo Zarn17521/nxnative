@@ -43,7 +43,7 @@ def main():
     problems=[]
     # Only the four deliberately source-bound draft families are included here.
     catalog_files=[]
-    for pattern in ("tutorial-*-draft.json","town2-*-draft.json","itemget-*-draft.json","item-name-*-draft.json","dowsing-name-caption-draft.json","system-*-draft.json"):
+    for pattern in ("tutorial-*-draft.json","town2-*-draft.json","itemget-*-draft.json","item-name-*-draft.json","dowsing-name-caption-draft.json","system-*-draft.json","speaker-*-draft.json"):
         catalog_files.extend(a.catalog.glob(pattern))
     for path in sorted(set(catalog_files)):
         doc=json.loads(path.read_text(encoding="utf-8"))
