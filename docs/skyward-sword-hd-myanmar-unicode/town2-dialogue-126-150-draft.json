@@ -5,7 +5,7 @@
   "source": "US/Object/en_US/1-Town.arc::1-Town/115-Town2.msbt",
   "source_index_range": [
     126,
-    150
+    152
   ],
   "notes": "Town2 story dialogue continuation. Preserve every control and formatting token exactly; review against in-game line wrapping before release.",
   "translations": {
