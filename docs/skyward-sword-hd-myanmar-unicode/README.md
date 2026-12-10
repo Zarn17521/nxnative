@@ -43,6 +43,8 @@ The test must include combining marks and stacked forms at the game's real font 
 
 ## Current status
 
+- Additional item-name and dowsing-name catalogs are being integrated into the source-matched validation set.
+
 - RomFS deep scan verified in GitHub Actions run [#23](https://github.com/Zarn17521/nxnative/actions/runs/48392857248): 8,103 English `en_US` records (7,009 nonblank and 1,094 blank), 1,624 MSBT files, and no scan/probe errors.
 - **911 of 7,009 nonblank strings (13.0%) now have source-matched Myanmar draft translations.** The merged draft is assembled from the Tutorial, Action UI, Town2, and ItemGet catalogs:
   - Tutorial: 369
