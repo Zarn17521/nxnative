@@ -1,0 +1,112 @@
+#!/usr/bin/env python3
+"""Merge the currently keyed Skyward Sword Myanmar draft catalogs and validate source integrity."""
+from __future__ import annotations
+import argparse, json, sys, tempfile
+from pathlib import Path
+from collections import defaultdict
+
+def read_jsonl(path):
+    rows=[]
+    with Path(path).open(encoding="utf-8") as f:
+        for n,line in enumerate(f,1):
+            if line.strip():
+                try: rows.append(json.loads(line))
+                except Exception as e: raise ValueError(f"{path}:{n}: {e}")
+    return rows
+
+def main():
+    p=argparse.ArgumentParser()
+    p.add_argument("--source",type=Path,required=True)
+    p.add_argument("--catalog",type=Path,required=True)
+    p.add_argument("--output",type=Path,required=True)
+    p.add_argument("--report",type=Path,required=True)
+    a=p.parse_args()
+    source=read_jsonl(a.source)
+    by_file_label=defaultdict(list)
+    for row in source:
+        for label in row.get("labels",[]):
+            by_file_label[(row.get("source_file"),label)].append(row)
+    merged={}
+    catalog_counts={}
+    problems=[]
+    # Only the four deliberately source-bound draft families are included here.
+    catalog_files=[]
+    for pattern in ("tutorial-*-draft.json","town2-*-draft.json","itemget-*-draft.json"):
+        catalog_files.extend(a.catalog.glob(pattern))
+    for path in sorted(set(catalog_files)):
+        doc=json.loads(path.read_text(encoding="utf-8"))
+        source_file=doc.get("source") or doc.get("source_file")
+        translations=doc.get("translations")
+        if not source_file or not isinstance(translations,dict):
+            problems.append(f"{path.name}: missing source/source_file or translations map")
+            continue
+        count=0
+        for label,translation in translations.items():
+            matches=by_file_label.get((source_file,label),[])
+            if len(matches)!=1:
+                problems.append(f"{path.name}:{label}: expected one source row, found {len(matches)}")
+                continue
+            if not isinstance(translation,str) or not translation.strip():
+                problems.append(f"{path.name}:{label}: empty/non-string translation")
+                continue
+            row=dict(matches[0]); row["translation_text"]=translation
+            key=(row["source_file"],row["string_index"])
+            if key in merged:
+                if merged[key]["translation_text"] != translation:
+                    problems.append(f"{path.name}:{label}: conflicting translation for {key}")
+                else:
+                    problems.append(f"{path.name}:{label}: duplicate translation for {key}")
+                continue
+            merged[key]=row; count+=1
+        catalog_counts[path.name]=count
+    # The Action catalog already carries exact source indices and raw bytes.
+    action_path=a.catalog/"translations"/"action-001-Action.my-MM.jsonl"
+    if action_path.exists():
+        for row in read_jsonl(action_path):
+            if "translation_text" not in row:
+                problems.append(f"{action_path.name}: missing translation_text")
+                continue
+            key=(row.get("source_file"),row.get("string_index"))
+            if key in merged:
+                problems.append(f"{action_path.name}: duplicate translation for {key}")
+                continue
+            merged[key]=row
+        catalog_counts[action_path.name]=sum(1 for _ in read_jsonl(action_path))
+    else:
+        problems.append("missing translations/action-001-Action.my-MM.jsonl")
+    ordered=sorted(merged.values(),key=lambda r:(r["source_file"],r["string_index"]))
+    # Ensure the source records used by the output are exactly the same records.
+    source_index={(r.get("source_file"),r.get("string_index")):r for r in source}
+    subset=[]
+    for row in ordered:
+        src=source_index.get((row.get("source_file"),row.get("string_index")))
+        if src is None:
+            problems.append(f"output row has no source match: {row.get('source_file')}:{row.get('string_index')}")
+        else:
+            subset.append(src)
+    a.output.parent.mkdir(parents=True,exist_ok=True)
+    a.report.parent.mkdir(parents=True,exist_ok=True)
+    a.output.write_text("".join(json.dumps(r,ensure_ascii=False)+"\n" for r in ordered),encoding="utf-8")
+    # Reuse the repository's strict validator against the exact matched source subset.
+    sys.path.insert(0,str(Path(__file__).resolve().parent))
+    from skyward_myanmar_validate import validate
+    validation=validate(subset,ordered)
+    report={
+      "schema_version":1,
+      "source_rows_total":len(source),
+      "source_nonblank_rows":sum(bool(r.get("source_text","").strip()) for r in source),
+      "draft_translation_rows":len(ordered),
+      "draft_coverage_percent":round(100*len(ordered)/max(1,sum(bool(r.get("source_text","").strip()) for r in source)),2),
+      "catalog_counts":catalog_counts,
+      "unmatched_or_duplicate_problems":problems,
+      "integrity_validation":validation,
+      "passed":not problems and validation["passed"]
+    }
+    a.report.write_text(json.dumps(report,ensure_ascii=False,indent=2)+"\n",encoding="utf-8")
+    print(json.dumps({k:v for k,v in report.items() if k not in ("integrity_validation",)},ensure_ascii=False,indent=2))
+    print(f"INTEGRITY_VALIDATION passed={validation['passed']} errors={validation['error_count']} warnings={validation['warning_count']}")
+    if problems: print("\n".join(problems[:100]))
+    return 0 if report["passed"] else 1
+
+if __name__=="__main__":
+    raise SystemExit(main())
