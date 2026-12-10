@@ -5,6 +5,15 @@ import argparse, json, sys, tempfile
 from pathlib import Path
 from collections import defaultdict
 
+def normalized_msbt_path(value):
+    value=value.replace("\\\\","/")
+    if "::" in value:
+        value=value.split("::",1)[1]
+    marker="US/Object/en_US/"
+    if marker in value:
+        value=value.split(marker,1)[1]
+    return value.lstrip("/")
+
 def read_jsonl(path):
     rows=[]
     with Path(path).open(encoding="utf-8") as f:
@@ -47,7 +56,8 @@ def main():
             matches=by_file_label.get((source_file,label),[])
             if not matches:
                 # Several older catalog batches store the MSBT path without its enclosing .arc name.
-                matches=[r for r in by_label.get(label,[]) if r.get("source_file","").endswith(source_file)]
+                wanted=normalized_msbt_path(source_file)
+                matches=[r for r in by_label.get(label,[]) if normalized_msbt_path(r.get("source_file",""))==wanted]
             if len(matches)!=1:
                 problems.append(f"{path.name}:{label}: expected one source row, found {len(matches)}")
                 continue
