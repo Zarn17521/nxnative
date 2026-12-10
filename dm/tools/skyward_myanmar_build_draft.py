@@ -23,9 +23,11 @@ def main():
     a=p.parse_args()
     source=read_jsonl(a.source)
     by_file_label=defaultdict(list)
+    by_label=defaultdict(list)
     for row in source:
         for label in row.get("labels",[]):
             by_file_label[(row.get("source_file"),label)].append(row)
+            by_label[label].append(row)
     merged={}
     catalog_counts={}
     problems=[]
@@ -43,6 +45,9 @@ def main():
         count=0
         for label,translation in translations.items():
             matches=by_file_label.get((source_file,label),[])
+            if not matches:
+                # Several older catalog batches store the MSBT path without its enclosing .arc name.
+                matches=[r for r in by_label.get(label,[]) if r.get("source_file","").endswith(source_file)]
             if len(matches)!=1:
                 problems.append(f"{path.name}:{label}: expected one source row, found {len(matches)}")
                 continue
