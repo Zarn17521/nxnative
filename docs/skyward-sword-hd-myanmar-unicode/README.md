@@ -43,23 +43,16 @@ The test must include combining marks and stacked forms at the game's real font 
 
 ## Current status
 
-- Existing Skyward Sword HD profile inspected: `dm/games/01002DA013484000/`.
-- Profile identifies update 1.0.1, package v65536, NVN, and includes `.brfnt` among stored file extensions.
-- The profile README documents Mac testing only; iPhone 15 A16 gameplay remains unverified.
-- **RomFS deep scan verified** in GitHub Actions run [#23](https://github.com/Zarn17521/nxnative/actions/runs/48392857248), commit `b26def09ca670a9bbf51aac63d44f024828d9e9c`.
-- The scan extracted exactly **8,103 English `en_US` records** (7,009 nonblank and 1,094 blank) from `US/Object/en_US`; Spanish and French locale records are excluded.
-- Scan summary: 1,624 MSBT files, 0 MSBT probe errors, 0 unparsed archives, and 0 scan errors. Candidate inventory: 2,744 text, 3 font, 997 layout, and 1,709 image candidates.
-- This verifies archive/MSBT extraction and locale filtering only. Myanmar glyph coverage/shaping, line wrapping, and in-game rendering remain unverified.
-- Draft action/UI glossary added at `docs/skyward-sword-hd-myanmar-unicode/action-ui-glossary.json`: 102 distinct English prompt strings mapped to Myanmar Unicode for the `001-Action.msbt` message family. It is a context-review draft, not an approved in-game translation; repeated English words may require different Burmese wording depending on context.
-- Draft item/dowsing glossary added at `docs/skyward-sword-hd-myanmar-unicode/item-dowsing-and-inventory-draft.json`: 86 label-keyed Myanmar draft entries covering dowsing captions, flame names, menu labels, and inventory item names from `003-ItemGet.msbt`. This is not yet a complete 804-row MSBT translation file and requires source-key application, proofreading, and validator checks.
-- First ItemGet description batch added at `docs/skyward-sword-hd-myanmar-unicode/itemget-000-029-draft.json`: 29 nonblank label-keyed translations from the opening `003-ItemGet.msbt` records. It preserves the visible control tokens and is still a draft; it has not yet been merged into the full source JSONL or passed the row-level validator.
-- First complete action-prompt translation batch added at `docs/skyward-sword-hd-myanmar-unicode/translations/action-001-Action.my-MM.jsonl`: all **184 nonblank records** from `001-Action.msbt` have Myanmar Unicode draft translations; the 70 blank records are intentionally omitted from this translated-only batch. The batch still requires the repository validator and in-game context/proofreading review before asset injection.
-- No complete game translation, translated game assets, or localized IPA have been produced.
-
-## Next engineering step
-
-Inspect a small, privately held sample of the Skyward Sword HD RomFS and enumerate candidate message/font resources. Determine the real message format and whether the current renderer can shape Myanmar Unicode before beginning bulk translation.
-
+- RomFS deep scan verified in GitHub Actions run [#23](https://github.com/Zarn17521/nxnative/actions/runs/48392857248): 8,103 English `en_US` records (7,009 nonblank and 1,094 blank), 1,624 MSBT files, and no scan/probe errors.
+- **911 of 7,009 nonblank strings (13.0%) now have source-matched Myanmar draft translations.** The merged draft is assembled from the Tutorial, Action UI, Town2, and ItemGet catalogs:
+  - Tutorial: 369
+  - Action UI: 184
+  - Town2: 163
+  - ItemGet: 195
+- Automated merge + strict source-integrity validation passed in [Actions run #3](https://github.com/Zarn17521/nxnative/actions/runs/48546340332). The generated artifact is [Skyward-Sword-HD-Myanmar-Merged-Draft](https://github.com/Zarn17521/nxnative/actions/runs/48546340332/artifacts/16404599130).
+- Validation result for the 911 matched rows: **0 errors**. It confirms source file/index, labels, raw bytes, control-tag order, and placeholders. It reports 512 line-break-count warnings for manual text-box review and 2 token-only Tutorial prompts (expected to contain controller glyph tokens without Myanmar letters).
+- The remaining **6,098 nonblank source strings do not yet have draft translations**. The 911-row artifact is a validated draft subset, not a complete 7,009-row translation.
+- Myanmar font glyph coverage/shaping, text-box fit, and in-game rendering remain unverified. No localized game assets or IPA have been produced.
 
 ## Translation JSONL contract and validation
 
