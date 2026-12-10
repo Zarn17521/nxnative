@@ -44,10 +44,10 @@ The test must include combining marks and stacked forms at the game's real font 
 ## Current status
 
 - RomFS deep scan verified in GitHub Actions run [#23](https://github.com/Zarn17521/nxnative/actions/runs/48392857248): 8,103 English `en_US` records (7,009 nonblank and 1,094 blank), 1,624 MSBT files, and no scan/probe errors.
-- **2,137 of 7,009 nonblank strings (30.49%) now have source-matched Myanmar draft translations.** Current catalog breakdown:
+- **2,157 of 7,009 nonblank strings (30.77%) now have source-matched Myanmar draft translations.** Current catalog breakdown:
   - Tutorial: 369
   - Action UI: 184
-  - Town2: 230
+  - Town2: 250
   - ItemGet: 195
   - Item names: 164
   - Dowsing names/captions: 62
@@ -55,9 +55,9 @@ The test must include combining marks and stacked forms at the game's real font 
   - Speaker/character names: 92
   - Map/place/boss/save-point labels: 236
   - Fi guidance, quest guidance, enemy analysis and survival tips: 482
-- Latest automated merge + strict source-integrity validation passed in [Actions run](https://github.com/Zarn17521/nxnative/actions/runs/48560093014). Artifact: [Skyward-Sword-HD-Myanmar-Merged-Draft](https://github.com/Zarn17521/nxnative/actions/runs/48560093014/artifacts/16412641100).
-- Validation result for the 2,137 matched rows: **0 errors**. It confirms source file/index, labels, raw bytes, control-tag order, and placeholders. It reports 1,055 warnings, mostly line-break-count differences for manual text-box review; these are warnings, not validation errors.
-- The remaining **4,872 nonblank source strings do not yet have draft translations**. This is a validated draft subset, not a complete 7,009-row translation.
+- Latest automated merge + strict source-integrity validation passed in [Actions run](https://github.com/Zarn17521/nxnative/actions/runs/48560355294). Artifact: [Skyward-Sword-HD-Myanmar-Merged-Draft](https://github.com/Zarn17521/nxnative/actions/runs/48560355294/artifacts/16412677702).
+- Validation result for the 2,157 matched rows: **0 errors**. It confirms source file/index, labels, raw bytes, control-tag order, and placeholders. It reports 1,068 warnings, mostly line-break-count differences for manual text-box review; these are warnings, not validation errors.
+- The remaining **4,852 nonblank source strings do not yet have draft translations**. This is a validated draft subset, not a complete 7,009-row translation.
 - Myanmar font glyph coverage/shaping, text-box fit, and in-game rendering remain unverified. No localized game assets or IPA have been produced.
 
 ## Translation JSONL contract and validation
