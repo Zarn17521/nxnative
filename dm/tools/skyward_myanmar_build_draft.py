@@ -49,8 +49,8 @@ def main():
         doc=json.loads(path.read_text(encoding="utf-8"))
         source_file=doc.get("source") or doc.get("source_file")
         translations=doc.get("translations")
-        if not source_file or not isinstance(translations,dict):
-            problems.append(f"{path.name}: missing source/source_file or translations map")
+        if not isinstance(translations,dict):
+            problems.append(f"{path.name}: missing translations map")
             continue
         count=0
         for label,translation in translations.items():
