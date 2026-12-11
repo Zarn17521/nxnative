@@ -6,6 +6,9 @@ import skyward_msbt_probe, skyward_msbt_extract
 EXTRACT_HANDLE = None
 EXTRACT_LOCALE = "US/Object/en_US"
 EXTRACTED_COUNT = 0
+REBUILD_MSBT_PATH = None
+REBUILD_MSBT_OUTPUT = None
+REBUILD_MSBT_COUNT = 0
 U8=b"\x55\xaa\x38\x2d"; YAZ0=b"Yaz0"
 TEXT=(b"MESGbmg1",b"BMG1",b"MsgStdBn",b"MsgFlwBn",b"MSBT",b"MSBF")
 FONTS=(b"RFNT",b"FFNT",b"CFNT",b"BFNT",b"FNT0")
@@ -100,6 +103,13 @@ def scan_archive(path,blob,r,depth=0):
         row={"archive":path,"member_path":e["path"],"size":e["size"],"offset":e["offset"],"error":e["error"]}
         if e["data"] is None: r["errors"].append({"path":full,"error":e["error"]}); r["members"].append(row); continue
         blob=e["data"]; kind,magic=identify(blob,e["path"])
+        global REBUILD_MSBT_COUNT
+        if REBUILD_MSBT_PATH is not None and full == REBUILD_MSBT_PATH:
+            if REBUILD_MSBT_COUNT:
+                raise ValueError(f"selected MSBT path matched more than once: {full}")
+            Path(REBUILD_MSBT_OUTPUT).parent.mkdir(parents=True, exist_ok=True)
+            Path(REBUILD_MSBT_OUTPUT).write_bytes(blob)
+            REBUILD_MSBT_COUNT += 1
         row.update({"kind":kind,"magic":magic,"header_hex":blob[:16].hex()})
         if magic == "MsgStdBn":
             try:
@@ -117,9 +127,14 @@ def scan_archive(path,blob,r,depth=0):
         if kind.endswith("_candidate"): r[kind.replace("_candidate","_candidates")].append(row)
         if blob.startswith(U8) or blob.startswith(YAZ0): scan_archive(full,blob,r,depth+1)
 def main():
-    global EXTRACT_HANDLE, EXTRACT_LOCALE, EXTRACTED_COUNT
+    global EXTRACT_HANDLE, EXTRACT_LOCALE, EXTRACTED_COUNT, REBUILD_MSBT_PATH, REBUILD_MSBT_OUTPUT
     p=argparse.ArgumentParser(); p.add_argument("--romfs-image",required=True); p.add_argument("--output",required=True)
-    p.add_argument("--extract-locale", default=None); p.add_argument("--extract-output", default=None); a=p.parse_args()
+    p.add_argument("--extract-locale", default=None); p.add_argument("--extract-output", default=None)
+    p.add_argument("--rebuild-msbt-path", default=None, help="Exact archive::member path to write privately for an in-run rebuild test")
+    p.add_argument("--rebuild-msbt-output", default=None, help="Runner-local output path; do not upload this file")
+    a=p.parse_args()
+    if bool(a.rebuild_msbt_path) != bool(a.rebuild_msbt_output): p.error("--rebuild-msbt-path and --rebuild-msbt-output must be used together")
+    REBUILD_MSBT_PATH, REBUILD_MSBT_OUTPUT = a.rebuild_msbt_path, a.rebuild_msbt_output
     if bool(a.extract_locale) != bool(a.extract_output): p.error("--extract-locale and --extract-output must be used together")
     EXTRACT_LOCALE = a.extract_locale or "US/Object/en_US"
     if a.extract_output: EXTRACT_HANDLE = open(a.extract_output, "w", encoding="utf-8")
@@ -148,5 +163,7 @@ def main():
     if EXTRACT_HANDLE is not None:
         EXTRACT_HANDLE.close()
         EXTRACT_HANDLE = None
-    print(json.dumps({"outer_arc_count":r["outer_arc_count"],"archives_parsed":r["archives_parsed"],"archive_members":r["archive_members"],"extracted_us_strings":EXTRACTED_COUNT,**r["summary"]}))
+    if REBUILD_MSBT_PATH is not None and REBUILD_MSBT_COUNT != 1:
+        raise SystemExit(f"Expected exactly one selected MSBT match; found {REBUILD_MSBT_COUNT}: {REBUILD_MSBT_PATH}")
+    print(json.dumps({"outer_arc_count":r["outer_arc_count"],"archives_parsed":r["archives_parsed"],"archive_members":r["archive_members"],"extracted_us_strings":EXTRACTED_COUNT,"private_rebuild_source_matches":REBUILD_MSBT_COUNT,**r["summary"]}))
 if __name__=="__main__": main()
