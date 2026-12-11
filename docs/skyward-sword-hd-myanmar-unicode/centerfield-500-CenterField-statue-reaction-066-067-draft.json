@@ -1,0 +1,14 @@
+{
+  "game": "The Legend of Zelda: Skyward Sword HD",
+  "locale": "my_MM",
+  "status": "draft",
+  "source": "US/Object/en_US/5-CenterField.arc::5-CenterField/500-CenterField.msbt",
+  "source_index_range": [
+    66,
+    67
+  ],
+  "translations": {
+    "CF_41": "⟦CTRL:1:9:00151b09⟧⟦CTRL:1:8:01cd⟧ဝိုး!",
+    "CF_42": "အခုလေးတင် ဘာတွေ ဖြစ်သွားတာလဲ။\nမင်း မှော်ပညာတစ်မျိုးမျိုး သုံးလိုက်တာလား။\n\n\nမင်း အနားရောက်လာတာနဲ့ ရုပ်တုက တုံ့ပြန်သွားတာပဲ။\nတကယ်ကို အံ့ဩစရာကောင်းတယ်နော်။"
+  }
+}
