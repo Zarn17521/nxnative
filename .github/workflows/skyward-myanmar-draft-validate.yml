@@ -8,6 +8,7 @@ on:
       - 'docs/skyward-sword-hd-myanmar-unicode/**'
       - 'dm/tools/skyward_myanmar_build_draft.py'
       - 'dm/tools/skyward_myanmar_validate.py'
+      - 'dm/tools/skyward_myanmar_rebuild_msbt.py'
       - '.github/workflows/skyward-myanmar-draft-validate.yml'
   workflow_dispatch:
 
@@ -35,6 +36,11 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+
+      - name: Self-test the private MSBT rebuild prototype
+        run: |
+          python3 -m py_compile dm/tools/skyward_myanmar_rebuild_msbt.py
+          python3 dm/tools/skyward_myanmar_rebuild_msbt.py --self-test
 
       - name: Merge draft catalogs and validate metadata/control tags
         run: |
