@@ -1,0 +1,16 @@
+{
+  "game": "The Legend of Zelda: Skyward Sword HD",
+  "locale": "my_MM",
+  "status": "draft",
+  "source": "US/Object/en_US/4-Desert.arc::4-Desert/403-DesertD1.msbt",
+  "source_index_range": [
+    0,
+    3
+  ],
+  "translations": {
+    "TELOP_D300_01": "လာနေးရူး သတ္တုတွင်းစက်ရုံ",
+    "DS_D1_01": "⟦CTRL:1:18:00000001⟧သခင်၊ ဒီနေရာကို ကြည့်ပါ။",
+    "DS_D1_02": "ဒီမှာ သော့ခတ်ထားတဲ့ တံခါးကြီးတစ်ပေါက် ရှိပါတယ်။",
+    "DS_D1_03": "ဒီတံခါးရဲ့ နောက်ကွယ်မှာ အလွန်အရေးကြီးတဲ့\nအရာတစ်ခုခု ရှိနေနိုင်တယ်လို့ ယူဆတာက\nယုတ္တိရှိပါတယ်။"
+  }
+}
