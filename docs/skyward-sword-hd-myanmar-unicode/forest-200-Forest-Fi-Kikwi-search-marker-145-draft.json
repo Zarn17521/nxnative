@@ -1,0 +1,13 @@
+{
+  "game": "The Legend of Zelda: Skyward Sword HD",
+  "locale": "my_MM",
+  "status": "draft",
+  "source": "US/Object/en_US/2-Forest.arc::2-Forest/200-Forest.msbt",
+  "source_index_range": [
+    145,
+    145
+  ],
+  "translations": {
+    "F1_SWORD_14": "ကျွန်ုပ်သည် ကီကွီ အာလာ၏ တည်နေရာကို\nသင့်မြေပုံပေါ်တွင် မှတ်သားထားပြီးပါပြီ။\nသို့သော် ဒေါင်းဆင်းရှာဖွေမှုရလဒ်များအရ\nရှာဖွေရန် ကျန်ရှိနေသေးတဲ့ ကီကွီများ ရှိနေပါတယ်။"
+  }
+}
