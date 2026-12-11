@@ -1,0 +1,9 @@
+{
+  "game": "The Legend of Zelda: Skyward Sword HD",
+  "locale": "my_MM",
+  "status": "draft",
+  "source": "US/Object/en_US/3-Mountain.arc::3-Mountain/301-MountainD1.msbt",
+  "translations": {
+    "TELOP_D200_01": "မြေဘုရားကျောင်း"
+  }
+}
