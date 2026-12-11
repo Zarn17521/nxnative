@@ -44,23 +44,15 @@ The test must include combining marks and stacked forms at the game's real font 
 ## Current status
 
 - RomFS deep scan verified in GitHub Actions run [#23](https://github.com/Zarn17521/nxnative/actions/runs/48392857248): 8,103 English `en_US` records (7,009 nonblank and 1,094 blank), 1,624 MSBT files, and no scan/probe errors.
-- **2,269 of 7,009 nonblank strings (32.37%) now have source-matched Myanmar draft translations.** Current catalog breakdown:
-  - Tutorial: 369
-  - Action UI: 184
-  - Town2: 262
-  - Opening legend/cinematic narration: 100
-  - ItemGet: 195
-  - Item names: 164
-  - Dowsing names/captions: 62
-  - System menu/save/progress/gyro: 123
-  - Speaker/character names: 92
-  - Map/place/boss/save-point labels: 236
-  - Fi guidance, quest guidance, enemy analysis and survival tips: 482
-- Latest automated merge + strict source-integrity validation passed in [Actions run](https://github.com/Zarn17521/nxnative/actions/runs/48600331198). Artifact: [Skyward-Sword-HD-Myanmar-Merged-Draft](https://github.com/Zarn17521/nxnative/actions/runs/48600331198/artifacts/16430477122).
-- Validation result for the 2,269 matched rows: **0 errors**. It confirms source file/index, labels, raw bytes, control-tag order, and placeholders. It reports 1,113 warnings, mostly line-break-count differences for manual text-box review; these are warnings, not validation errors.
-- The remaining **4,740 nonblank source strings do not yet have draft translations**. This is a validated draft subset, not a complete 7,009-row translation.
-- Myanmar font glyph coverage/shaping, text-box fit, and in-game rendering remain unverified. No localized game assets or IPA have been produced.
-
+- **All 7,009 / 7,009 nonblank source strings now have Myanmar Unicode draft entries (100.00%).**
+- Latest merge + strict source-integrity validation passed in [Actions run](https://github.com/Zarn17521/nxnative/actions/runs/48891212307). The merged artifact is [Skyward-Sword-HD-Myanmar-Merged-Draft](https://github.com/Zarn17521/nxnative/actions/runs/48891212307/artifacts/16577980136).
+- Validation result: **0 errors, 0 duplicate/unmatched catalog problems**. It confirms source file/index, labels, raw bytes, control-tag order, and placeholders for all 7,009 rows.
+- The validator reports **3,130 warnings**: 3,055 line-break-count differences requiring text-box review, and 75 entries with no Myanmar code point. Some are expected icon-only or font-test strings, but all 75 still need individual review to distinguish intentional Latin/controller labels from untranslated text.
+- The 7,009 entries are a complete draft catalog, **not yet a linguistically proofread release**. Translation meaning, spelling, terminology consistency, line wrapping, and context still need a separate review pass.
+- **No localized MSBT/ARC assets or IPA have been produced.** The existing MSBT tools are extraction/probe tools; this branch does not yet have a verified translation injector/rebuilder.
+- Myanmar font coverage and shaping remain unverified in the actual game renderer. The shared-font generator currently creates Japanese/CJK/Korean stand-ins and Nintendo controller icons; it is not yet a Myanmar shaping solution.
+- Next gates: review all 75 no-Myanmar warnings and the 3,055 line-wrap warnings; inspect the user's private game dump to identify the actual message archive and font-loading path; implement a reversible MSBT/ARC rebuild with byte/tag round-trip tests; then test Myanmar shaping (stacked consonants, kinzi, medials, vowel signs, asat, punctuation, and mixed Latin/controller glyphs) before attempting the IPA build.
+ 
 ## Translation JSONL contract and validation
 
 The translation working file must contain one JSON object per source row. Keep the
