@@ -6,6 +6,10 @@ on:
       - codex/skyward-sword-hd-myanmar-unicode
     paths:
       - "dm/tools/skyward_myanmar_validate.py"
+      - "dm/tools/skyward_arc_scan.py"
+      - "dm/tools/skyward_myanmar_rebuild_msbt.py"
+      - "dm/tools/skyward_myanmar_build_draft.py"
+      - ".github/workflows/Skyward_Sword_HD_Myanmar_RomFS_Scan.yml"
       - "dm/tools/tests/test_skyward_myanmar_validate.py"
       - ".github/workflows/Skyward_Sword_HD_Myanmar_Validate.yml"
       - "docs/skyward-sword-hd-myanmar-unicode/samples/**"
@@ -25,7 +29,9 @@ jobs:
           ref: codex/skyward-sword-hd-myanmar-unicode
           persist-credentials: false
       - name: Check Python syntax
-        run: python3 -m py_compile dm/tools/skyward_myanmar_validate.py dm/tools/tests/test_skyward_myanmar_validate.py
+        run: python3 -m py_compile dm/tools/skyward_myanmar_validate.py dm/tools/skyward_arc_scan.py dm/tools/skyward_msbt_probe.py dm/tools/skyward_msbt_extract.py dm/tools/skyward_myanmar_rebuild_msbt.py dm/tools/skyward_myanmar_build_draft.py dm/tools/tests/test_skyward_myanmar_validate.py
+      - name: Run MSBT rebuild prototype self-test
+        run: python3 dm/tools/skyward_myanmar_rebuild_msbt.py --self-test
       - name: Run validator self-test
         run: python3 dm/tools/skyward_myanmar_validate.py --self-test
       - name: Run unit tests
