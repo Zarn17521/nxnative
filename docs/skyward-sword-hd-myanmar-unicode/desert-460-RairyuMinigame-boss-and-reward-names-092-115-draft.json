@@ -1,0 +1,36 @@
+{
+  "game": "The Legend of Zelda: Skyward Sword HD",
+  "locale": "my_MM",
+  "status": "draft",
+  "source": "US/Object/en_US/4-Desert.arc::4-Desert/460-RairyuMinigame.msbt",
+  "source_index_range": [
+    92,
+    115
+  ],
+  "translations": {
+    "BOSS_NAME_00": "ဂီရာဟင်",
+    "BOSS_NAME_01": "စကယ်လ်ဒါ",
+    "BOSS_NAME_02": "မိုလ်ဒါရက်ချ်",
+    "BOSS_NAME_03": "ကိုလိုက်တိုစ်",
+    "BOSS_NAME_04": "တန်တာလပ်စ်",
+    "BOSS_NAME_05": "အကျဉ်းချခံရသူ",
+    "BOSS_NAME_06": "အကျဉ်းချခံရသူ",
+    "BOSS_NAME_07": "အကျဉ်းချခံရသူ",
+    "BOSS_NAME_08": "ရန်သူအုပ်စုနှင့် တိုက်ပွဲ",
+    "BOSS_NAME_09": "ဒီမိုက်စ်",
+    "REWARD_NAME_00": "ရူပီး ၂၀",
+    "REWARD_NAME_01": "ရတနာအသေးစား",
+    "REWARD_NAME_02": "ရူပီး ၁၀၀",
+    "REWARD_NAME_03": "⟦CTRL:2:1:005e⟧",
+    "REWARD_NAME_04": "ရူပီး ၃၀၀",
+    "REWARD_NAME_05": "ရှားပါးရတနာ",
+    "REWARD_NAME_06": "ရူပီး ၅၀၀",
+    "REWARD_NAME_07": "အလွန်ခိုင်ခံ့သော ဒိုင်း",
+    "REWARD_NAME_08": "ရူပီး ၂,၀၀၀",
+    "REWARD_NAME_09": "ရှားပါးရတနာ ၃ ခု",
+    "REWARD_NAME_10": "ရူပီး ၃,၀၀၀",
+    "REWARD_NAME_11": "ရူပီး ၉,၉၀၀",
+    "REWARD_NAME_12": "ရူပီး ၂၀၀",
+    "REWARD_NAME_13": "ရူပီး ၁,၀၀၀"
+  }
+}
