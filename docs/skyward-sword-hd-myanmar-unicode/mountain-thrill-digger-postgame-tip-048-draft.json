@@ -1,0 +1,9 @@
+{
+  "game": "The Legend of Zelda: Skyward Sword HD",
+  "locale": "my_MM",
+  "status": "draft",
+  "source": "US/Object/en_US/3-Mountain.arc::3-Mountain/302-Anahori.msbt",
+  "translations": {
+    "ANAHINT_01": "⟦CTRL:0:3:0000⟧Thrill Digger⟦CTRL:0:3:ffff⟧တွင် ပါဝင်ကစားပေးတဲ့အတွက်\nအထူးကျေးဇူးတင်ပါတယ်။\n\nအသုံးဝင်မယ့် အကြံတစ်ခု ပြောပြပါမယ်။ ⟦CTRL:0:3:0000⟧တန်ဖိုးနည်းတဲ့\nရူပီး⟦CTRL:0:3:ffff⟧တွေ အနီးအနားမှာ ⟦CTRL:0:3:0000⟧အန္တရာယ်ရှိတဲ့ နေရာ\nအနည်းငယ်သာ⟦CTRL:0:3:ffff⟧ ရှိတတ်တာကြောင့် နည်းနည်း စိတ်အေးနိုင်ပါတယ်။\n\nဒါပေမဲ့ ⟦CTRL:0:3:0000⟧ရူပီးရဲ့ တန်ဖိုး ပိုမြင့်လေလေ⟦CTRL:0:3:ffff⟧\n⟦CTRL:0:3:0000⟧အန္တရာယ်ရှိတဲ့ နေရာ ပိုများလေလေ⟦CTRL:0:3:ffff⟧ ဖြစ်ပါတယ်။\nဒါကြောင့် သတိထားပါ။\nမကြာခင် ပြန်တွေ့ကြမယ်နော်!"
+  }
+}
