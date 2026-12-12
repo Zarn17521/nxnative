@@ -7,6 +7,7 @@ on:
       - codex/skyward-sword-hd-myanmar-unicode
     paths:
       - dm/tools/skyward_rfnt_myanmar_coverage.py
+      - dm/tools/skyward_rfnt_atlas_slots.py
       - dm/tools/skyward_arc_scan.py
       - .github/workflows/Skyward_Sword_HD_Myanmar_RomFS_Scan.yml
 
@@ -267,6 +268,11 @@ jobs:
             "$RUNNER_TEMP/private-archive-rfnt/fonts" \
             --out "$RUNNER_TEMP/skyward-archive-rfnt-myanmar-coverage.json"
           echo "Nested archive RFNT binaries remain private; only metadata coverage is retained."
+          python3 -m py_compile dm/tools/skyward_rfnt_atlas_slots.py
+          python3 dm/tools/skyward_rfnt_atlas_slots.py --self-test
+          python3 dm/tools/skyward_rfnt_atlas_slots.py "$RUNNER_TEMP/private-rfnt" --out "$RUNNER_TEMP/skyward-rfnt-atlas-slots.json"
+          python3 dm/tools/skyward_rfnt_atlas_slots.py "$RUNNER_TEMP/private-archive-rfnt/fonts" --out "$RUNNER_TEMP/skyward-archive-rfnt-atlas-slots.json"
+          echo "Private I4 atlas occupancy audit complete; only glyph occupancy metadata is retained."
 
       - name: Upload metadata report only
         uses: actions/upload-artifact@v4
@@ -277,6 +283,8 @@ jobs:
             ${{ runner.temp }}/skyward-rfnt-structure.json
             ${{ runner.temp }}/skyward-rfnt-myanmar-coverage.json
             ${{ runner.temp }}/skyward-archive-rfnt-myanmar-coverage.json
+            ${{ runner.temp }}/skyward-rfnt-atlas-slots.json
+            ${{ runner.temp }}/skyward-archive-rfnt-atlas-slots.json
           if-no-files-found: error
           retention-days: 7
 
