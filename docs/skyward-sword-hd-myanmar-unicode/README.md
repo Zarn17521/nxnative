@@ -43,16 +43,15 @@ The test must include combining marks and stacked forms at the game's real font 
 
 ## Current status
 
-- RomFS deep scan verified in GitHub Actions run [#23](https://github.com/Zarn17521/nxnative/actions/runs/48392857248): 8,103 English `en_US` records (7,009 nonblank and 1,094 blank), 1,624 MSBT files, and no scan/probe errors.
-- **All 7,009 / 7,009 nonblank source strings now have Myanmar Unicode draft entries (100.00%).**
-- Latest merge + strict source-integrity validation passed in [Actions run](https://github.com/Zarn17521/nxnative/actions/runs/48891212307). The merged artifact is [Skyward-Sword-HD-Myanmar-Merged-Draft](https://github.com/Zarn17521/nxnative/actions/runs/48891212307/artifacts/16577980136).
-- Validation result: **0 errors, 0 duplicate/unmatched catalog problems**. It confirms source file/index, labels, raw bytes, control-tag order, and placeholders for all 7,009 rows.
-- The validator reports **3,130 warnings**: 3,055 line-break-count differences requiring text-box review, and 75 entries with no Myanmar code point. Some are expected icon-only or font-test strings, but all 75 still need individual review to distinguish intentional Latin/controller labels from untranslated text.
-- The 7,009 entries are a complete draft catalog, **not yet a linguistically proofread release**. Translation meaning, spelling, terminology consistency, line wrapping, and context still need a separate review pass.
-- **No localized game assets or IPA have been produced.** A strict per-MSBT rebuild prototype now exists at `dm/tools/skyward_myanmar_rebuild_msbt.py`; its synthetic UTF-16BE/control-tag round-trip self-test passes in [Actions run](https://github.com/Zarn17521/nxnative/actions/runs/48891696098). It has not yet been tested against a real game MSBT, and it does not rebuild SARC/U8/ARC archives or RomFS.
-- Myanmar font coverage and shaping remain unverified in the actual game renderer. The shared-font generator currently creates Japanese/CJK/Korean stand-ins and Nintendo controller icons; it is not yet a Myanmar shaping solution.
-- Next gates: review all 75 no-Myanmar warnings and the 3,055 line-wrap warnings; run the MSBT rebuild prototype against a real private game MSBT and verify byte/tag round-trip; implement a reversible SARC/U8/ARC replacement path; identify the actual font-loading path and test Myanmar shaping (stacked consonants, kinzi, medials, vowel signs, asat, punctuation, and mixed Latin/controller glyphs) before attempting the IPA build.
- 
+- Deep RomFS scan and locale extraction passed in [Actions run #48944939312](https://github.com/Zarn17521/nxnative/actions/runs/48944939312): 1,624 MSBT files discovered/probed, 8,103 US English records, 84 private locale MSBT binaries extracted, and no archive or MSBT probe errors.
+- **Batch MSBT rebuild and strict read-back passed:** 82 locale MSBT files rebuilt privately; 7,823 source strings checked; all 7,009 nonblank translated strings applied; 2,314,704 rebuilt bytes. The report recorded `private_outputs_only: true`. This is not a complete RomFS repack.
+- **Translation catalog integrity:** 7,009 / 7,009 nonblank source strings have Myanmar Unicode draft entries. The validator reports 0 errors and 3,130 warnings (including line-break-count differences and rows without Myanmar characters). These warnings still require review.
+- **Font inventory:** 30 `.brfnt` RFNT candidates were identified. They include locale-specific Latin/CJK/Korean fonts, but the metadata scan does not establish Myanmar glyph coverage or shaping support.
+- Existing `make_shared_fonts.py` generates Japanese/CJK/Korean stand-ins plus Nintendo controller-icon glyphs. Its character sets do not include Myanmar. It is not yet a Myanmar font solution.
+- **Myanmar rendering is not verified.** UTF-8/UTF-16 encoding and presence of individual glyphs are insufficient: the game renderer must correctly shape stacked consonants, kinzi, medials, vowel signs, asat, punctuation, and mixed Latin/controller text. Do not substitute a CJK/Korean font or alter the protected runtime profile as a shortcut.
+- **No localized RomFS/IPA has been produced.** The next engineering gate is to identify a redistributable Myanmar Unicode font source, verify its required codepoint coverage and shaping behavior, and determine a compatible conversion/integration path for the game's RFNT font resources. Then run the original Myanmar renderer test strings through the actual game font pipeline before repacking.
+- The 7,009 entries remain a complete draft catalog, **not a linguistically proofread release**. Meaning, spelling, terminology consistency, line wrapping, and in-game context still need review.
+
 ## Translation JSONL contract and validation
 
 The translation working file must contain one JSON object per source row. Keep the
