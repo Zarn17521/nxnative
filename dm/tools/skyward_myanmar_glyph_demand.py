@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
 """Estimate Myanmar grapheme-cluster glyph demand in the Skyward Sword draft catalog.
 
-This is a metadata-only feasibility check. It does not read or modify game assets,
-render glyphs, or claim that the game's renderer supports Myanmar shaping.
-Requires the third-party 'regex' package for Unicode grapheme segmentation (\\X).
+Metadata-only feasibility check; it never reads or modifies game assets.
+Requires the third-party 'regex' package for Unicode grapheme segmentation (\X).
 """
 from __future__ import annotations
 
@@ -15,7 +14,7 @@ from pathlib import Path
 
 import regex
 
-MYANMAR = regex.compile(r"[\\u1000-\\u109f\\ua9e0-\\ua9ff\\uaa60-\\uaa7f]")
+MYANMAR = regex.compile(r"[\u1000-\u109f\ua9e0-\ua9ff\uaa60-\uaa7f]")
 CONTROL = re.compile(r"⟦(?:CTRL|END)(?::[^⟧]*)?⟧")
 
 
@@ -34,16 +33,18 @@ def collect_texts(catalog: Path) -> tuple[list[str], int, int]:
             texts.extend(values)
             records += len(values)
             source_files += 1
-    for path in sorted((catalog / "translations").glob("*.jsonl")):
-        with path.open(encoding="utf-8") as stream:
-            for line in stream:
-                if not line.strip():
-                    continue
-                row = json.loads(line)
-                value = row.get("translation_text")
-                if isinstance(value, str):
-                    texts.append(value)
-                    records += 1
+    translation_dir = catalog / "translations"
+    if translation_dir.exists():
+        for path in sorted(translation_dir.glob("*.jsonl")):
+            with path.open(encoding="utf-8") as stream:
+                for line in stream:
+                    if not line.strip():
+                        continue
+                    row = json.loads(line)
+                    value = row.get("translation_text")
+                    if isinstance(value, str):
+                        texts.append(value)
+                        records += 1
             source_files += 1
     return texts, source_files, records
 
@@ -56,7 +57,7 @@ def analyze(texts: list[str], capacity: int) -> dict:
     )
     clusters: Counter[str] = Counter()
     for value in myanmar_strings:
-        for cluster in regex.findall(r"\\X", value):
+        for cluster in regex.findall(r"\X", value):
             if MYANMAR.search(cluster):
                 clusters[cluster] += 1
     by_length = Counter(len(cluster) for cluster in clusters)
@@ -117,7 +118,7 @@ def main() -> int:
     }
     report["translation_record_count"] = records
     args.out.parent.mkdir(parents=True, exist_ok=True)
-    args.out.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\\n", encoding="utf-8")
+    args.out.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     print(json.dumps({
         "catalog_source_file_count": source_files,
         "translation_record_count": records,
