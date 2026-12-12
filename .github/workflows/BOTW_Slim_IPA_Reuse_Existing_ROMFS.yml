@@ -12,6 +12,11 @@ on:
         required: true
         default: "16156021626"
         type: string
+      romfs_artifact_id:
+        description: Existing BOTW standalone ROMFS 3-part artifact ID
+        required: true
+        default: "16155412390"
+        type: string
 
 permissions:
   actions: read
@@ -26,6 +31,7 @@ jobs:
       DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
       GAME: "01007EF00011E000"
       SHELL_ARTIFACT_ID: ${{ inputs.shell_artifact_id || '16156021626' }}
+      ROMFS_ARTIFACT_ID: ${{ inputs.romfs_artifact_id || '16155412390' }}
 
     steps:
       - name: Checkout only the approved branch
@@ -152,13 +158,96 @@ jobs:
           print("PASS: Slim IPA contains all three reconstructed module section sets and excludes romfs.img.")
           PY
 
-      - name: Upload installable Slim IPA and build report
+      - name: Download and verify the existing three-part BOTW ROMFS
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$WORK/romfs-source" "$WORK/romfs-verified"
+          gh api "/repos/$GITHUB_REPOSITORY/actions/artifacts/$ROMFS_ARTIFACT_ID/zip" > "$WORK/romfs-source/romfs-artifact.zip"
+          unzip -tq "$WORK/romfs-source/romfs-artifact.zip"
+          unzip -oq "$WORK/romfs-source/romfs-artifact.zip" -d "$WORK/romfs-source/unpacked"
+          python3 - "$WORK/romfs-source/unpacked" "$WORK/romfs-verified/romfs.img" <<'PY'
+          import hashlib, json, sys
+          from pathlib import Path
+
+          root, reconstructed = Path(sys.argv[1]), Path(sys.argv[2])
+          manifest_paths = list(root.rglob("BOTW-RomFS-SHA256.json"))
+          if len(manifest_paths) != 1:
+              raise SystemExit(f"Expected one ROMFS manifest, found {len(manifest_paths)}")
+          manifest = json.loads(manifest_paths[0].read_text())
+          if manifest.get("title_id") != "01007EF00011E000" or manifest.get("version") != "1.9.0" or manifest.get("package") != "v1114112":
+              raise SystemExit(f"ROMFS manifest identity mismatch: {manifest}")
+          parts = manifest.get("parts", [])
+          if len(parts) != 3:
+              raise SystemExit(f"Expected exactly three ROMFS parts, found {len(parts)}")
+          reconstructed.parent.mkdir(parents=True, exist_ok=True)
+          whole = hashlib.sha256()
+          total = 0
+          with reconstructed.open("wb") as out:
+              for i, entry in enumerate(parts, 1):
+                  matches = list(root.rglob(entry["file"]))
+                  if len(matches) != 1:
+                      raise SystemExit(f"Part {i} missing or duplicated: {entry['file']}")
+                  part = matches[0]
+                  digest = hashlib.sha256()
+                  size = 0
+                  with part.open("rb") as src:
+                      while chunk := src.read(8 * 1024 * 1024):
+                          out.write(chunk); digest.update(chunk); whole.update(chunk); size += len(chunk)
+                  if size != int(entry["size"]) or digest.hexdigest() != entry["sha256"]:
+                      raise SystemExit(f"Part {i} size/SHA-256 mismatch")
+                  total += size
+                  print(f"PASS {i}/3 {part.name}: {size:,} bytes SHA-256={digest.hexdigest()}")
+          if total != int(manifest["source_size"]) or reconstructed.stat().st_size != int(manifest["source_size"]):
+              raise SystemExit("Reconstructed ROMFS size differs from source manifest")
+          print(f"Reconstructed ROMFS: {total:,} bytes; SHA-256={whole.hexdigest()}")
+          PY
+          IDENTITY="$(python3 dm/tools/romfs_image.py --identity "$WORK/romfs-verified/romfs.img" "$GAME" 1.9.0 v1114112)"
+          EXPECTED='DMROMFSID1 title=01007EF00011E000 version=1.9.0 build=v1114112 size=15131699782 index=e6eb4caf5ab062d4'
+          test "$IDENTITY" = "$EXPECTED" || { echo "ROMFS identity mismatch: $IDENTITY"; exit 1; }
+          echo "$IDENTITY" > "$WORK/romfs-verified/romfs.id"
+          for i in 1 2 3; do
+            mkdir -p "$WORK/romfs-verified/part$i"
+            cp "$(find "$WORK/romfs-source/unpacked" -type f -name "BOTW-RomFS.part${i}of3" -print -quit)" "$WORK/romfs-verified/part$i/BOTW-RomFS.part${i}of3"
+          done
+          echo "PASS: the three uploaded parts reconstruct the expected BOTW 1.9.0 ROMFS byte stream."
+
+      - name: Upload BOTW Shell IPA
         uses: actions/upload-artifact@v4
         with:
-          name: BOTW-Slim-IPA-Reused-ROMFS
+          name: BOTW-Shell-IPA
           path: |
             ${{ env.OUT_IPA }}
             ${{ env.WORK }}/BUILD-INFO.txt
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+
+      - name: Upload BOTW ROMFS Part 1
+        uses: actions/upload-artifact@v4
+        with:
+          name: BOTW-ROMFS-Part-1
+          path: ${{ env.WORK }}/romfs-verified/part1/BOTW-RomFS.part1of3
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+
+      - name: Upload BOTW ROMFS Part 2
+        uses: actions/upload-artifact@v4
+        with:
+          name: BOTW-ROMFS-Part-2
+          path: ${{ env.WORK }}/romfs-verified/part2/BOTW-RomFS.part2of3
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+
+      - name: Upload BOTW ROMFS Part 3
+        uses: actions/upload-artifact@v4
+        with:
+          name: BOTW-ROMFS-Part-3
+          path: ${{ env.WORK }}/romfs-verified/part3/BOTW-RomFS.part3of3
           if-no-files-found: error
           compression-level: 0
           retention-days: 14
