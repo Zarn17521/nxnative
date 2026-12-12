@@ -91,8 +91,9 @@ def main():
         allowed = {f"org.nxnative.{TITLE.lower()}", f"org.nxnative.{TITLE.lower()}.app"}
         if bundle not in allowed:
             fail(f"unexpected source IPA bundle ID: {bundle}")
-        if plist.get("DMTitleID", "").upper() != TITLE:
-            fail(f"source IPA title ID mismatch: {plist.get('DMTitleID')}")
+        plist_title = plist.get("DMTitleID")
+        if plist_title and str(plist_title).upper() != TITLE:
+            fail(f"source IPA title ID mismatch: {plist_title}")
         version = plist.get("CFBundleShortVersionString", "")
         display_name = plist.get("CFBundleDisplayName", "The Legend of Zelda: Breath of the Wild")
         language = plist.get("DMLanguage", "en-US")
