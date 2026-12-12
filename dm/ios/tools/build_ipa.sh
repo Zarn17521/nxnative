@@ -324,7 +324,7 @@ if [ "${DM_COPY_ROMFS:-YES}" = NO ]; then
 import re, sys
 from pathlib import Path
 line = Path(sys.argv[1]).read_text(encoding="utf-8").strip()
-m = re.fullmatch(r"DMROMFSID1 title=(\\S+) version=(\\S+) build=(\\S+) size=(\\d+) index=([0-9a-fA-F]{16})", line)
+m = re.fullmatch(r"DMROMFSID1 title=(\S+) version=(\S+) build=(\S+) size=(\\d+) index=([0-9a-fA-F]{16})", line)
 if not m:
     raise SystemExit("invalid DMROMFSID1 identity record")
 title, version, build, size, index = m.groups()
