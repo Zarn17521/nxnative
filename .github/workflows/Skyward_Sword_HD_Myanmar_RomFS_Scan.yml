@@ -189,6 +189,17 @@ jobs:
           python3 dm/tools/skyward_rfnt_inspect.py "$RUNNER_TEMP/private-rfnt" --out "$RUNNER_TEMP/skyward-rfnt-structure.json"
           echo "RFNT binaries remain private on the ephemeral runner; only structural metadata is uploaded."
 
+      - name: Inspect Myanmar codepoint-to-glyph mappings privately
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m py_compile dm/tools/skyward_rfnt_myanmar_coverage.py
+          python3 dm/tools/skyward_rfnt_myanmar_coverage.py --self-test
+          python3 dm/tools/skyward_rfnt_myanmar_coverage.py \
+            "$RUNNER_TEMP/private-rfnt" \
+            --out "$RUNNER_TEMP/skyward-rfnt-myanmar-coverage.json"
+          echo "Myanmar CMAP coverage report contains mappings only; font binaries and glyph atlas pixels remain private."
+
       - name: Deep-scan U8 archives and extract US English MSBT strings
         shell: bash
         run: |
@@ -252,6 +263,7 @@ jobs:
           path: |
             ${{ runner.temp }}/skyward-myanmar-scan.json
             ${{ runner.temp }}/skyward-rfnt-structure.json
+            ${{ runner.temp }}/skyward-rfnt-myanmar-coverage.json
           if-no-files-found: error
           retention-days: 7
 
