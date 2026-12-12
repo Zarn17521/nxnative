@@ -230,7 +230,7 @@ def _section(tag: bytes, payload: bytes) -> bytes:
 def self_test() -> None:
     finf_payload = bytearray(24)
     finf_payload[7] = 1  # UTF-16
-    tglp_payload = bytearray(24)
+    tglp_payload = bytearray(56)
     struct.pack_into(">4B", tglp_payload, 0, 8, 8, 6, 8)
     struct.pack_into(">IHHHHHHI", tglp_payload, 4, 32, 1, 0, 1, 1, 16, 4, 32)
     cwdh_payload = struct.pack(">HHI", 0, 3, 0) + (b"\0" * 12)
