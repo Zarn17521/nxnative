@@ -40,7 +40,7 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/venv"
           source "$RUNNER_TEMP/venv/bin/activate"
           python -m pip install --upgrade pip
-          python -m pip install google-api-python-client google-auth
+          python -m pip install google-api-python-client google-auth regex
 
       - name: Download private NSP and keys from Drive
         shell: bash
@@ -274,6 +274,18 @@ jobs:
           python3 dm/tools/skyward_rfnt_atlas_slots.py "$RUNNER_TEMP/private-archive-rfnt/fonts" --out "$RUNNER_TEMP/skyward-archive-rfnt-atlas-slots.json"
           echo "Private I4 atlas occupancy audit complete; only glyph occupancy metadata is retained."
 
+      - name: Estimate Myanmar grapheme-cluster glyph demand
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m py_compile dm/tools/skyward_myanmar_glyph_demand.py
+          python3 dm/tools/skyward_myanmar_glyph_demand.py --self-test
+          python3 dm/tools/skyward_myanmar_glyph_demand.py \\
+            --catalog docs/skyward-sword-hd-myanmar-unicode \\
+            --capacity 346 \\
+            --out "$RUNNER_TEMP/skyward-myanmar-glyph-demand.json"
+          echo "Grapheme demand is a feasibility estimate only; it does not prove RFNT shaping support."
+
       - name: Upload metadata report only
         uses: actions/upload-artifact@v4
         with:
@@ -284,7 +296,7 @@ jobs:
             ${{ runner.temp }}/skyward-rfnt-myanmar-coverage.json
             ${{ runner.temp }}/skyward-archive-rfnt-myanmar-coverage.json
             ${{ runner.temp }}/skyward-rfnt-atlas-slots.json
-            ${{ runner.temp }}/skyward-archive-rfnt-atlas-slots.json
+            ${{ runner.temp }}/skyward-archive-rfnt-atlas-slots.json\n            ${{ runner.temp }}/skyward-myanmar-glyph-demand.json
           if-no-files-found: error
           retention-days: 7
 
