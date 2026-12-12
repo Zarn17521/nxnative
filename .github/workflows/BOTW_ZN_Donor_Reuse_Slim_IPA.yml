@@ -1,0 +1,164 @@
+name: BOTW ZN Donor Reuse Slim IPA
+
+on:
+  push:
+    branches:
+      - codex/zn-runtime-adapter-v1
+    paths:
+      - .github/workflows/BOTW_ZN_Donor_Reuse_Slim_IPA.yml
+      - scripts/prepare_botw_shell_reuse.py
+      - dm/ios/tools/build_ipa.sh
+  workflow_dispatch:
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  build:
+    name: Rebuild iOS host using existing BOTW shell and ROMFS identity
+    runs-on: xcode-27
+    timeout-minutes: 180
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+      GH_TOKEN: \${{ github.token }}
+      SHELL_ARTIFACT_ID: "16156021626"
+      MODULE_ARTIFACT_ID: "16622385805"
+
+    steps:
+      - name: Checkout only the approved branch
+        uses: actions/checkout@v4
+        with:
+          ref: codex/zn-runtime-adapter-v1
+          persist-credentials: false
+
+      - name: Select Xcode 27.2 and install build dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF_NAME" = "codex/zn-runtime-adapter-v1"
+          sudo xcode-select -s "$DEVELOPER_DIR"
+          xcodebuild -version
+          xcodebuild -downloadComponent MetalToolchain
+          brew install xcodegen zstd glslang
+          python3 -m pip install --upgrade pip
+          python3 -m pip install lz4 "capstone>=5,<6" fonttools zbic "backports.zstd; python_version < '3.14'"
+
+      - name: Download the existing shell IPA and reconstructed module artifact
+        shell: bash
+        run: |
+          set -euo pipefail
+          ROOT="$RUNNER_TEMP/botw-reuse"
+          mkdir -p "$ROOT/shell" "$ROOT/modules" "$ROOT/output"
+          gh api "/repos/$GITHUB_REPOSITORY/actions/artifacts/$SHELL_ARTIFACT_ID/zip" > "$ROOT/shell.zip"
+          gh api "/repos/$GITHUB_REPOSITORY/actions/artifacts/$MODULE_ARTIFACT_ID/zip" > "$ROOT/modules.zip"
+          unzip -tq "$ROOT/shell.zip"
+          unzip -tq "$ROOT/modules.zip"
+          unzip -oq "$ROOT/shell.zip" -d "$ROOT/shell"
+          unzip -oq "$ROOT/modules.zip" -d "$ROOT/modules"
+          IPA="$(find "$ROOT/shell" -type f -name '*.ipa' -print -quit)"
+          test -n "$IPA"
+          echo "BOTW_SHELL_IPA=$IPA" >> "$GITHUB_ENV"
+          echo "BOTW_MODULES_ZIP=$ROOT/modules.zip" >> "$GITHUB_ENV"
+          echo "BOTW_REUSE_ROOT=$ROOT" >> "$GITHUB_ENV"
+
+      - name: Prepare existing build inputs without downloading or extracting ROMFS
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 scripts/prepare_botw_shell_reuse.py \
+            "$BOTW_SHELL_IPA" "$BOTW_MODULES_ZIP" "$GITHUB_WORKSPACE" "$BOTW_REUSE_ROOT/work" \
+            | tee "$BOTW_REUSE_ROOT/prepare-report.json"
+          cat "$BOTW_REUSE_ROOT/work/build.env" >> "$GITHUB_ENV"
+          echo "BOTW_OUTPUT_IPA=$BOTW_REUSE_ROOT/output/ZeldaBreathOfTheWild-ZN-Donor.ipa" >> "$GITHUB_ENV"
+
+      - name: Validate scripts before compiling
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash -n dm/ios/tools/build_ipa.sh
+          python3 -m py_compile scripts/prepare_botw_shell_reuse.py scripts/reconstruct_embedded_botw_modules.py
+
+      - name: Build the ZN donor-enabled slim IPA from reused modules and resources
+        shell: bash
+        run: |
+          set -euo pipefail
+          source "$W/build.env"
+          export GAME W PATCHED ROMFS MSL_IOS AOC
+          export DM_GAMES_DIR DM_GAMES_FIRST DM_ROMFS_ID_FILE
+          export DM_DISPLAY_NAME DM_APP_VERSION DM_LANG DM_BUNDLE_ID DM_ZN_LAUNCHER_GROUP
+          export DM_COPY_ROMFS DM_PSO_GPUS DM_SHOW_FPS
+          bash dm/ios/tools/build_ipa.sh "$BOTW_OUTPUT_IPA"
+
+      - name: Verify bundle identity, donor runtime, entitlements and external ROMFS
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - "$BOTW_OUTPUT_IPA" "$DM_ROMFS_ID_FILE" "$RUNNER_TEMP/botw-reuse/BUILD-INFO.txt" <<'PY'
+          import hashlib, plistlib, re, subprocess, sys, tempfile, zipfile
+          from pathlib import Path
+          ipa, identity_file, info_file = map(Path, sys.argv[1:])
+          expected_bundle = "org.nxnative.01007ef00011e000.app"
+          identity = identity_file.read_text().strip()
+          with zipfile.ZipFile(ipa) as z:
+              names = z.namelist()
+              apps = sorted({"/".join(n.split("/")[:2]) for n in names
+                             if n.startswith("Payload/") and len(n.split("/")) >= 3 and n.split("/")[1].endswith(".app")})
+              if len(apps) != 1:
+                  raise SystemExit(f"Expected one Payload app, found {apps}")
+              app = apps[0]
+              plist = plistlib.loads(z.read(app + "/Info.plist"))
+              if plist.get("CFBundleIdentifier") != expected_bundle:
+                  raise SystemExit(f"Bundle ID mismatch: {plist.get('CFBundleIdentifier')}")
+              if z.read(app + "/romfs.id").decode().strip() != identity:
+                  raise SystemExit("The bundled ROMFS identity differs from the original shell IPA")
+              if any(re.search(r"/(romfs\.img|romfs)/", n, re.I) or n.lower().endswith("/romfs.img") for n in names):
+                  raise SystemExit("ROMFS data unexpectedly bundled in the slim IPA")
+              exe_name = plist["CFBundleExecutable"]
+              exe_bytes = z.read(app + "/" + exe_name)
+              with tempfile.TemporaryDirectory() as td:
+                  exe = Path(td) / exe_name
+                  exe.write_bytes(exe_bytes)
+                  listing = subprocess.check_output(["xcrun", "otool", "-l", str(exe)], text=True)
+                  for section in ("__dmmainx0", "__dmsubsdk0x0", "__dmsdkx0"):
+                      if section not in listing:
+                          raise SystemExit(f"Missing embedded BOTW module section {section}")
+                  symbols = subprocess.check_output(["nm", str(exe)], text=True, errors="replace")
+                  if "dm_zn_donor_runtime_startup" not in symbols:
+                      raise SystemExit("ZN donor runtime startup symbol is missing from the executable")
+                  ent = subprocess.run(["codesign", "-d", "--entitlements", ":-", str(exe)],
+                                       capture_output=True, check=False)
+                  raw = ent.stdout or ent.stderr
+                  try:
+                      start = raw.find(b"<?xml")
+                      entitlements = plistlib.loads(raw[start:]) if start >= 0 else plistlib.loads(raw)
+                  except Exception as exc:
+                      raise SystemExit(f"Cannot read executable entitlements: {exc}")
+                  groups = entitlements.get("com.apple.security.application-groups", [])
+                  if "group.com.zarn17521.znuniversallauncher" not in groups:
+                      raise SystemExit("ZN Launcher App Group entitlement is missing")
+                  if not entitlements.get("com.apple.developer.kernel.increased-memory-limit"):
+                      raise SystemExit("Increased Memory Limit entitlement is missing")
+          digest = hashlib.sha256(ipa.read_bytes()).hexdigest()
+          info_file.write_text(
+              f"Commit: {subprocess.check_output(['git','rev-parse','HEAD'], text=True).strip()}\n"
+              f"Bundle ID: {expected_bundle}\n"
+              f"ROMFS identity: {identity}\n"
+              f"IPA SHA-256: {digest}\n"
+              "Build: existing BOTW shell IPA + reconstructed modules; ROMFS excluded and not downloaded\n",
+              encoding="utf-8")
+          print(info_file.read_text())
+          print("PASS: donor runtime symbol, module sections, app-group and increased-memory entitlements verified.")
+          PY
+
+      - name: Upload ZN donor-enabled slim IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: BOTW-ZN-Donor-Reuse-Slim-IPA
+          path: |
+            \${{ runner.temp }}/botw-reuse/output/ZeldaBreathOfTheWild-ZN-Donor.ipa
+            \${{ runner.temp }}/botw-reuse/BUILD-INFO.txt
+            \${{ runner.temp }}/botw-reuse/prepare-report.json
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
