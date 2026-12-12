@@ -1,0 +1,74 @@
+name: Skyward Sword HD Myanmar Font Shaping Probe
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - codex/skyward-sword-hd-myanmar-unicode
+    paths:
+      - dm/tools/skyward_myanmar_shaping_probe.py
+      - dm/tools/skyward_myanmar_glyph_demand.py
+      - .github/workflows/Skyward_Sword_HD_Myanmar_Font_Shaping.yml
+
+permissions:
+  contents: read
+
+jobs:
+  shaping-probe:
+    runs-on: macos-15-intel
+    timeout-minutes: 30
+    steps:
+      - name: Checkout localization branch
+        uses: actions/checkout@v4
+        with:
+          ref: codex/skyward-sword-hd-myanmar-unicode
+          persist-credentials: false
+
+      - name: Install shaping probe tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m venv "$RUNNER_TEMP/venv"
+          source "$RUNNER_TEMP/venv/bin/activate"
+          python -m pip install --upgrade pip
+          python -m pip install regex fonttools uharfbuzz
+
+      - name: Download official OFL Noto Sans Myanmar release privately
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/noto-myanmar"
+          curl --fail --location --retry 3 \
+            "https://github.com/notofonts/myanmar/releases/download/NotoSansMyanmar-v2.107/NotoSansMyanmar-v2.107.zip" \
+            --output "$RUNNER_TEMP/noto-myanmar.zip"
+          unzip -q "$RUNNER_TEMP/noto-myanmar.zip" -d "$RUNNER_TEMP/noto-myanmar"
+          FONT_FILE="$(find "$RUNNER_TEMP/noto-myanmar" -type f \( -iname '*.ttf' -o -iname '*.otf' \) | sort | grep -i 'regular' | head -n 1 || true)"
+          if [ -z "$FONT_FILE" ]; then
+            FONT_FILE="$(find "$RUNNER_TEMP/noto-myanmar" -type f \( -iname '*.ttf' -o -iname '*.otf' \) | sort | head -n 1)"
+          fi
+          test -n "$FONT_FILE"
+          test -s "$FONT_FILE"
+          test -s "$(find "$RUNNER_TEMP/noto-myanmar" -type f -iname 'OFL.txt' | head -n 1)"
+          printf '%s\n' "$FONT_FILE" > "$RUNNER_TEMP/noto-font-path.txt"
+          echo "Noto Sans Myanmar release extracted privately; font and license will not be uploaded."
+
+      - name: Shape Myanmar translation runs with HarfBuzz
+        shell: bash
+        run: |
+          set -euo pipefail
+          source "$RUNNER_TEMP/venv/bin/activate"
+          python3 -m py_compile dm/tools/skyward_myanmar_glyph_demand.py dm/tools/skyward_myanmar_shaping_probe.py
+          python3 dm/tools/skyward_myanmar_shaping_probe.py --self-test
+          FONT_FILE="$(cat "$RUNNER_TEMP/noto-font-path.txt")"
+          python3 dm/tools/skyward_myanmar_shaping_probe.py \
+            --catalog docs/skyward-sword-hd-myanmar-unicode \
+            --font "$FONT_FILE" \
+            --out "$RUNNER_TEMP/skyward-myanmar-harfbuzz-shaping.json"
+
+      - name: Upload metadata-only shaping report
+        uses: actions/upload-artifact@v4
+        with:
+          name: Skyward-Sword-HD-Myanmar-HarfBuzz-Shaping
+          path: \${{ runner.temp }}/skyward-myanmar-harfbuzz-shaping.json
+          if-no-files-found: error
+          retention-days: 7
