@@ -75,6 +75,18 @@ def inspect_font(data: bytes, path: str = "") -> dict:
     sheet_height = _unpack(endian, "H", data, t + 0x1A)[0]
     sheet_data_offset = _unpack(endian, "I", data, t + 0x1C)[0]
     glyph_capacity = sheet_count * cells_per_row * cells_per_column
+    tglp_size = tglp[2]
+    sheet_data_end_offset = sheet_data_offset + sheet_count * sheet_size
+    atlas_checks = {
+        "sheet_data_within_tglp": sheet_data_offset >= 0x20 and sheet_data_end_offset <= tglp_size,
+        "cells_fit_sheet_width": cell_width * cells_per_row <= sheet_width,
+        "cells_fit_sheet_height": cell_height * cells_per_column <= sheet_height,
+        "sheet_size_matches_4bpp_geometry": (
+            sheet_width > 0 and sheet_height > 0
+            and sheet_size == (sheet_width * sheet_height) // 2
+            and (sheet_width * sheet_height) % 2 == 0
+        ),
+    }
 
     width_ranges = []
     for tag, pos, size in sections:
@@ -185,7 +197,9 @@ def inspect_font(data: bytes, path: str = "") -> dict:
             "sheet_width": sheet_width,
             "sheet_height": sheet_height,
             "sheet_data_offset": sheet_data_offset,
+            "sheet_data_end_offset": sheet_data_end_offset,
             "glyph_capacity": glyph_capacity,
+            "validation": atlas_checks,
         },
         "width_metric_ranges": [
             {"first_glyph": first, "last_glyph": last}
@@ -217,7 +231,8 @@ def self_test() -> None:
     finf_payload = bytearray(24)
     finf_payload[7] = 1  # UTF-16
     tglp_payload = bytearray(24)
-    struct.pack_into(">IHHHH", tglp_payload, 4, 64, 1, 0, 2, 2)
+    struct.pack_into(">4B", tglp_payload, 0, 8, 8, 6, 8)
+    struct.pack_into(">IHHHHHHI", tglp_payload, 4, 32, 1, 0, 1, 1, 16, 4, 32)
     cwdh_payload = struct.pack(">HHI", 0, 3, 0) + (b"\0" * 12)
     direct = struct.pack(">HHHHIH", 0x1000, 0x1002, 0, 0, 0, 1)
     table = struct.pack(">HHHHIHH", 0x1003, 0x1003, 1, 0, 0, 2, 0xFFFF)
@@ -240,10 +255,11 @@ def self_test() -> None:
     }, mapped
     assert result["myanmar_codepoint_count"] == 5
     assert result["invalid_glyph_index_count"] == 0
-    assert result["glyph_atlas"]["sheet_size_bytes"] == 64
+    assert result["glyph_atlas"]["sheet_size_bytes"] == 32
     assert result["glyph_atlas"]["sheet_format_code"] == 0
-    assert result["glyph_atlas"]["cell_width"] == 0
-    assert result["glyph_atlas"]["sheet_width"] == 0
+    assert result["glyph_atlas"]["cell_width"] == 8
+    assert result["glyph_atlas"]["sheet_width"] == 16
+    assert all(result["glyph_atlas"]["validation"].values()), result["glyph_atlas"]["validation"]
     print("RFNT_MYANMAR_CMAP_SELF_TEST=PASS")
 
 
