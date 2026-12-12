@@ -41,6 +41,20 @@ def build_base() -> bytes:
                        HEADER.size, 4) + body
 
 
+def read_pua_map(data: bytes) -> dict[str, int]:
+    result = {}
+    for tag, payload in extract_sections(data):
+        if tag != b"CMAP":
+            continue
+        begin, end, method = struct.unpack_from(">HHH", payload, 0)
+        if method == 0:
+            base = struct.unpack_from(">H", payload, 12)[0]
+            for cp in range(begin, end + 1):
+                if 0xE000 <= cp < 0xF900:
+                    result[f"U+{cp:04X}"] = base + cp - begin
+    return result
+
+
 def expand_for_pua(data: bytes, cluster_count: int) -> bytes:
     if not 1 <= cluster_count <= 0x1900:
         raise ValueError("cluster_count must fit in BMP Private Use Area")
@@ -93,7 +107,7 @@ def expand_for_pua(data: bytes, cluster_count: int) -> bytes:
         raise AssertionError((atlas["glyph_capacity"], expected_capacity))
     if parsed["invalid_glyph_index_count"]:
         raise AssertionError("expanded font has invalid glyph references")
-    pua = [x for x in parsed["myanmar_mappings"] if 0xE000 <= int(x["codepoint"][2:], 16) < 0xF900]
+    pua = read_pua_map(rebuilt)
     if len(pua) != cluster_count:
         raise AssertionError((len(pua), cluster_count))
     if not all(atlas["validation"].values()):
@@ -110,8 +124,7 @@ def run_probe(cluster_count: int = 10) -> dict:
     after_capacity = after["glyph_atlas"]["glyph_capacity"]
     new_sheets = after["glyph_atlas"]["sheet_count"] - before["glyph_atlas"]["sheet_count"]
     expected_pua = {f"U+{0xE000+i:04X}": 4+i for i in range(cluster_count)}
-    actual_pua = {x["codepoint"]: x["glyph_index"] for x in after["myanmar_mappings"]
-                  if 0xE000 <= int(x["codepoint"][2:], 16) < 0xF900}
+    actual_pua = read_pua_map(expanded)
     assert actual_pua == expected_pua, actual_pua
     assert after_capacity >= before_capacity + cluster_count
     assert after["invalid_glyph_index_count"] == 0
