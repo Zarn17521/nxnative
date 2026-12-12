@@ -1,0 +1,159 @@
+name: BOTW Slim IPA (reuse existing shell and phone ROMFS)
+
+on:
+  # End-to-end build starts on every push to the approved branch.
+  push:
+    branches:
+      - codex/zn-runtime-adapter-v1
+  workflow_dispatch:
+    inputs:
+      shell_artifact_id:
+        description: Existing BOTW-NoBC-IPA-Shell artifact ID
+        required: true
+        default: "16156021626"
+        type: string
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  build-slim-ipa:
+    name: Rebuild Slim IPA without re-extracting game data
+    runs-on: xcode-27
+    timeout-minutes: 180
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+      GAME: "01007EF00011E000"
+      SHELL_ARTIFACT_ID: ${{ inputs.shell_artifact_id || '16156021626' }}
+      WORK: ${{ runner.temp }}/botw-slim-reuse
+      OUT_IPA: ${{ runner.temp }}/botw-slim-reuse/Zelda-BOTW-Slim.ipa
+
+    steps:
+      - name: Checkout only the approved branch
+        uses: actions/checkout@v4
+        with:
+          ref: codex/zn-runtime-adapter-v1
+          persist-credentials: false
+
+      - name: Verify branch and download existing shell IPA
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF_NAME" = "codex/zn-runtime-adapter-v1"
+          mkdir -p "$WORK/input" "$WORK/modules"
+          gh api "/repos/$GITHUB_REPOSITORY/actions/artifacts/$SHELL_ARTIFACT_ID/zip" > "$WORK/input/shell-artifact.zip"
+          unzip -tq "$WORK/input/shell-artifact.zip"
+          unzip -oq "$WORK/input/shell-artifact.zip" -d "$WORK/input/shell"
+          IPA="$(find "$WORK/input/shell" -type f -name '*.ipa' -print -quit)"
+          test -n "$IPA"
+          cp "$IPA" "$WORK/input/source-shell.ipa"
+          echo "Existing shell IPA ready: $(stat -f%z "$WORK/input/source-shell.ipa") bytes"
+
+      - name: Reconstruct patched modules from embedded Mach-O sections
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 scripts/reconstruct_embedded_botw_modules.py \
+            "$WORK/input/source-shell.ipa" "$WORK/modules"
+          (cd "$WORK/modules" && shasum -a 256 main.patched.bin subsdk0.patched.bin sdk.patched.bin > SHA256SUMS)
+          (cd "$WORK/modules" && zip -q "$WORK/input/reconstructed-modules.zip" \
+            main.patched.bin main.fixups.tsv main.cuts.tsv main.gates.tsv main.obs.tsv \
+            subsdk0.patched.bin subsdk0.fixups.tsv subsdk0.cuts.tsv subsdk0.gates.tsv subsdk0.obs.tsv \
+            sdk.patched.bin sdk.fixups.tsv sdk.cuts.tsv sdk.gates.tsv sdk.obs.tsv SHA256SUMS)
+
+      - name: Prepare build workspace from existing IPA and modules
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 scripts/prepare_botw_shell_reuse.py \
+            "$WORK/input/source-shell.ipa" \
+            "$WORK/input/reconstructed-modules.zip" \
+            "$GITHUB_WORKSPACE" "$WORK/work"
+
+      - name: Select Xcode 27.2 and install build dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo xcode-select -s "$DEVELOPER_DIR"
+          xcodebuild -version
+          xcodebuild -downloadComponent MetalToolchain
+          brew install xcodegen zstd glslang
+          python3 -c 'import sys; assert sys.version_info >= (3, 12), sys.version'
+          python3 -m pip install --upgrade pip
+          python3 -m pip install lz4 "capstone>=5,<6" fonttools zbic "backports.zstd; python_version < '3.14'"
+
+      - name: Build unsigned Slim IPA using reused modules and separate ROMFS
+        shell: bash
+        run: |
+          set -euo pipefail
+          source "$WORK/work/build.env"
+          mkdir -p "$(dirname "$OUT_IPA")"
+          "$GITHUB_WORKSPACE/dm/ios/tools/build_ipa.sh" "$OUT_IPA"
+          test -s "$OUT_IPA"
+
+      - name: Verify IPA bundle, module sections and ROMFS separation
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - "$OUT_IPA" "$WORK/BUILD-INFO.txt" <<'PY'
+          import hashlib, plistlib, re, subprocess, sys, tempfile, zipfile
+          from pathlib import Path
+
+          ipa, report = map(Path, sys.argv[1:])
+          expected = "org.nxnative.01007ef00011e000.app"
+          with zipfile.ZipFile(ipa) as z:
+              names = z.namelist()
+              apps = sorted({n.split("/", 2)[1] for n in names
+                             if n.startswith("Payload/") and n.count("/") >= 2
+                             and n.split("/")[1].endswith(".app")})
+              if len(apps) != 1:
+                  raise SystemExit(f"Expected one app, found {apps}")
+              app = apps[0]
+              info = plistlib.loads(z.read(app + "/Info.plist"))
+              if info.get("CFBundleIdentifier") != expected:
+                  raise SystemExit(f"Bundle ID mismatch: {info.get('CFBundleIdentifier')}")
+              if any(n.lower().endswith("/romfs.img") for n in names):
+                  raise SystemExit("ROMFS unexpectedly included in Slim IPA")
+              identity = app + "/romfs.id"
+              if identity not in names:
+                  raise SystemExit("romfs.id missing from Slim IPA")
+              identity_text = z.read(identity).decode().strip()
+              if not identity_text.startswith("DMROMFSID1 title=01007EF00011E000 version=1.9.0 build=v1114112 "):
+                  raise SystemExit(f"Unexpected ROMFS identity: {identity_text}")
+              executable = info.get("CFBundleExecutable")
+              if not executable or app + "/" + executable not in names:
+                  raise SystemExit("App executable missing")
+              with tempfile.TemporaryDirectory() as td:
+                  exe = Path(td) / executable
+                  exe.write_bytes(z.read(app + "/" + executable))
+                  listing = subprocess.check_output(["xcrun", "otool", "-l", str(exe)], text=True)
+                  for module in ("main", "subsdk0", "sdk"):
+                      for section in (f"__dm{module}x0", f"__DM{module}W", f"__dm{module}x1"):
+                          if not re.search(r"sectname\\s+" + re.escape(section) + r"\\b", listing):
+                              raise SystemExit(f"Embedded module section missing: {section}")
+          digest = hashlib.sha256(ipa.read_bytes()).hexdigest()
+          report.write_text(
+              f"Bundle ID: {expected}\\n"
+              f"Game: BOTW 1.9.0 / 01007EF00011E000\\n"
+              f"ROMFS: external Documents/romfs.img; identity marker bundled\\n"
+              f"ROMFS identity: {identity_text}\\n"
+              f"IPA bytes: {ipa.stat().st_size}\\n"
+              f"IPA SHA-256: {digest}\\n"
+          )
+          print(report.read_text())
+          print("PASS: Slim IPA contains all three reconstructed module section sets and excludes romfs.img.")
+          PY
+
+      - name: Upload installable Slim IPA and build report
+        uses: actions/upload-artifact@v4
+        with:
+          name: BOTW-Slim-IPA-Reused-ROMFS
+          path: |
+            ${{ env.OUT_IPA }}
+            ${{ env.WORK }}/BUILD-INFO.txt
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
