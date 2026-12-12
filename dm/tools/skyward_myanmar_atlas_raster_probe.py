@@ -49,10 +49,37 @@ def raster_probe(font_path: Path, catalog: Path, cell_width: int = 45,
     if not clusters:
         raise ValueError("no Myanmar grapheme clusters found")
 
-    font = ImageFont.truetype(
-        str(font_path), font_size * supersample,
-        layout_engine=ImageFont.Layout.RAQM,
-    )
+    # Find the largest candidate size that keeps every cluster inside the
+    # fixed RFNT cell. 42 px is the original reference size; step down to 16.
+    selected_font_size = None
+    selected_baseline = None
+    font = None
+    for candidate_size in range(font_size, 15, -1):
+        candidate_font = ImageFont.truetype(
+            str(font_path), candidate_size * supersample,
+            layout_engine=ImageFont.Layout.RAQM,
+        )
+        fits = True
+        for cluster in clusters:
+            left, top, right, bottom = candidate_font.getbbox(
+                cluster, anchor="ls", direction="ltr", language="my"
+            )
+            if (right - left) > cell_width * supersample or (bottom - top) > cell_height * supersample:
+                fits = False
+                break
+        if fits:
+            selected_font_size = candidate_size
+            selected_baseline = round(baseline * candidate_size / 42)
+            font = candidate_font
+            break
+    if font is None:
+        selected_font_size = 16
+        selected_baseline = round(baseline * selected_font_size / 42)
+        font = ImageFont.truetype(
+            str(font_path), selected_font_size * supersample,
+            layout_engine=ImageFont.Layout.RAQM,
+        )
+
     cell_hashes: set[str] = set()
     overflow_width = 0
     overflow_height = 0
@@ -75,7 +102,7 @@ def raster_probe(font_path: Path, catalog: Path, cell_width: int = 45,
         high = Image.new("L", (cell_width * supersample, cell_height * supersample), 0)
         draw = ImageDraw.Draw(high)
         draw.text(
-            (0, baseline * supersample), cluster, font=font, fill=255,
+            (0, selected_baseline * supersample), cluster, font=font, fill=255,
             anchor="ls", direction="ltr", language="my",
         )
         cell = high.resize((cell_width, cell_height), Image.Resampling.LANCZOS)
@@ -91,9 +118,10 @@ def raster_probe(font_path: Path, catalog: Path, cell_width: int = 45,
         "status": "PASS" if rendered == len(clusters) and empty_renders == 0 and overflow_width == 0 and overflow_height == 0 else "FAIL",
         "scope": "private Noto/RAQM rasterization into synthetic cells; not game renderer validation",
         "font_family": ImageFont.truetype(str(font_path), font_size).getname()[0],
-        "font_size_px": font_size,
+        "font_size_px": selected_font_size,
+        "font_size_search_range_px": [font_size, 16],
         "supersample_factor": supersample,
-        "target_cell": {"width": cell_width, "height": cell_height, "baseline": baseline},
+        "target_cell": {"width": cell_width, "height": cell_height, "baseline": selected_baseline},
         "catalog_source_file_count": source_file_count,
         "unique_myanmar_grapheme_clusters": len(clusters),
         "rendered_cluster_count": rendered,
