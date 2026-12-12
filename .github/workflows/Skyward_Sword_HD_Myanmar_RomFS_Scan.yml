@@ -147,6 +147,48 @@ jobs:
           print(json.dumps({"file_count":len(rows),"counts":counts}, ensure_ascii=False))
           PY
 
+      - name: Inspect RFNT sections privately (metadata report only)
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m py_compile dm/tools/skyward_rfnt_inspect.py
+          python3 dm/tools/skyward_rfnt_inspect.py --self-test
+          python3 - <<'PY'
+          import os, sys
+          from pathlib import Path
+          sys.path.insert(0, "dm/tools")
+          import romfs
+          img = Path(os.environ["RUNNER_TEMP"]) / "extracted" / "RomFS.img"
+          image = romfs.Image(img)
+          out = Path(os.environ["RUNNER_TEMP"]) / "private-rfnt"
+          out.mkdir(parents=True, exist_ok=True)
+          count = 0
+          def visit(parent, index):
+              global count
+              for name, child in image.children(index):
+                  rel = f"{parent}/{name}" if parent else name
+                  entry = image.entry(child)
+                  is_file = entry[4]
+                  if not is_file:
+                      visit(rel, child)
+                      continue
+                  if Path(name).suffix.lower() not in {".brfnt", ".rfnt"}:
+                      continue
+                  dest = out / rel
+                  dest.parent.mkdir(parents=True, exist_ok=True)
+                  with romfs.open(str(img) + "/" + rel, "rb") as src, dest.open("wb") as dst:
+                      while True:
+                          chunk = src.read(1024 * 1024)
+                          if not chunk: break
+                          dst.write(chunk)
+                  count += 1
+          visit("", 0)
+          print(f"PRIVATE_RFNT_FILES_EXTRACTED={count}")
+          if count == 0: raise SystemExit("No RFNT/BRFNT assets found")
+          PY
+          python3 dm/tools/skyward_rfnt_inspect.py "$RUNNER_TEMP/private-rfnt" --out "$RUNNER_TEMP/skyward-rfnt-structure.json"
+          echo "RFNT binaries remain private on the ephemeral runner; only structural metadata is uploaded."
+
       - name: Deep-scan U8 archives and extract US English MSBT strings
         shell: bash
         run: |
@@ -207,7 +249,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: Skyward-Sword-HD-Myanmar-Metadata-Scan
-          path: ${{ runner.temp }}/skyward-myanmar-scan.json
+          path: |
+            ${{ runner.temp }}/skyward-myanmar-scan.json
+            ${{ runner.temp }}/skyward-rfnt-structure.json
           if-no-files-found: error
           retention-days: 7
 
