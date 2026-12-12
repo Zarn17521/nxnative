@@ -33,8 +33,7 @@ def build_base() -> bytes:
                      2, 2, 16, 16, tglp_start + 32)
     tglp_section = make_section(b"TGLP", bytes(tglp))
     cwdh = struct.pack(">HHI", 0, 3, 0) + bytes(8) + bytes([8, 0, 8] * 4)
-    cmap = (struct.pack(">HHH", 0x1000, 0x1003, 0)
-            + struct.pack(">I", 0) + struct.pack(">H", 0) + bytes(2))
+    cmap = struct.pack(">HHHHIH", 0x1000, 0x1003, 0, 0, 0, 0)
     body = (finf_section + tglp_section + make_section(b"CWDH", cwdh)
             + make_section(b"CMAP", cmap))
     return HEADER.pack(b"RFNT", 0xFEFF, 0x0104, HEADER.size + len(body),
@@ -89,8 +88,7 @@ def expand_for_pua(data: bytes, cluster_count: int) -> bytes:
             expanded.append((tag, bytes(payload)))
             pua_begin = 0xE000
             pua_end = pua_begin + cluster_count - 1
-            pua_map = (struct.pack(">HHH", pua_begin, pua_end, 0)
-                       + struct.pack(">I", 0) + struct.pack(">H", 4) + bytes(2))
+            pua_map = struct.pack(">HHHHIH", pua_begin, pua_end, 0, 0, 0, 4)
             expanded.append((b"CMAP", pua_map))
             seen.add(b"CMAP")
             continue
