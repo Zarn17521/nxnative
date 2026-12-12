@@ -298,7 +298,8 @@ jobs:
             ${{ runner.temp }}/skyward-rfnt-myanmar-coverage.json
             ${{ runner.temp }}/skyward-archive-rfnt-myanmar-coverage.json
             ${{ runner.temp }}/skyward-rfnt-atlas-slots.json
-            ${{ runner.temp }}/skyward-archive-rfnt-atlas-slots.json\n            ${{ runner.temp }}/skyward-myanmar-glyph-demand.json
+            ${{ runner.temp }}/skyward-archive-rfnt-atlas-slots.json
+            ${{ runner.temp }}/skyward-myanmar-glyph-demand.json
           if-no-files-found: error
           retention-days: 7
 
