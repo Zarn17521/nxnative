@@ -318,7 +318,25 @@ if [ "${DM_COPY_ROMFS:-YES}" = NO ]; then
   t "no game files in the IPA (DM_COPY_ROMFS=NO): the app takes Documents/romfs.img (scripts/push_romfs.sh)"
   # The image's identity (dm/host/romfs_identity.h) goes into the app as romfs.id: main.m then uses only a Documents/romfs.img with the same size and index hash, and says so when it is another version or missing.
   # A RomFS folder has no image to name yet (push_romfs.sh packs it on the Mac), so such a build carries no identity and accepts any complete image
-  if [ -f "$ROMFS" ]; then
+  if [ -n "${DM_ROMFS_ID_FILE:-}" ]; then
+    [ -s "$DM_ROMFS_ID_FILE" ] || die "DM_ROMFS_ID_FILE is missing or empty: $DM_ROMFS_ID_FILE"
+    "${DM_PYTHON:-python3}" - "$DM_ROMFS_ID_FILE" "$GAME" "$DM_APP_VERSION" "${PKG:-}" <<'PY' || die "validate reused RomFS identity"
+import re, sys
+from pathlib import Path
+line = Path(sys.argv[1]).read_text(encoding="utf-8").strip()
+m = re.fullmatch(r"DMROMFSID1 title=(\\S+) version=(\\S+) build=(\\S+) size=(\\d+) index=([0-9a-fA-F]{16})", line)
+if not m:
+    raise SystemExit("invalid DMROMFSID1 identity record")
+title, version, build, size, index = m.groups()
+if (title.upper(), version, build) != (sys.argv[2].upper(), sys.argv[3], sys.argv[4]):
+    raise SystemExit(f"identity mismatch: title={title} version={version} build={build}")
+if int(size) <= 0:
+    raise SystemExit("invalid RomFS size")
+print(line)
+PY
+    mkdir -p "$O" && cp "$DM_ROMFS_ID_FILE" "$O/romfs.id" || die "copy reused RomFS identity"
+    MAPS=("$P/romfs.id=$O/romfs.id"); t "game files identity reused: $(cat "$O/romfs.id")"
+  elif [ -f "$ROMFS" ]; then
     mkdir -p "$O" && "${DM_PYTHON:-python3}" -I "$DM/tools/romfs_image.py" --identity "$ROMFS" "$GAME" "$DM_APP_VERSION" "${PKG:-}" > "$O/romfs.id" || die "identity of $ROMFS"
     MAPS=("$P/romfs.id=$O/romfs.id"); t "game files identity: $(cat "$O/romfs.id")"
   fi
