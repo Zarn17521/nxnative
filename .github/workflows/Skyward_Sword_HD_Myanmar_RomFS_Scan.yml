@@ -151,7 +151,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          python3 -m py_compile dm/tools/skyward_arc_scan.py dm/tools/skyward_msbt_probe.py dm/tools/skyward_msbt_extract.py
+          python3 -m py_compile dm/tools/skyward_arc_scan.py dm/tools/skyward_msbt_probe.py dm/tools/skyward_msbt_extract.py dm/tools/skyward_myanmar_rebuild_batch.py
           python3 dm/tools/skyward_msbt_probe.py --self-test
           python3 dm/tools/skyward_msbt_extract.py --self-test
           python3 dm/tools/skyward_arc_scan.py \
@@ -159,6 +159,7 @@ jobs:
             --output "$RUNNER_TEMP/skyward-myanmar-deep-scan.json" \
             --extract-locale US/Object/en_US \
             --extract-output "$RUNNER_TEMP/skyward-us-english-extracted.jsonl" \
+            --extract-msbt-dir "$RUNNER_TEMP/private-msbt-source" \
             --rebuild-msbt-path "US/Object/en_US/1-Town.arc::1-Town/111-FortuneTeller.msbt" \
             --rebuild-msbt-output "$RUNNER_TEMP/private-msbt/111-FortuneTeller.msbt"
           test -s "$RUNNER_TEMP/skyward-myanmar-deep-scan.json"
@@ -192,6 +193,14 @@ jobs:
             --output "$RUNNER_TEMP/private-msbt/111-FortuneTeller.myanmar.msbt"
           test -s "$RUNNER_TEMP/private-msbt/111-FortuneTeller.myanmar.msbt"
           echo "REAL_MSBT_REBUILD_READBACK=PASS"
+          python3 dm/tools/skyward_myanmar_rebuild_batch.py \
+            --source "$RUNNER_TEMP/skyward-us-english-extracted.jsonl" \
+            --translations "$RUNNER_TEMP/skyward-us-myanmar-draft.jsonl" \
+            --manifest "$RUNNER_TEMP/private-msbt-source/manifest.jsonl" \
+            --input-dir "$RUNNER_TEMP/private-msbt-source" \
+            --output-dir "$RUNNER_TEMP/private-msbt-rebuilt" \
+            --report "$RUNNER_TEMP/skyward-msbt-batch-rebuild-report.json"
+          echo "ALL_MSBT_BATCH_REBUILD_READBACK=PASS"
           echo "Private source and rebuilt MSBT remain on the ephemeral runner and are not uploaded."
 
       - name: Upload metadata report only
