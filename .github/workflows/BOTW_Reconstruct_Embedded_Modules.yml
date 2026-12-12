@@ -1,0 +1,60 @@
+name: BOTW Embedded Module Reconstruction Test
+
+on:
+  workflow_dispatch:
+    inputs:
+      artifact_id:
+        description: Existing BOTW-NoBC-IPA-Shell artifact ID
+        required: true
+        default: "16156021626"
+        type: string
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  reconstruct:
+    runs-on: xcode-27
+    timeout-minutes: 45
+    steps:
+      - name: Checkout only the approved branch
+        uses: actions/checkout@v4
+        with:
+          ref: codex/zn-runtime-adapter-v1
+          persist-credentials: false
+
+      - name: Download existing shell IPA artifact
+        env:
+          ARTIFACT_ID: ${{ inputs.artifact_id }}
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF_NAME" = "codex/zn-runtime-adapter-v1"
+          mkdir -p "$RUNNER_TEMP/botw-reconstruct"
+          cd "$RUNNER_TEMP/botw-reconstruct"
+          gh api "/repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT_ID/zip" > shell-artifact.zip
+          unzip -tq shell-artifact.zip
+          unzip -oq shell-artifact.zip -d artifact
+          IPA="$(find artifact -type f -name '*.ipa' -print -quit)"
+          test -n "$IPA"
+          echo "IPA_PATH=$IPA" >> "$GITHUB_ENV"
+          echo "Existing IPA downloaded; source artifact=$ARTIFACT_ID"
+
+      - name: Reconstruct three embedded patched modules
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 scripts/reconstruct_embedded_botw_modules.py "$IPA_PATH" "$RUNNER_TEMP/botw-reconstruct/output"
+          cd "$RUNNER_TEMP/botw-reconstruct/output"
+          shasum -a 256 main.patched.bin subsdk0.patched.bin sdk.patched.bin > SHA256SUMS
+          cat SHA256SUMS
+
+      - name: Upload reconstructed module test output
+        uses: actions/upload-artifact@v4
+        with:
+          name: BOTW-Reconstructed-Modules-Test
+          path: ${{ runner.temp }}/botw-reconstruct/output/
+          if-no-files-found: error
+          retention-days: 7
