@@ -2,6 +2,12 @@ name: Skyward Sword HD Myanmar RomFS Scan
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - codex/skyward-sword-hd-myanmar-unicode
+    paths:
+      - dm/tools/skyward_rfnt_myanmar_coverage.py
+      - .github/workflows/Skyward_Sword_HD_Myanmar_RomFS_Scan.yml
 
 permissions:
   contents: read
