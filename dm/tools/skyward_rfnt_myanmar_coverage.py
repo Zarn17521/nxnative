@@ -138,6 +138,16 @@ def inspect_font(data: bytes, path: str = "") -> dict:
             "entry_count": seen,
         })
 
+    used_glyphs = {glyph for glyph in mappings.values() if 0 <= glyph < glyph_capacity}
+    width_glyphs = {
+        glyph
+        for first, last in width_ranges
+        for glyph in range(first, last + 1)
+        if glyph < glyph_capacity
+    }
+    unused_width_glyphs = sorted(width_glyphs - used_glyphs)
+    unused_atlas_glyphs = sorted(set(range(glyph_capacity)) - used_glyphs)
+
     myanmar = []
     for first, last, label in MYANMAR_RANGES:
         for cp in range(first, last + 1):
@@ -169,6 +179,15 @@ def inspect_font(data: bytes, path: str = "") -> dict:
             for first, last in width_ranges
         ],
         "cmap_sections": cmap_summaries,
+        "glyph_usage": {
+            "unique_mapped_glyph_count": len(used_glyphs),
+            "mapped_glyph_min": min(used_glyphs) if used_glyphs else None,
+            "mapped_glyph_max": max(used_glyphs) if used_glyphs else None,
+            "unused_atlas_glyph_count": glyph_capacity - len(used_glyphs),
+            "unused_width_metric_glyph_count": len(unused_width_glyphs),
+            "unused_atlas_glyph_without_width_count": len(unused_atlas_glyphs) - len(unused_width_glyphs),
+            "unused_width_metric_glyph_sample": unused_width_glyphs[:128],
+        },
         "myanmar_codepoint_count": len(myanmar),
         "myanmar_mappings": myanmar,
         "invalid_glyph_index_count": invalid_glyph_indices,
