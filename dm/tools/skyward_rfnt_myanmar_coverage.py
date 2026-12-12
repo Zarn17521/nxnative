@@ -27,15 +27,15 @@ def _unpack(endian: str, fmt: str, data: bytes, offset: int = 0):
 def inspect_font(data: bytes, path: str = "") -> dict:
     if len(data) < HEADER.size:
         raise ValueError("truncated RFNT header")
-    magic, bom, version, declared_size, header_size, section_count = HEADER.unpack_from(data)
-    if magic != b"RFNT":
-        raise ValueError(f"unexpected signature: {magic!r}")
-    if bom == 0xFEFF:
+    if data[:4] != b"RFNT":
+        raise ValueError(f"unexpected signature: {data[:4]!r}")
+    if data[4:6] == b"\\xfe\\xff":
         endian = ">"
-    elif bom == 0xFFFE:
+    elif data[4:6] == b"\\xff\\xfe":
         endian = "<"
     else:
-        raise ValueError(f"unsupported byte-order marker: 0x{bom:04x}")
+        raise ValueError(f"unsupported byte-order marker: {data[4:6].hex()}")
+    magic, bom, version, declared_size, header_size, section_count = struct.unpack_from(endian + "4sHHIHH", data, 0)
     if declared_size != len(data):
         raise ValueError(f"declared file size {declared_size} != actual {len(data)}")
     if header_size < HEADER.size or header_size > len(data):
@@ -46,7 +46,7 @@ def inspect_font(data: bytes, path: str = "") -> dict:
     for index in range(section_count):
         if offset + SECTION.size > len(data):
             raise ValueError(f"section {index} header exceeds file")
-        tag, size = SECTION.unpack_from(data, offset)
+        tag, size = struct.unpack_from(endian + "4sI", data, offset)
         if size < SECTION.size or offset + size > len(data):
             raise ValueError(f"section {index} {tag!r} has invalid size {size}")
         sections.append((tag.decode("ascii", errors="replace"), offset, size))
