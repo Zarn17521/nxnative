@@ -34,13 +34,14 @@ def build_synthetic_rfnt() -> bytes:
     finf[7] = 1
     finf_section = make_section(b"FINF", bytes(finf))
 
-    # TGLP: one 8x8 I4 tile. The sheet pointer is an absolute file offset.
-    tglp = bytearray(56)
+    # TGLP: four 8x8 I4 glyph cells in one 32x8 sheet (128 bytes).
+    # The sheet pointer is an absolute file offset.
+    tglp = bytearray(160)
     struct.pack_into(">4B", tglp, 0, 8, 8, 6, 8)
     tglp_start = HEADER.size + len(finf_section)
     sheet_pointer = tglp_start + 32
-    struct.pack_into(">IHHHHHHI", tglp, 4, 32, 1, 0, 1, 1, 8, 8, sheet_pointer)
-    tglp[24:56] = bytes([0xF0]) + bytes(31)
+    struct.pack_into(">IHHHHHHI", tglp, 4, 128, 1, 0, 4, 1, 32, 8, sheet_pointer)
+    tglp[24:160] = bytes([0xF0]) + bytes(127)
     tglp_section = make_section(b"TGLP", bytes(tglp))
 
     # CWDH: four glyph metrics, three bytes per glyph.
@@ -66,8 +67,8 @@ def run_probe(out: Path | None = None) -> dict:
     assert mappings == expected, mappings
     assert parsed["myanmar_codepoint_count"] == 4
     assert parsed["invalid_glyph_index_count"] == 0
-    assert atlas["glyph_capacity"] == 1
-    assert atlas["sheet_size_bytes"] == 32
+    assert atlas["glyph_capacity"] == 4
+    assert atlas["sheet_size_bytes"] == 128
     assert atlas["sheet_data_offset"] == 80
     assert all(atlas["validation"].values()), atlas["validation"]
 
