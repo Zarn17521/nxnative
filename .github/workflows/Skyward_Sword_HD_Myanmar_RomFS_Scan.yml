@@ -7,6 +7,7 @@ on:
       - codex/skyward-sword-hd-myanmar-unicode
     paths:
       - dm/tools/skyward_rfnt_myanmar_coverage.py
+      - dm/tools/skyward_rfnt_pointer_audit.py
       - dm/tools/skyward_rfnt_atlas_slots.py
       - dm/tools/skyward_myanmar_glyph_demand.py
       - dm/tools/skyward_arc_scan.py
@@ -198,6 +199,20 @@ jobs:
           python3 dm/tools/skyward_rfnt_inspect.py "$RUNNER_TEMP/private-rfnt" --out "$RUNNER_TEMP/skyward-rfnt-structure.json"
           echo "RFNT binaries remain private on the ephemeral runner; only structural metadata is uploaded."
 
+      - name: Audit RFNT section pointers and linked chains privately
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m py_compile dm/tools/skyward_rfnt_pointer_audit.py
+          python3 dm/tools/skyward_rfnt_pointer_audit.py --self-test
+          python3 dm/tools/skyward_rfnt_pointer_audit.py \
+            "$RUNNER_TEMP/private-rfnt" \
+            --out "$RUNNER_TEMP/skyward-rfnt-pointer-audit.json"
+          python3 dm/tools/skyward_rfnt_pointer_audit.py \
+            "$RUNNER_TEMP/private-archive-rfnt/fonts" \
+            --out "$RUNNER_TEMP/skyward-archive-rfnt-pointer-audit.json"
+          echo "Pointer reports contain offsets and validation metadata only; source fonts remain private."
+
       - name: Inspect Myanmar codepoint-to-glyph mappings privately
         shell: bash
         run: |
@@ -295,6 +310,8 @@ jobs:
           path: |
             ${{ runner.temp }}/skyward-myanmar-scan.json
             ${{ runner.temp }}/skyward-rfnt-structure.json
+            ${{ runner.temp }}/skyward-rfnt-pointer-audit.json
+            ${{ runner.temp }}/skyward-archive-rfnt-pointer-audit.json
             ${{ runner.temp }}/skyward-rfnt-myanmar-coverage.json
             ${{ runner.temp }}/skyward-archive-rfnt-myanmar-coverage.json
             ${{ runner.temp }}/skyward-rfnt-atlas-slots.json
