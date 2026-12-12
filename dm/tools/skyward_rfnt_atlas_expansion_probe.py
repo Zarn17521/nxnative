@@ -65,8 +65,10 @@ def expand_for_pua(data: bytes, cluster_count: int) -> bytes:
             first, last = struct.unpack_from(">HH", payload, 0)
             if first != 0 or last != 3:
                 raise ValueError("unexpected base CWDH range")
-            struct.pack_into(">H", payload, 2, old_capacity + cluster_count - 1)
-            payload.extend(bytes([8, 0, 8] * cluster_count))
+            new_last = old_capacity + cluster_count - 1
+            missing_metrics = new_last - last
+            struct.pack_into(">H", payload, 2, new_last)
+            payload.extend(bytes([8, 0, 8] * missing_metrics))
             seen.add(b"CWDH")
         elif tag == b"CMAP":
             # Preserve the original codepoint map and add a separate PUA range.
