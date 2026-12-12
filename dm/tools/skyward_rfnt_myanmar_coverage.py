@@ -19,6 +19,22 @@ MYANMAR_RANGES = (
     (0xAA60, 0xAA7F, "Myanmar Extended-B"),
 )
 
+# RFNT v1.04 TGLP uses Nintendo GX texture-format IDs (not GX2/BNTX IDs).
+# Tile dimensions and bytes-per-tile follow the GX texture storage layout.
+GX_TEXTURE_FORMATS = {
+    0: ("I4", 8, 8, 32),
+    1: ("I8", 8, 4, 32),
+    2: ("IA4", 8, 4, 32),
+    3: ("IA8", 4, 4, 32),
+    4: ("RGB565", 4, 4, 32),
+    5: ("RGB5A3", 4, 4, 32),
+    6: ("RGBA8", 4, 4, 64),
+    8: ("CI4", 8, 8, 32),
+    9: ("CI8", 8, 4, 32),
+    10: ("CI14X2", 4, 4, 32),
+    14: ("CMPR", 8, 8, 32),
+}
+
 
 def _unpack(endian: str, fmt: str, data: bytes, offset: int = 0):
     return struct.unpack_from(endian + fmt, data, offset)
@@ -77,6 +93,19 @@ def inspect_font(data: bytes, path: str = "") -> dict:
     glyph_capacity = sheet_count * cells_per_row * cells_per_column
     tglp_size = tglp[2]
     sheet_data_end_offset = sheet_data_offset + sheet_count * sheet_size
+    gx_format = GX_TEXTURE_FORMATS.get(sheet_format)
+    if gx_format:
+        gx_format_name, tile_width, tile_height, bytes_per_tile = gx_format
+        expected_sheet_size = (
+            ((sheet_width + tile_width - 1) // tile_width)
+            * ((sheet_height + tile_height - 1) // tile_height)
+            * bytes_per_tile
+        )
+        format_geometry_matches = sheet_size == expected_sheet_size
+    else:
+        gx_format_name = "unknown"
+        tile_width = tile_height = bytes_per_tile = expected_sheet_size = None
+        format_geometry_matches = None
     # TGLP sheetPtr is an absolute file offset, not an offset relative to
     # the TGLP section. Compare against the section's absolute file bounds.
     tglp_end_offset = t + tglp_size
@@ -87,11 +116,7 @@ def inspect_font(data: bytes, path: str = "") -> dict:
         ),
         "cells_fit_sheet_width": cell_width * cells_per_row <= sheet_width,
         "cells_fit_sheet_height": cell_height * cells_per_column <= sheet_height,
-        "sheet_size_matches_4bpp_geometry": (
-            sheet_width > 0 and sheet_height > 0
-            and sheet_size == (sheet_width * sheet_height) // 2
-            and (sheet_width * sheet_height) % 2 == 0
-        ),
+        "sheet_size_matches_gx_format_geometry": format_geometry_matches,
     }
 
     width_ranges = []
@@ -198,6 +223,11 @@ def inspect_font(data: bytes, path: str = "") -> dict:
             "sheet_count": sheet_count,
             "sheet_size_bytes": sheet_size,
             "sheet_format_code": sheet_format,
+            "sheet_format_name": gx_format_name,
+            "gx_tile_width": tile_width,
+            "gx_tile_height": tile_height,
+            "gx_bytes_per_tile": bytes_per_tile,
+            "expected_sheet_size_bytes": expected_sheet_size,
             "cells_per_row": cells_per_row,
             "cells_per_column": cells_per_column,
             "sheet_width": sheet_width,
@@ -264,6 +294,8 @@ def self_test() -> None:
     assert result["invalid_glyph_index_count"] == 0
     assert result["glyph_atlas"]["sheet_size_bytes"] == 128
     assert result["glyph_atlas"]["sheet_format_code"] == 0
+    assert result["glyph_atlas"]["sheet_format_name"] == "I4"
+    assert result["glyph_atlas"]["expected_sheet_size_bytes"] == 128
     assert result["glyph_atlas"]["cell_width"] == 8
     assert result["glyph_atlas"]["sheet_width"] == 16
     assert all(result["glyph_atlas"]["validation"].values()), result["glyph_atlas"]["validation"]
