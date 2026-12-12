@@ -16,7 +16,7 @@ permissions:
 
 jobs:
   shaping-probe:
-    runs-on: macos-15-intel
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
       - name: Checkout localization branch
@@ -29,10 +29,20 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends \
+            libraqm-dev libfreetype-dev libharfbuzz-dev libfribidi-dev pkg-config
           python3 -m venv "$RUNNER_TEMP/venv"
           source "$RUNNER_TEMP/venv/bin/activate"
           python -m pip install --upgrade pip
-          python -m pip install regex fonttools uharfbuzz pillow
+          python -m pip install regex fonttools uharfbuzz
+          python -m pip install --no-binary=Pillow pillow
+          python - <<'PY'
+          from PIL import features
+          assert features.check_feature("raqm"), "Pillow RAQM support is required"
+          assert features.check_module("freetype2"), "Pillow FreeType support is required"
+          print("Pillow RAQM + FreeType capability check: PASS")
+          PY
 
       - name: Download official OFL Noto Sans Myanmar release privately
         shell: bash
