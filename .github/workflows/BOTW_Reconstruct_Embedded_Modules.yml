@@ -44,6 +44,8 @@ jobs:
           unzip -oq shell-artifact.zip -d artifact
           IPA="$(find artifact -type f -name '*.ipa' -print -quit)"
           test -n "$IPA"
+          IPA="$RUNNER_TEMP/botw-reconstruct/$IPA"
+          test -f "$IPA"
           echo "IPA_PATH=$IPA" >> "$GITHUB_ENV"
           echo "Existing IPA downloaded; source artifact=$ARTIFACT_ID"
 
