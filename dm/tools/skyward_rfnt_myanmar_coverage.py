@@ -176,8 +176,9 @@ def inspect_font(data: bytes, path: str = "") -> dict:
 
 
 def _section(tag: bytes, payload: bytes) -> bytes:
-    raw = SECTION.pack(tag, 8 + len(payload)) + payload
-    return raw + (b"\0" * ((-len(raw)) % 4))
+    padding = (-(8 + len(payload))) % 4
+    size = 8 + len(payload) + padding
+    return SECTION.pack(tag, size) + payload + (b"\0" * padding)
 
 
 def self_test() -> None:
