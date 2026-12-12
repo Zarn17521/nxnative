@@ -84,6 +84,7 @@ jobs:
           python3 scripts/build_ipa_from_nsp.py "$BUILD_DIR" \
             --title-id "$GAME" \
             --package v1114112 \
+            --bundle-id org.nxnative.01007ef00011e000.app \
             --platform ios \
             --romfs separate \
             --gpu none \
@@ -98,13 +99,22 @@ jobs:
           IPA="$RUNNER_TEMP/zn-donor-ipa/ZeldaBreathOfTheWild-ZN-Donor.ipa"
           test -s "$IPA"
           python3 - "$IPA" "$GITHUB_SHA" "$RUNNER_TEMP/zn-donor-ipa/BUILD-INFO.txt" <<'PY'
-          import hashlib, sys, zipfile
+          import hashlib, plistlib, sys, zipfile
           ipa, commit, info = sys.argv[1:]
+          expected_bundle = "org.nxnative.01007ef00011e000.app"
           with zipfile.ZipFile(ipa) as archive:
               names = archive.namelist()
               apps = sorted({n.split("/", 2)[1] for n in names if n.startswith("Payload/") and n.count("/") >= 2})
               if len(apps) != 1 or not apps[0].endswith(".app"):
                   raise SystemExit(f"Expected one Payload app, found: {apps}")
+              plist_name = apps[0] + "/Info.plist"
+              try:
+                  info_plist = plistlib.loads(archive.read(plist_name))
+              except Exception as exc:
+                  raise SystemExit(f"Cannot read app Info.plist: {exc}")
+              actual_bundle = info_plist.get("CFBundleIdentifier")
+              if actual_bundle != expected_bundle:
+                  raise SystemExit(f"Bundle ID mismatch: expected {expected_bundle}, got {actual_bundle}")
               if any(n.lower().endswith("/romfs.img") for n in names):
                   raise SystemExit("ROMFS unexpectedly bundled; refusing artifact.")
               if not any(n.lower().endswith("/romfs.id") for n in names):
@@ -114,6 +124,7 @@ jobs:
           digest = hashlib.sha256(open(ipa, "rb").read()).hexdigest()
           with open(info, "w", encoding="utf-8") as f:
               f.write(f"Repository commit: {commit}\n")
+              f.write(f"Bundle ID: {expected_bundle}\n")
               f.write(f"IPA SHA-256: {digest}\n")
               f.write("Game: BOTW 1.9.0 (01007EF00011E000)\n")
               f.write("Build mode: existing extraction; separate ROMFS; no NSP/key download\n")
