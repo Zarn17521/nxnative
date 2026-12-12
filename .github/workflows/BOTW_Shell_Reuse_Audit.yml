@@ -53,7 +53,7 @@ jobs:
               ipa_names = [n for n in outer.namelist() if n.lower().endswith(".ipa")]
               if len(ipa_names) != 1:
                   raise SystemExit(f"Expected one IPA inside artifact ZIP, found {ipa_names}")
-          ipa_path = archive_path.parent / "shell.ipa"
+              ipa_path = archive_path.parent / "shell.ipa"
               with outer.open(ipa_names[0]) as src, ipa_path.open("wb") as dst:
                   shutil.copyfileobj(src, dst, length=8 * 1024 * 1024)
           with zipfile.ZipFile(ipa_path) as z:
