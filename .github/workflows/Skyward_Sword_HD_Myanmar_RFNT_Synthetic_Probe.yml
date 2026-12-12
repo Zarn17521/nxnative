@@ -7,7 +7,7 @@ on:
       - codex/skyward-sword-hd-myanmar-unicode
     paths:
       - "dm/tools/skyward_rfnt_synthetic_writer_probe.py"
-      - "dm/tools/skyward_rfnt_myanmar_coverage.py"
+      - "dm/tools/skyward_rfnt_myanmar_coverage.py"\n      - "dm/tools/skyward_rfnt_atlas_expansion_probe.py"
       - ".github/workflows/Skyward_Sword_HD_Myanmar_RFNT_Synthetic_Probe.yml"
 
 permissions:
@@ -29,8 +29,8 @@ jobs:
       - name: Run synthetic-only RFNT writer/read-back probe
         run: |
           python dm/tools/skyward_rfnt_myanmar_coverage.py --self-test
-          python dm/tools/skyward_rfnt_synthetic_writer_probe.py --out "${{ runner.temp }}/skyward-rfnt-synthetic-roundtrip.json"
-      - name: Upload metadata-only report
+          python dm/tools/skyward_rfnt_synthetic_writer_probe.py --out "${{ runner.temp }}/skyward-rfnt-synthetic-roundtrip.json"\n          python dm/tools/skyward_rfnt_atlas_expansion_probe.py --clusters 10 --out "${{ runner.temp }}/skyward-rfnt-atlas-expansion.json"
+      - name: Upload metadata-only atlas expansion report\n        uses: actions/upload-artifact@v4\n        with:\n          name: Skyward-Sword-HD-Myanmar-RFNT-Atlas-Expansion\n          path: ${{ runner.temp }}/skyward-rfnt-atlas-expansion.json\n          if-no-files-found: error\n          retention-days: 7\n      - name: Upload metadata-only report
         uses: actions/upload-artifact@v4
         with:
           name: Skyward-Sword-HD-Myanmar-RFNT-Synthetic-Probe
