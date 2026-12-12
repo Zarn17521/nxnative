@@ -132,7 +132,7 @@ jobs:
                   listing = subprocess.check_output(["xcrun", "otool", "-l", str(exe)], text=True)
                   for module in ("main", "subsdk0", "sdk"):
                       for section in (f"__dm{module}x0", f"__DM{module}W", f"__dm{module}x1"):
-                          if not re.search(r"sectname\\s+" + re.escape(section) + r"\\b", listing):
+                          if not re.search(r"sectname\s+" + re.escape(section) + r"\\b", listing):
                               raise SystemExit(f"Embedded module section missing: {section}")
           digest = hashlib.sha256(ipa.read_bytes()).hexdigest()
           report.write_text(
