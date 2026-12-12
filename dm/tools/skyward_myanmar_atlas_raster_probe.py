@@ -17,7 +17,7 @@ from PIL import Image, ImageDraw, ImageFont, features
 
 from skyward_myanmar_glyph_demand import CONTROL, collect_texts
 
-MYANMAR_CLUSTER = regex.compile(r"(?=\\p{Script=Myanmar})\\X")
+MYANMAR_CLUSTER = regex.compile(r"(?=\p{Script=Myanmar})\X")
 
 
 def pillow_capabilities() -> tuple[bool, bool]:
@@ -30,7 +30,7 @@ def collect_clusters(catalog: Path) -> tuple[list[str], int]:
     clusters: set[str] = set()
     for raw in texts:
         cleaned = CONTROL.sub("", raw)
-        for cluster in regex.findall(r"\\X", cleaned):
+        for cluster in regex.findall(r"\X", cleaned):
             if MYANMAR_CLUSTER.match(cluster):
                 clusters.add(cluster)
     return sorted(clusters), source_files
@@ -88,7 +88,7 @@ def raster_probe(font_path: Path, catalog: Path, cell_width: int = 45,
 
     return {
         "schema_version": 1,
-        "status": "PASS" if rendered == len(clusters) and empty_renders == 0 else "FAIL",
+        "status": "PASS" if rendered == len(clusters) and empty_renders == 0 and overflow_width == 0 and overflow_height == 0 else "FAIL",
         "scope": "private Noto/RAQM rasterization into synthetic cells; not game renderer validation",
         "font_family": ImageFont.truetype(str(font_path), font_size).getname()[0],
         "font_size_px": font_size,
@@ -127,7 +127,7 @@ def main() -> int:
         args.baseline, args.font_size,
     )
     args.out.parent.mkdir(parents=True, exist_ok=True)
-    args.out.write_text(json.dumps(report, indent=2) + "\\n", encoding="utf-8")
+    args.out.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     print(json.dumps(report, indent=2))
     return 0 if report["status"] == "PASS" else 1
 
