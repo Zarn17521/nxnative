@@ -31,7 +31,7 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/venv"
           source "$RUNNER_TEMP/venv/bin/activate"
           python -m pip install --upgrade pip
-          python -m pip install regex fonttools uharfbuzz
+          python -m pip install regex fonttools uharfbuzz pillow
 
       - name: Download official OFL Noto Sans Myanmar release privately
         shell: bash
@@ -65,6 +65,26 @@ jobs:
             --font "$FONT_FILE" \
             --out "$RUNNER_TEMP/skyward-myanmar-harfbuzz-shaping.json"
 
+      - name: Rasterize Myanmar grapheme clusters into synthetic RFNT cells
+        shell: bash
+        run: |
+          set -euo pipefail
+          source "$RUNNER_TEMP/venv/bin/activate"
+          FONT_FILE="$(cat "$RUNNER_TEMP/noto-font-path.txt")"
+          python3 -m py_compile dm/tools/skyward_myanmar_atlas_raster_probe.py
+          python3 dm/tools/skyward_myanmar_atlas_raster_probe.py \
+            --catalog docs/skyward-sword-hd-myanmar-unicode \
+            --font "$FONT_FILE" \
+            --cell-width 45 --cell-height 56 --baseline 43 --font-size 42 \
+            --out "$RUNNER_TEMP/skyward-myanmar-atlas-raster.json"
+
+      - name: Upload metadata-only atlas raster report
+        uses: actions/upload-artifact@v4
+        with:
+          name: Skyward-Sword-HD-Myanmar-Atlas-Raster
+          path: ${{ runner.temp }}/skyward-myanmar-atlas-raster.json
+          if-no-files-found: error
+          retention-days: 7
       - name: Upload metadata-only shaping report
         uses: actions/upload-artifact@v4
         with:
