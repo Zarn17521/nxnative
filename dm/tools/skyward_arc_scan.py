@@ -119,7 +119,8 @@ def scan_archive(path,blob,r,depth=0):
         # The output artifact contains metadata only; no font binary or atlas pixels.
         if magic == "RFNT" and EXTRACT_FONT_DIR is not None:
             safe_name = hashlib.sha256(full.encode("utf-8")).hexdigest()[:24] + ".brfnt"
-            dest = EXTRACT_FONT_DIR / safe_name
+            font_payload_dir = EXTRACT_FONT_DIR / "fonts"
+            dest = font_payload_dir / safe_name
             dest.parent.mkdir(parents=True, exist_ok=True)
             dest.write_bytes(blob)
             EXTRACTED_FONTS.append({"source_file": full, "file": safe_name, "bytes": len(blob)})
