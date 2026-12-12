@@ -17,7 +17,12 @@ from PIL import Image, ImageDraw, ImageFont, features
 
 from skyward_myanmar_glyph_demand import CONTROL, collect_texts
 
-MYANMAR_CLUSTER = regex.compile(r"(?=\p{Script=Myanmar})\X")
+MYANMAR_CLUSTER = regex.compile(r"(?=\\p{Script=Myanmar})\\X")
+
+
+def pillow_capabilities() -> tuple[bool, bool]:
+    # Pillow exposes RAQM as a feature and FreeType as a compiled module.
+    return features.check_feature("raqm"), features.check_module("freetype2")
 
 
 def collect_clusters(catalog: Path) -> tuple[list[str], int]:
@@ -25,7 +30,7 @@ def collect_clusters(catalog: Path) -> tuple[list[str], int]:
     clusters: set[str] = set()
     for raw in texts:
         cleaned = CONTROL.sub("", raw)
-        for cluster in regex.findall(r"\X", cleaned):
+        for cluster in regex.findall(r"\\X", cleaned):
             if MYANMAR_CLUSTER.match(cluster):
                 clusters.add(cluster)
     return sorted(clusters), source_files
@@ -34,8 +39,12 @@ def collect_clusters(catalog: Path) -> tuple[list[str], int]:
 def raster_probe(font_path: Path, catalog: Path, cell_width: int = 45,
                  cell_height: int = 56, baseline: int = 43,
                  font_size: int = 42, supersample: int = 4) -> dict:
-    if not features.check("raqm") or not features.check("freetype2"):
-        raise RuntimeError("Pillow must include both RAQM and FreeType support")
+    raqm_available, freetype_available = pillow_capabilities()
+    if not raqm_available or not freetype_available:
+        raise RuntimeError(
+            "Pillow lacks required support: "
+            f"RAQM={raqm_available}, FreeType={freetype_available}"
+        )
     clusters, source_file_count = collect_clusters(catalog)
     if not clusters:
         raise ValueError("no Myanmar grapheme clusters found")
@@ -95,8 +104,8 @@ def raster_probe(font_path: Path, catalog: Path, cell_width: int = 45,
         "max_ink_width_px": max_ink_width,
         "max_ink_height_px": max_ink_height,
         "aggregate_ink_pixel_count": total_ink_pixels,
-        "raqm_available": features.check("raqm"),
-        "freetype_available": features.check("freetype2"),
+        "raqm_available": raqm_available,
+        "freetype_available": freetype_available,
         "game_assets_read_or_modified": False,
         "game_runtime_modified": False,
         "note": "Rasterization is a font-source feasibility probe only. It does not validate RFNT glyph ordering, texture upload, in-game shaping, or display.",
@@ -118,7 +127,7 @@ def main() -> int:
         args.baseline, args.font_size,
     )
     args.out.parent.mkdir(parents=True, exist_ok=True)
-    args.out.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+    args.out.write_text(json.dumps(report, indent=2) + "\\n", encoding="utf-8")
     print(json.dumps(report, indent=2))
     return 0 if report["status"] == "PASS" else 1
 
