@@ -77,8 +77,14 @@ def inspect_font(data: bytes, path: str = "") -> dict:
     glyph_capacity = sheet_count * cells_per_row * cells_per_column
     tglp_size = tglp[2]
     sheet_data_end_offset = sheet_data_offset + sheet_count * sheet_size
+    # TGLP sheetPtr is an absolute file offset, not an offset relative to
+    # the TGLP section. Compare against the section's absolute file bounds.
+    tglp_end_offset = t + tglp_size
     atlas_checks = {
-        "sheet_data_within_tglp": sheet_data_offset >= 0x20 and sheet_data_end_offset <= tglp_size,
+        "sheet_data_within_tglp": (
+            sheet_data_offset >= t + 0x20
+            and sheet_data_end_offset <= tglp_end_offset
+        ),
         "cells_fit_sheet_width": cell_width * cells_per_row <= sheet_width,
         "cells_fit_sheet_height": cell_height * cells_per_column <= sheet_height,
         "sheet_size_matches_4bpp_geometry": (
@@ -232,7 +238,8 @@ def self_test() -> None:
     finf_payload[7] = 1  # UTF-16
     tglp_payload = bytearray(152)
     struct.pack_into(">4B", tglp_payload, 0, 8, 8, 6, 8)
-    struct.pack_into(">IHHHHHHI", tglp_payload, 4, 128, 1, 0, 2, 2, 16, 16, 32)
+    # TGLP begins at file offset 48; sheet data begins 32 bytes into it.
+    struct.pack_into(">IHHHHHHI", tglp_payload, 4, 128, 1, 0, 2, 2, 16, 16, 80)
     cwdh_payload = struct.pack(">HHI", 0, 3, 0) + (b"\0" * 12)
     direct = struct.pack(">HHHHIH", 0x1000, 0x1002, 0, 0, 0, 1)
     table = struct.pack(">HHHHIHH", 0x1003, 0x1003, 1, 0, 0, 2, 0xFFFF)
