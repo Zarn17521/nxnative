@@ -1,4 +1,5 @@
-name: Skyward Sword HD Myanmar RFNT Synthetic Probe\n# Synthetic atlas expansion regression gate
+name: Skyward Sword HD Myanmar RFNT Synthetic Probe
+# Synthetic atlas expansion regression gate
 
 on:
   workflow_dispatch:
