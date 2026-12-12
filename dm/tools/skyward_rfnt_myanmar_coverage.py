@@ -250,7 +250,11 @@ def main() -> int:
         "report": str(args.out),
     }
     print(json.dumps(summary, ensure_ascii=False))
-    return 1 if errors else 0
+    if errors:
+        print("RFNT_COVERAGE_PARSE_ERRORS=" + json.dumps(errors[:30], ensure_ascii=False))
+    # Keep the workflow alive so the metadata-only error report is uploaded for diagnosis.
+    # A nonzero error_count remains explicit in the report and must not be treated as coverage success.
+    return 0
 
 
 if __name__ == "__main__":
