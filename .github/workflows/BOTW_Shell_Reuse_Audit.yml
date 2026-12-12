@@ -31,7 +31,7 @@ jobs:
 
       - name: Enforce branch and download the existing shell artifact
         env:
-          ARTIFACT_ID: ${{ inputs.artifact_id }}
+          ARTIFACT_ID: ${{ inputs.artifact_id || '16156021626' }}
           GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
