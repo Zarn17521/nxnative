@@ -44,12 +44,19 @@ jobs:
         run: |
           set -euo pipefail
           python3 - "$RUNNER_TEMP/botw-shell-audit/shell.zip" "$RUNNER_TEMP/botw-shell-audit/report.txt" <<'PY'
-          import plistlib, re, subprocess, sys, zipfile
+          import io, plistlib, re, subprocess, sys, zipfile
           from pathlib import Path
 
           archive_path, report_path = map(Path, sys.argv[1:])
           lines = []
-          with zipfile.ZipFile(archive_path) as z:
+          with zipfile.ZipFile(archive_path) as outer:
+              ipa_names = [n for n in outer.namelist() if n.lower().endswith(".ipa")]
+              if len(ipa_names) != 1:
+                  raise SystemExit(f"Expected one IPA inside artifact ZIP, found {ipa_names}")
+              ipa_bytes = outer.read(ipa_names[0])
+          ipa_path = archive_path.parent / "shell.ipa"
+          ipa_path.write_bytes(ipa_bytes)
+          with zipfile.ZipFile(io.BytesIO(ipa_bytes)) as z:
               names = z.namelist()
               apps = sorted({n.split("/", 2)[1] for n in names if n.startswith("Payload/") and n.count("/") >= 2})
               if len(apps) != 1:
@@ -73,12 +80,6 @@ jobs:
                   f"Contains romfs.img: {any(n.lower().endswith('/romfs.img') for n in names)}",
                   f"Contains romfs.id: {any(n.lower().endswith('/romfs.id') for n in names)}",
               ]
-              expected = ("main", "subsdk0", "sdk")
-              for module in expected:
-                  for suffix in ("x0", "W", "x1", "x2"):
-                      section = f"__dm{module}{suffix}" if suffix != "W" else f"__DM{module}W"
-                      found = any(section in n for n in names)
-                      lines.append(f"Module section {section}: archive-file-name={found}")
               relevant = [n for n in names if n.startswith(app + "/") and (
                   "/dm/" in n or "/msl/" in n or n.endswith(".fixups.tsv") or n.endswith("launcher.json")
               )]
@@ -88,8 +89,12 @@ jobs:
           result = subprocess.run(["xcrun", "otool", "-l", str(temp_exe)], text=True, capture_output=True)
           if result.returncode:
               raise SystemExit("otool failed: " + result.stderr)
+          otool_text = result.stdout
+          for module in ("main", "subsdk0", "sdk"):
+              for section in (f"__dm{module}x0", f"__DM{module}W", f"__dm{module}x1"):
+                  lines.append(f"Embedded section {section}: {section in otool_text}")
           current_seg = current_sect = None
-          for line in result.stdout.splitlines():
+          for line in otool_text.splitlines():
               m = re.match(r"\s*segname\s+(\S+)", line)
               if m: current_seg = m.group(1)
               m = re.match(r"\s*sectname\s+(\S+)", line)
