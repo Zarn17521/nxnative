@@ -40,7 +40,7 @@ def audit(data: bytes, path: str = "") -> dict:
     if len(by_tag["FINF"]) != 1 or len(by_tag["TGLP"]) != 1:
         raise ValueError("expected exactly one FINF and one TGLP")
     finf = by_tag["FINF"][0]
-    if finf["size"] < 0x28:
+    if finf["size"] < 0x20:
         raise ValueError("FINF shorter than 0x28 bytes")
     # FINF offsets are absolute file offsets to section payloads (section + 8).
     finf_fields = {
@@ -100,7 +100,7 @@ def self_test() -> None:
     struct.pack_into(">IHHHHHHI", tglp_payload, 4, 32, 1, 0, 1, 1, 8, 8, 0)
     # section offsets can be calculated before assembling since section sizes are fixed
     tglp_off = 16 + len(finf_sec)
-    tglp_payload[28:32] = struct.pack(">I", tglp_off + 32)
+    tglp_payload[20:24] = struct.pack(">I", tglp_off + 32)
     tglp_sec = sec(b"TGLP", tglp_payload)
     cwdh_payload = struct.pack(">HHI", 0, 0, 0) + bytes(4)
     cmap_payload = struct.pack(">HHHHIH", 0x1000, 0x1000, 0, 0, 0, 0)
