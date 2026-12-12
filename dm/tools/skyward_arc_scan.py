@@ -11,6 +11,8 @@ REBUILD_MSBT_OUTPUT = None
 REBUILD_MSBT_COUNT = 0
 EXTRACT_MSBTS_DIR = None
 EXTRACTED_MSBTS = []
+EXTRACT_FONT_DIR = None
+EXTRACTED_FONTS = []
 U8=b"\x55\xaa\x38\x2d"; YAZ0=b"Yaz0"
 TEXT=(b"MESGbmg1",b"BMG1",b"MsgStdBn",b"MsgFlwBn",b"MSBT",b"MSBF")
 FONTS=(b"RFNT",b"FFNT",b"CFNT",b"BFNT",b"FNT0")
@@ -113,6 +115,14 @@ def scan_archive(path,blob,r,depth=0):
             Path(REBUILD_MSBT_OUTPUT).write_bytes(blob)
             REBUILD_MSBT_COUNT += 1
         row.update({"kind":kind,"magic":magic,"header_hex":blob[:16].hex()})
+        # RFNT payloads inside U8 archives are extracted only to the ephemeral runner.
+        # The output artifact contains metadata only; no font binary or atlas pixels.
+        if magic == "RFNT" and EXTRACT_FONT_DIR is not None:
+            safe_name = hashlib.sha256(full.encode("utf-8")).hexdigest()[:24] + ".brfnt"
+            dest = EXTRACT_FONT_DIR / safe_name
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.write_bytes(blob)
+            EXTRACTED_FONTS.append({"source_file": full, "file": safe_name, "bytes": len(blob)})
         if magic == "MsgStdBn":
             try:
                 row["msbt_probe"] = skyward_msbt_probe.probe(blob)
@@ -134,10 +144,11 @@ def scan_archive(path,blob,r,depth=0):
         if kind.endswith("_candidate"): r[kind.replace("_candidate","_candidates")].append(row)
         if blob.startswith(U8) or blob.startswith(YAZ0): scan_archive(full,blob,r,depth+1)
 def main():
-    global EXTRACT_HANDLE, EXTRACT_LOCALE, EXTRACTED_COUNT, REBUILD_MSBT_PATH, REBUILD_MSBT_OUTPUT, EXTRACT_MSBTS_DIR
+    global EXTRACT_HANDLE, EXTRACT_LOCALE, EXTRACTED_COUNT, REBUILD_MSBT_PATH, REBUILD_MSBT_OUTPUT, EXTRACT_MSBTS_DIR, EXTRACT_FONT_DIR
     p=argparse.ArgumentParser(); p.add_argument("--romfs-image",required=True); p.add_argument("--output",required=True)
     p.add_argument("--extract-locale", default=None); p.add_argument("--extract-output", default=None)
     p.add_argument("--extract-msbt-dir", default=None, help="Write matching private MSBT binaries to a runner-local directory")
+    p.add_argument("--extract-font-dir", default=None, help="Write RFNT members found inside U8 archives to a private runner-local directory")
     p.add_argument("--rebuild-msbt-path", default=None, help="Exact archive::member path to write privately for an in-run rebuild test")
     p.add_argument("--rebuild-msbt-output", default=None, help="Runner-local output path; do not upload this file")
     a=p.parse_args()
@@ -147,6 +158,9 @@ def main():
     EXTRACT_LOCALE = a.extract_locale or "US/Object/en_US"
     if a.extract_msbt_dir and not a.extract_output: p.error("--extract-msbt-dir requires --extract-output and --extract-locale")
     EXTRACT_MSBTS_DIR = Path(a.extract_msbt_dir) if a.extract_msbt_dir else None
+    EXTRACT_FONT_DIR = Path(a.extract_font_dir) if a.extract_font_dir else None
+    if EXTRACT_FONT_DIR is not None:
+        EXTRACT_FONT_DIR.mkdir(parents=True, exist_ok=True)
     if a.extract_output: EXTRACT_HANDLE = open(a.extract_output, "w", encoding="utf-8")
     sys.path.insert(0,"dm/tools"); import romfs, skyward_msbt_probe
     image_path=Path(a.romfs_image); image=romfs.Image(image_path)
@@ -178,5 +192,8 @@ def main():
     if EXTRACT_MSBTS_DIR is not None:
         manifest = EXTRACT_MSBTS_DIR / "manifest.jsonl"
         manifest.write_text("".join(json.dumps(x, ensure_ascii=False) + "\n" for x in EXTRACTED_MSBTS), encoding="utf-8")
-    print(json.dumps({"outer_arc_count":r["outer_arc_count"],"archives_parsed":r["archives_parsed"],"archive_members":r["archive_members"],"extracted_us_strings":EXTRACTED_COUNT,"private_msbt_binaries":len(EXTRACTED_MSBTS),"private_rebuild_source_matches":REBUILD_MSBT_COUNT,**r["summary"]}))
+    if EXTRACT_FONT_DIR is not None:
+        manifest = EXTRACT_FONT_DIR / "manifest.jsonl"
+        manifest.write_text("".join(json.dumps(x, ensure_ascii=False) + "\n" for x in EXTRACTED_FONTS), encoding="utf-8")
+    print(json.dumps({"outer_arc_count":r["outer_arc_count"],"archives_parsed":r["archives_parsed"],"archive_members":r["archive_members"],"extracted_us_strings":EXTRACTED_COUNT,"private_msbt_binaries":len(EXTRACTED_MSBTS),"private_rfnt_binaries":len(EXTRACTED_FONTS),"private_rebuild_source_matches":REBUILD_MSBT_COUNT,**r["summary"]}))
 if __name__=="__main__": main()
