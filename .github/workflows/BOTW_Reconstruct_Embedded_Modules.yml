@@ -1,11 +1,10 @@
 name: BOTW Embedded Module Reconstruction Test
 
 on:
+  # Every commit pushed to the approved branch starts this validation/build-preparation job.
   push:
     branches:
       - codex/zn-runtime-adapter-v1
-    paths:
-      - .github/workflows/BOTW_Reconstruct_Embedded_Modules.yml
   workflow_dispatch:
     inputs:
       artifact_id:
