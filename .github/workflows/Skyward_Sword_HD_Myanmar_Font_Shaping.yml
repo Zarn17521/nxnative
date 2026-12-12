@@ -31,7 +31,7 @@ jobs:
           set -euo pipefail
           sudo apt-get update
           sudo apt-get install --yes --no-install-recommends \
-            libraqm-dev libfreetype-dev libharfbuzz-dev libfribidi-dev pkg-config
+            libraqm-dev libfreetype-dev libharfbuzz-dev libfribidi-dev libjpeg-dev zlib1g-dev libpng-dev pkg-config
           python3 -m venv "$RUNNER_TEMP/venv"
           source "$RUNNER_TEMP/venv/bin/activate"
           python -m pip install --upgrade pip
