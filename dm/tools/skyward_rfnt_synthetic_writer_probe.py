@@ -126,6 +126,56 @@ def mutate_synthetic_font(original: bytes) -> bytes:
         raise ValueError("synthetic RFNT is missing a required mutable section")
     return serialize_rfnt(changed)
 
+
+def encode_i4_tiles(tiles: list[list[list[int]]]) -> bytes:
+    """Encode GX I4 8x8 tiles: row-major tiles, high nibble before low nibble."""
+    encoded = bytearray()
+    for tile in tiles:
+        if len(tile) != 8 or any(len(row) != 8 for row in tile):
+            raise ValueError("I4 tiles must be exactly 8x8 pixels")
+        for row in tile:
+            for x in range(0, 8, 2):
+                hi, lo = row[x], row[x + 1]
+                if not (0 <= hi <= 15 and 0 <= lo <= 15):
+                    raise ValueError("I4 intensity must be in range 0..15")
+                encoded.append((hi << 4) | lo)
+    return bytes(encoded)
+
+
+def decode_i4_tiles(data: bytes, tile_count: int) -> list[list[list[int]]]:
+    """Decode GX I4 8x8 tiles using the matching packed-nibble convention."""
+    if tile_count < 0 or len(data) != tile_count * 32:
+        raise ValueError("I4 byte length must equal tile_count * 32")
+    tiles = []
+    for tile_index in range(tile_count):
+        chunk = data[tile_index * 32:(tile_index + 1) * 32]
+        pixels = []
+        for y in range(8):
+            row_bytes = chunk[y * 4:(y + 1) * 4]
+            row = []
+            for value in row_bytes:
+                row.extend((value >> 4, value & 0x0F))
+            pixels.append(row)
+        tiles.append(pixels)
+    return tiles
+
+
+def make_probe_glyph_tiles(count: int) -> list[list[list[int]]]:
+    """Create distinct deterministic synthetic glyph masks, not game atlas pixels."""
+    tiles = []
+    for glyph in range(count):
+        tile = []
+        for y in range(8):
+            row = []
+            for x in range(8):
+                # Distinct glyph marker plus a simple border/diagonal pattern.
+                ink = ((x + y + glyph) % (glyph + 2) == 0) or (x == glyph % 8 and y == 0)
+                row.append((glyph + 1) if ink else 0)
+            tile.append(row)
+        tiles.append(tile)
+    return tiles
+
+
 def run_probe(out: Path | None = None) -> dict:
     original = build_synthetic_rfnt()
     parsed = inspect_font(original, "synthetic-only.brfnt")
@@ -160,6 +210,25 @@ def run_probe(out: Path | None = None) -> dict:
     assert mutated_atlas["sheet_width"] == 40
     assert all(mutated_atlas["validation"].values()), mutated_atlas["validation"]
 
+
+    # Exercise five distinct synthetic GX I4 glyph tiles and verify pixel-exact round-trip.
+    synthetic_tiles = make_probe_glyph_tiles(5)
+    i4_bytes = encode_i4_tiles(synthetic_tiles)
+    decoded_tiles = decode_i4_tiles(i4_bytes, 5)
+    assert len(i4_bytes) == 5 * 32
+    assert decoded_tiles == synthetic_tiles
+    assert len({bytes(encode_i4_tiles([tile])) for tile in synthetic_tiles}) == 5
+    # Glyph index is a stable row-major tile index in this one-row synthetic sheet.
+    tile_locations = {glyph: (glyph, 0) for glyph in range(5)}
+    assert [tile_locations[i] for i in range(5)] == [(0, 0), (1, 0), (2, 0), (3, 0), (4, 0)]
+    malformed_i4_rejections = 0
+    for damaged in (i4_bytes[:-1], i4_bytes + b"\\x00"):
+        try:
+            decode_i4_tiles(damaged, 5)
+        except ValueError:
+            malformed_i4_rejections += 1
+    assert malformed_i4_rejections == 2
+
     malformed_checks = 0
     for damaged in (rebuilt[:-1], b"NOPE" + rebuilt[4:]):
         try:
@@ -181,6 +250,11 @@ def run_probe(out: Path | None = None) -> dict:
         "synthetic_mutation_readback_pass": len(mutated_mappings) == 5 and mutated_mappings["U+1004"]["has_width_metrics"],
         "synthetic_mutated_glyph_capacity": mutated_atlas["glyph_capacity"],
         "synthetic_mutated_cmap_entries": len(mutated_mappings),
+        "synthetic_i4_tile_count": len(synthetic_tiles),
+        "synthetic_i4_encoded_bytes": len(i4_bytes),
+        "synthetic_i4_pixel_roundtrip_pass": decoded_tiles == synthetic_tiles,
+        "synthetic_i4_unique_tile_patterns": len({bytes(encode_i4_tiles([tile])) for tile in synthetic_tiles}),
+        "synthetic_i4_malformed_rejections": malformed_i4_rejections,
         "malformed_input_rejections": malformed_checks,
         "game_assets_read_or_modified": False,
         "game_runtime_modified": False,
