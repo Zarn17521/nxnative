@@ -63,7 +63,7 @@ jobs:
                   shutil.copyfileobj(src, dst, length=8 * 1024 * 1024)
           with zipfile.ZipFile(ipa_path) as z:
               names = z.namelist()
-              apps = sorted({n.split("/", 2)[1] for n in names if n.startswith("Payload/") and n.count("/") >= 2})
+              apps = sorted({"Payload/" + n.split("/", 2)[1] for n in names if n.startswith("Payload/") and n.count("/") >= 2})
               if len(apps) != 1:
                   raise SystemExit(f"Expected one Payload app, found {apps}")
               app = apps[0]
