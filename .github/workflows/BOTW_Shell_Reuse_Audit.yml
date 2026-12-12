@@ -1,6 +1,11 @@
 name: BOTW Shell IPA Reuse Audit
 
 on:
+  push:
+    branches:
+      - codex/zn-runtime-adapter-v1
+    paths:
+      - .github/workflows/BOTW_Shell_Reuse_Audit.yml
   workflow_dispatch:
     inputs:
       artifact_id:
