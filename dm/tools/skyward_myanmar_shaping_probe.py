@@ -18,7 +18,7 @@ from fontTools.ttLib import TTFont
 
 from skyward_myanmar_glyph_demand import CONTROL, collect_texts
 
-MYANMAR_RUN = regex.compile(r"\p{Script=Myanmar}+")
+MYANMAR_RUN = regex.compile(r"(?:\p{Script=Myanmar}|\u200c|\u200d)+")
 
 
 def font_features(path: Path) -> tuple[str, int, list[str]]:
@@ -26,14 +26,11 @@ def font_features(path: Path) -> tuple[str, int, list[str]]:
     name = tt["name"].getDebugName(4) or tt["name"].getDebugName(1) or path.name
     upem = tt["head"].unitsPerEm
     features: list[str] = []
-    if "GSUB" in tt:
-        features.extend(
-            record.FeatureTag for record in tt["GSUB"].table.FeatureList.FeatureRecord
-        )
-    if "GPOS" in tt:
-        features.extend(
-            record.FeatureTag for record in tt["GPOS"].table.FeatureList.FeatureRecord
-        )
+    for tag in ("GSUB", "GPOS"):
+        if tag in tt:
+            feature_list = getattr(tt[tag].table, "FeatureList", None)
+            if feature_list is not None:
+                features.extend(record.FeatureTag for record in feature_list.FeatureRecord)
     tt.close()
     return name, upem, sorted(set(features))
 
