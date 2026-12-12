@@ -26,8 +26,6 @@ jobs:
       DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
       GAME: "01007EF00011E000"
       SHELL_ARTIFACT_ID: ${{ inputs.shell_artifact_id || '16156021626' }}
-      WORK: ${{ runner.temp }}/botw-slim-reuse
-      OUT_IPA: ${{ runner.temp }}/botw-slim-reuse/Zelda-BOTW-Slim.ipa
 
     steps:
       - name: Checkout only the approved branch
@@ -35,6 +33,13 @@ jobs:
         with:
           ref: codex/zn-runtime-adapter-v1
           persist-credentials: false
+
+      - name: Set isolated build paths
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "WORK=$RUNNER_TEMP/botw-slim-reuse" >> "$GITHUB_ENV"
+          echo "OUT_IPA=$RUNNER_TEMP/botw-slim-reuse/Zelda-BOTW-Slim.ipa" >> "$GITHUB_ENV"
 
       - name: Verify branch and download existing shell IPA
         env:
