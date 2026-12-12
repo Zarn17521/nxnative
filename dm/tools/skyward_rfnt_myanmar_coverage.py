@@ -56,7 +56,7 @@ def inspect_font(data: bytes, path: str = "") -> dict:
 
     finf = next((x for x in sections if x[0] == "FINF"), None)
     tglp = next((x for x in sections if x[0] == "TGLP"), None)
-    if not finf or finf[2] < 8 + 32:
+    if not finf or finf[2] < 32:
         raise ValueError("missing or truncated FINF section")
     # FINF encoding is the byte at section offset 0x0f.
     encoding = data[finf[1] + 0x0F]
@@ -182,7 +182,7 @@ def _section(tag: bytes, payload: bytes) -> bytes:
 
 
 def self_test() -> None:
-    finf_payload = bytearray(32)
+    finf_payload = bytearray(24)
     finf_payload[7] = 1  # UTF-16
     tglp_payload = bytearray(24)
     struct.pack_into(">IHHHH", tglp_payload, 4, 64, 1, 0, 2, 2)
