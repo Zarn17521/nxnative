@@ -26,7 +26,7 @@ def build_base() -> bytes:
     finf_section = make_section(b"FINF", bytes(finf))
     tglp_start = HEADER.size + len(finf_section)
     # Two synthetic 16x16 I4 sheets, each holding four 8x8 cells.
-    sheet_count, sheet_size = 2, 32
+    sheet_count, sheet_size = 2, 128
     tglp = bytearray(24 + sheet_count * sheet_size)
     struct.pack_into(">4B", tglp, 0, 8, 8, 6, 8)
     struct.pack_into(">IHHHHHHI", tglp, 4, sheet_size, sheet_count, 0,
