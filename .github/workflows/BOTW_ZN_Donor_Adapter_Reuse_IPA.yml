@@ -53,7 +53,7 @@ jobs:
           test -s "$BUILD_DIR/extract/v1114112/RomFS.img"
 
           # Refuse NSP/NSZ/XCI/XCZ packages: this path must reuse extracted files only.
-          if find "$BUILD_DIR" -maxdepth 1 -type f \\( -iname '*.nsp' -o -iname '*.nsz' -o -iname '*.xci' -o -iname '*.xcz' \\) | grep -q .; then
+          if find "$BUILD_DIR" -maxdepth 1 -type f \( -iname '*.nsp' -o -iname '*.nsz' -o -iname '*.xci' -o -iname '*.xcz' \) | grep -q .; then
             echo "Game package found beside the build folder; refusing a package-based rebuild." >&2
             exit 1
           fi
@@ -81,14 +81,14 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/zn-donor-ipa"
-          python3 scripts/build_ipa_from_nsp.py "$BUILD_DIR" \\
-            --title-id "$GAME" \\
-            --package v1114112 \\
-            --platform ios \\
-            --romfs separate \\
-            --gpu none \\
-            --keep-extracted \\
-            --work-dir "$BUILD_DIR" \\
+          python3 scripts/build_ipa_from_nsp.py "$BUILD_DIR" \
+            --title-id "$GAME" \
+            --package v1114112 \
+            --platform ios \
+            --romfs separate \
+            --gpu none \
+            --keep-extracted \
+            --work-dir "$BUILD_DIR" \
             --out "$RUNNER_TEMP/zn-donor-ipa/ZeldaBreathOfTheWild-ZN-Donor.ipa"
 
       - name: Verify IPA excludes game ROMFS and records build identity
@@ -113,10 +113,10 @@ jobs:
                   raise SystemExit("NxNative game launcher metadata is missing.")
           digest = hashlib.sha256(open(ipa, "rb").read()).hexdigest()
           with open(info, "w", encoding="utf-8") as f:
-              f.write(f"Repository commit: {commit}\\n")
-              f.write(f"IPA SHA-256: {digest}\\n")
-              f.write("Game: BOTW 1.9.0 (01007EF00011E000)\\n")
-              f.write("Build mode: existing extraction; separate ROMFS; no NSP/key download\\n")
+              f.write(f"Repository commit: {commit}\n")
+              f.write(f"IPA SHA-256: {digest}\n")
+              f.write("Game: BOTW 1.9.0 (01007EF00011E000)\n")
+              f.write("Build mode: existing extraction; separate ROMFS; no NSP/key download\n")
           print("IPA verified: app present, ROMFS excluded, romfs.id present.")
           print(f"SHA-256: {digest}")
           PY
