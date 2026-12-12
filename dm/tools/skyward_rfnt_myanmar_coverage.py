@@ -230,9 +230,9 @@ def _section(tag: bytes, payload: bytes) -> bytes:
 def self_test() -> None:
     finf_payload = bytearray(24)
     finf_payload[7] = 1  # UTF-16
-    tglp_payload = bytearray(56)
+    tglp_payload = bytearray(152)
     struct.pack_into(">4B", tglp_payload, 0, 8, 8, 6, 8)
-    struct.pack_into(">IHHHHHHI", tglp_payload, 4, 32, 1, 0, 1, 1, 16, 4, 32)
+    struct.pack_into(">IHHHHHHI", tglp_payload, 4, 128, 1, 0, 2, 2, 16, 16, 32)
     cwdh_payload = struct.pack(">HHI", 0, 3, 0) + (b"\0" * 12)
     direct = struct.pack(">HHHHIH", 0x1000, 0x1002, 0, 0, 0, 1)
     table = struct.pack(">HHHHIHH", 0x1003, 0x1003, 1, 0, 0, 2, 0xFFFF)
@@ -255,7 +255,7 @@ def self_test() -> None:
     }, mapped
     assert result["myanmar_codepoint_count"] == 5
     assert result["invalid_glyph_index_count"] == 0
-    assert result["glyph_atlas"]["sheet_size_bytes"] == 32
+    assert result["glyph_atlas"]["sheet_size_bytes"] == 128
     assert result["glyph_atlas"]["sheet_format_code"] == 0
     assert result["glyph_atlas"]["cell_width"] == 8
     assert result["glyph_atlas"]["sheet_width"] == 16
