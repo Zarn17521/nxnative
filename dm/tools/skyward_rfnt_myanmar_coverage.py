@@ -65,10 +65,15 @@ def inspect_font(data: bytes, path: str = "") -> dict:
         raise ValueError("missing or truncated TGLP section")
 
     t = tglp[1]
+    cell_width, cell_height, baseline_position, max_char_width = _unpack(endian, "4B", data, t + 0x08)
     sheet_size = _unpack(endian, "I", data, t + 0x0C)[0]
     sheet_count = _unpack(endian, "H", data, t + 0x10)[0]
+    sheet_format = _unpack(endian, "H", data, t + 0x12)[0]
     cells_per_row = _unpack(endian, "H", data, t + 0x14)[0]
     cells_per_column = _unpack(endian, "H", data, t + 0x16)[0]
+    sheet_width = _unpack(endian, "H", data, t + 0x18)[0]
+    sheet_height = _unpack(endian, "H", data, t + 0x1A)[0]
+    sheet_data_offset = _unpack(endian, "I", data, t + 0x1C)[0]
     glyph_capacity = sheet_count * cells_per_row * cells_per_column
 
     width_ranges = []
@@ -168,10 +173,18 @@ def inspect_font(data: bytes, path: str = "") -> dict:
         "encoding_code": encoding,
         "encoding": encoding_names.get(encoding, "unknown"),
         "glyph_atlas": {
+            "cell_width": cell_width,
+            "cell_height": cell_height,
+            "baseline_position": baseline_position,
+            "max_char_width": max_char_width,
             "sheet_count": sheet_count,
             "sheet_size_bytes": sheet_size,
+            "sheet_format_code": sheet_format,
             "cells_per_row": cells_per_row,
             "cells_per_column": cells_per_column,
+            "sheet_width": sheet_width,
+            "sheet_height": sheet_height,
+            "sheet_data_offset": sheet_data_offset,
             "glyph_capacity": glyph_capacity,
         },
         "width_metric_ranges": [
@@ -227,6 +240,10 @@ def self_test() -> None:
     }, mapped
     assert result["myanmar_codepoint_count"] == 5
     assert result["invalid_glyph_index_count"] == 0
+    assert result["glyph_atlas"]["sheet_size_bytes"] == 64
+    assert result["glyph_atlas"]["sheet_format_code"] == 0
+    assert result["glyph_atlas"]["cell_width"] == 0
+    assert result["glyph_atlas"]["sheet_width"] == 0
     print("RFNT_MYANMAR_CMAP_SELF_TEST=PASS")
 
 
