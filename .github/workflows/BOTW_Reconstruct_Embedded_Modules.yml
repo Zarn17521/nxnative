@@ -1,6 +1,11 @@
 name: BOTW Embedded Module Reconstruction Test
 
 on:
+  push:
+    branches:
+      - codex/zn-runtime-adapter-v1
+    paths:
+      - .github/workflows/BOTW_Reconstruct_Embedded_Modules.yml
   workflow_dispatch:
     inputs:
       artifact_id:
@@ -26,7 +31,7 @@ jobs:
 
       - name: Download existing shell IPA artifact
         env:
-          ARTIFACT_ID: ${{ inputs.artifact_id }}
+          ARTIFACT_ID: ${{ inputs.artifact_id || '16156021626' }}
           GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
