@@ -58,6 +58,74 @@ def build_synthetic_rfnt() -> bytes:
     return header + body
 
 
+
+def extract_sections(data: bytes) -> list[tuple[bytes, bytes]]:
+    """Return ordered (tag, payload) pairs from a validated RFNT container."""
+    if len(data) < HEADER.size:
+        raise ValueError("truncated RFNT header")
+    magic, bom, version, declared_size, header_size, section_count = HEADER.unpack_from(data)
+    if magic != b"RFNT" or bom != 0xFEFF:
+        raise ValueError("unsupported synthetic RFNT header")
+    if declared_size != len(data) or header_size < HEADER.size or header_size > len(data):
+        raise ValueError("invalid RFNT container bounds")
+    sections = []
+    offset = header_size
+    for _ in range(section_count):
+        if offset + SECTION.size > len(data):
+            raise ValueError("truncated section header")
+        tag, size = SECTION.unpack_from(data, offset)
+        if size < SECTION.size or offset + size > len(data):
+            raise ValueError("invalid section bounds")
+        sections.append((tag, data[offset + SECTION.size:offset + size]))
+        offset += size
+    if offset != len(data):
+        raise ValueError("unaccounted bytes after RFNT sections")
+    return sections
+
+
+def serialize_rfnt(sections: list[tuple[bytes, bytes]]) -> bytes:
+    """Serialize ordered RFNT sections, recalculating section and file sizes."""
+    if not sections:
+        raise ValueError("RFNT must contain sections")
+    body = b"".join(make_section(tag, payload) for tag, payload in sections)
+    total_size = HEADER.size + len(body)
+    header = HEADER.pack(b"RFNT", 0xFEFF, 0x0104, total_size, HEADER.size, len(sections))
+    return header + body
+
+
+def mutate_synthetic_font(original: bytes) -> bytes:
+    """Add one synthetic Myanmar mapping, atlas cell, and width metric."""
+    sections = extract_sections(original)
+    changed = []
+    seen = set()
+    for tag, payload in sections:
+        payload = bytearray(payload)
+        if tag == b"TGLP":
+            # Expand one 32-byte I4 tile-row to five 8x8 glyph cells (160 bytes).
+            struct.pack_into(">IHHHHHHI", payload, 4, 160, 1, 0, 5, 1, 40, 8,
+                             HEADER.size + len(make_section(b"FINF", bytes(24))) + SECTION.size + 24)
+            payload.extend(bytes(32))
+            seen.add(b"TGLP")
+        elif tag == b"CWDH":
+            # Extend the metrics range from glyphs 0..3 to 0..4.
+            first, last = struct.unpack_from(">HH", payload, 0)
+            if (first, last) != (0, 3):
+                raise ValueError("unexpected synthetic CWDH range")
+            struct.pack_into(">H", payload, 2, 4)
+            payload.extend(bytes([8, 0, 8]))
+            seen.add(b"CWDH")
+        elif tag == b"CMAP":
+            # Extend the direct mapping range U+1000..U+1003 to U+1004.
+            begin, end, method = struct.unpack_from(">HHH", payload, 0)
+            if (begin, end, method) != (0x1000, 0x1003, 0):
+                raise ValueError("unexpected synthetic CMAP range")
+            struct.pack_into(">H", payload, 2, 0x1004)
+            seen.add(b"CMAP")
+        changed.append((tag, bytes(payload)))
+    if seen != {b"TGLP", b"CWDH", b"CMAP"}:
+        raise ValueError("synthetic RFNT is missing a required mutable section")
+    return serialize_rfnt(changed)
+
 def run_probe(out: Path | None = None) -> dict:
     original = build_synthetic_rfnt()
     parsed = inspect_font(original, "synthetic-only.brfnt")
@@ -72,11 +140,25 @@ def run_probe(out: Path | None = None) -> dict:
     assert atlas["sheet_data_offset"] == 80
     assert all(atlas["validation"].values()), atlas["validation"]
 
-    # Rebuild from the same synthetic section bytes and require byte-identical output.
-    rebuilt = build_synthetic_rfnt()
+    # Generic container writer must preserve section order and byte-identical round-trip.
+    rebuilt = serialize_rfnt(extract_sections(original))
     assert rebuilt == original
     reparsed = inspect_font(rebuilt, "synthetic-roundtrip.brfnt")
     assert reparsed["myanmar_codepoint_count"] == 4
+
+    # Exercise real synthetic mutations: one new CMAP entry, atlas cell, and CWDH metric.
+    mutated = mutate_synthetic_font(original)
+    mutated_result = inspect_font(mutated, "synthetic-mutated.brfnt")
+    mutated_atlas = mutated_result["glyph_atlas"]
+    mutated_mappings = {row["codepoint"]: row for row in mutated_result["myanmar_mappings"]}
+    assert len(mutated_mappings) == 5, mutated_mappings
+    assert mutated_mappings["U+1004"]["glyph_index"] == 4
+    assert mutated_mappings["U+1004"]["has_width_metrics"] is True
+    assert mutated_result["invalid_glyph_index_count"] == 0
+    assert mutated_atlas["glyph_capacity"] == 5
+    assert mutated_atlas["sheet_size_bytes"] == 160
+    assert mutated_atlas["sheet_width"] == 40
+    assert all(mutated_atlas["validation"].values()), mutated_atlas["validation"]
 
     malformed_checks = 0
     for damaged in (rebuilt[:-1], b"NOPE" + rebuilt[4:]):
@@ -89,13 +171,13 @@ def run_probe(out: Path | None = None) -> dict:
     report = {
         "schema_version": 1,
         "status": "PASS",
-        "scope": "synthetic RFNT writer/parser round-trip only",
+        "scope": "synthetic RFNT generic serialization and mutation/read-back only",
         "synthetic_file_size": len(original),
         "sections": ["FINF", "TGLP", "CWDH", "CMAP"],
         "synthetic_cmap_entries": len(mappings),
         "atlas_validation": atlas["validation"],
         "byte_identical_rebuild": rebuilt == original,
-        "readback_pass": reparsed["myanmar_codepoint_count"] == 4,
+        "readback_pass": reparsed["myanmar_codepoint_count"] == 4,\n        "synthetic_mutation_readback_pass": len(mutated_mappings) == 5 and mutated_mappings["U+1004"]["has_width_metrics"],\n        "synthetic_mutated_glyph_capacity": mutated_atlas["glyph_capacity"],\n        "synthetic_mutated_cmap_entries": len(mutated_mappings),
         "malformed_input_rejections": malformed_checks,
         "game_assets_read_or_modified": False,
         "game_runtime_modified": False,
