@@ -7,6 +7,7 @@ on:
       - codex/skyward-sword-hd-myanmar-unicode
     paths:
       - dm/tools/skyward_myanmar_shaping_probe.py
+      - dm/tools/skyward_myanmar_atlas_raster_probe.py
       - dm/tools/skyward_myanmar_glyph_demand.py
       - .github/workflows/Skyward_Sword_HD_Myanmar_Font_Shaping.yml
 
