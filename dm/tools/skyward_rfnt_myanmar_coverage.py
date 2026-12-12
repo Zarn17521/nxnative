@@ -29,9 +29,9 @@ def inspect_font(data: bytes, path: str = "") -> dict:
         raise ValueError("truncated RFNT header")
     if data[:4] != b"RFNT":
         raise ValueError(f"unexpected signature: {data[:4]!r}")
-    if data[4:6] == b"\\xfe\\xff":
+    if data[4:6] == bytes.fromhex("feff"):
         endian = ">"
-    elif data[4:6] == b"\\xff\\xfe":
+    elif data[4:6] == bytes.fromhex("fffe"):
         endian = "<"
     else:
         raise ValueError(f"unsupported byte-order marker: {data[4:6].hex()}")
