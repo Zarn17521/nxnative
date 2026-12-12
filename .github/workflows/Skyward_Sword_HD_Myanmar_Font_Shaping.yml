@@ -69,6 +69,6 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: Skyward-Sword-HD-Myanmar-HarfBuzz-Shaping
-          path: \${{ runner.temp }}/skyward-myanmar-harfbuzz-shaping.json
+          path: ${{ runner.temp }}/skyward-myanmar-harfbuzz-shaping.json
           if-no-files-found: error
           retention-days: 7
