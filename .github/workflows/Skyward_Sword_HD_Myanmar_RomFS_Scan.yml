@@ -220,7 +220,7 @@ jobs:
             --extract-locale US/Object/en_US \
             --extract-output "$RUNNER_TEMP/skyward-us-english-extracted.jsonl" \
             --extract-msbt-dir "$RUNNER_TEMP/private-msbt-source" \
-            --extract-font-dir "$RUNNER_TEMP/private-archive-rfnt" \
+            --extract-font-dir "${RUNNER_TEMP}/private-archive-rfnt/fonts" \
             --rebuild-msbt-path "US/Object/en_US/1-Town.arc::1-Town/111-FortuneTeller.msbt" \
             --rebuild-msbt-output "$RUNNER_TEMP/private-msbt/111-FortuneTeller.msbt"
           test -s "$RUNNER_TEMP/skyward-myanmar-deep-scan.json"
