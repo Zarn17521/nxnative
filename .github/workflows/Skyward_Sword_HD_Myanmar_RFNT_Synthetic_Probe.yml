@@ -1,0 +1,39 @@
+name: Skyward Sword HD Myanmar RFNT Synthetic Probe
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - codex/skyward-sword-hd-myanmar-unicode
+    paths:
+      - "dm/tools/skyward_rfnt_synthetic_writer_probe.py"
+      - "dm/tools/skyward_rfnt_myanmar_coverage.py"
+      - ".github/workflows/Skyward_Sword_HD_Myanmar_RFNT_Synthetic_Probe.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  synthetic-rfnt-roundtrip:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout scoped branch
+        uses: actions/checkout@v4
+        with:
+          ref: codex/skyward-sword-hd-myanmar-unicode
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Run synthetic-only RFNT writer/read-back probe
+        run: |
+          python dm/tools/skyward_rfnt_myanmar_coverage.py --self-test
+          python dm/tools/skyward_rfnt_synthetic_writer_probe.py --out "${{ runner.temp }}/skyward-rfnt-synthetic-roundtrip.json"
+      - name: Upload metadata-only report
+        uses: actions/upload-artifact@v4
+        with:
+          name: Skyward-Sword-HD-Myanmar-RFNT-Synthetic-Probe
+          path: ${{ runner.temp }}/skyward-rfnt-synthetic-roundtrip.json
+          if-no-files-found: error
+          retention-days: 7
