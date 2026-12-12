@@ -1,0 +1,112 @@
+name: BOTW Shell IPA Reuse Audit
+
+on:
+  workflow_dispatch:
+    inputs:
+      artifact_id:
+        description: Existing BOTW-NoBC-IPA-Shell artifact ID
+        required: true
+        default: "16156021626"
+        type: string
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  audit:
+    runs-on: xcode-27
+    timeout-minutes: 45
+    steps:
+      - name: Checkout selected runtime adapter branch
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
+          persist-credentials: false
+
+      - name: Enforce branch and download the existing shell artifact
+        env:
+          ARTIFACT_ID: ${{ inputs.artifact_id }}
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF_NAME" = "codex/zn-runtime-adapter-v1"
+          mkdir -p "$RUNNER_TEMP/botw-shell-audit"
+          cd "$RUNNER_TEMP/botw-shell-audit"
+          gh api "/repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT_ID/zip" > shell.zip
+          test -s shell.zip
+          unzip -tq shell.zip
+          echo "Downloaded artifact $ARTIFACT_ID: $(stat -f%z shell.zip) bytes"
+
+      - name: Inspect app executable and embedded BOTW modules
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - "$RUNNER_TEMP/botw-shell-audit/shell.zip" "$RUNNER_TEMP/botw-shell-audit/report.txt" <<'PY'
+          import plistlib, re, subprocess, sys, zipfile
+          from pathlib import Path
+
+          archive_path, report_path = map(Path, sys.argv[1:])
+          lines = []
+          with zipfile.ZipFile(archive_path) as z:
+              names = z.namelist()
+              apps = sorted({n.split("/", 2)[1] for n in names if n.startswith("Payload/") and n.count("/") >= 2})
+              if len(apps) != 1:
+                  raise SystemExit(f"Expected one Payload app, found {apps}")
+              app = apps[0]
+              plist_path = app + "/Info.plist"
+              info = plistlib.loads(z.read(plist_path))
+              executable = info.get("CFBundleExecutable")
+              if not executable:
+                  raise SystemExit("CFBundleExecutable is missing")
+              exe_path = app + "/" + executable
+              data = z.read(exe_path)
+              temp_exe = archive_path.parent / executable
+              temp_exe.write_bytes(data)
+              lines += [
+                  f"App: {app}",
+                  f"Bundle ID: {info.get('CFBundleIdentifier')}",
+                  f"Executable: {executable}",
+                  f"Executable bytes: {len(data)}",
+                  f"Archive entries: {len(names)}",
+                  f"Contains romfs.img: {any(n.lower().endswith('/romfs.img') for n in names)}",
+                  f"Contains romfs.id: {any(n.lower().endswith('/romfs.id') for n in names)}",
+              ]
+              expected = ("main", "subsdk0", "sdk")
+              for module in expected:
+                  for suffix in ("x0", "W", "x1", "x2"):
+                      section = f"__dm{module}{suffix}" if suffix != "W" else f"__DM{module}W"
+                      found = any(section in n for n in names)
+                      lines.append(f"Module section {section}: archive-file-name={found}")
+              relevant = [n for n in names if n.startswith(app + "/") and (
+                  "/dm/" in n or "/msl/" in n or n.endswith(".fixups.tsv") or n.endswith("launcher.json")
+              )]
+              lines.append(f"Bundled dm/msl/table resources: {len(relevant)}")
+              lines.extend("RESOURCE " + n for n in relevant[:120])
+
+          result = subprocess.run(["xcrun", "otool", "-l", str(temp_exe)], text=True, capture_output=True)
+          if result.returncode:
+              raise SystemExit("otool failed: " + result.stderr)
+          current_seg = current_sect = None
+          for line in result.stdout.splitlines():
+              m = re.match(r"\s*segname\s+(\S+)", line)
+              if m: current_seg = m.group(1)
+              m = re.match(r"\s*sectname\s+(\S+)", line)
+              if m: current_sect = m.group(1)
+              m = re.match(r"\s*size\s+(0x[0-9a-fA-F]+)", line)
+              if m and current_seg and current_sect:
+                  if current_sect.startswith("__dm") or current_seg.startswith("__DM"):
+                      lines.append(f"SECTION {current_seg},{current_sect} size={int(m.group(1),16)}")
+                  current_seg = current_sect = None
+          report_path.write_text("\n".join(lines) + "\n")
+          print(report_path.read_text())
+          PY
+
+      - name: Upload shell reuse audit report
+        uses: actions/upload-artifact@v4
+        with:
+          name: BOTW-Shell-Reuse-Audit
+          path: ${{ runner.temp }}/botw-shell-audit/report.txt
+          if-no-files-found: error
+          retention-days: 7
