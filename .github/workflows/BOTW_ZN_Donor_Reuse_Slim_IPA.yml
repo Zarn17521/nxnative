@@ -69,8 +69,8 @@ jobs:
           python3 scripts/prepare_botw_shell_reuse.py \
             "$BOTW_SHELL_IPA" "$BOTW_MODULES_ZIP" "$GITHUB_WORKSPACE" "$BOTW_REUSE_ROOT/work" \
             | tee "$BOTW_REUSE_ROOT/prepare-report.json"
-          cat "$BOTW_REUSE_ROOT/work/build.env" >> "$GITHUB_ENV"
           echo "BOTW_OUTPUT_IPA=$BOTW_REUSE_ROOT/output/ZeldaBreathOfTheWild-ZN-Donor.ipa" >> "$GITHUB_ENV"
+          echo "DM_ROMFS_ID_FILE=$BOTW_REUSE_ROOT/work/romfs.id" >> "$GITHUB_ENV"
 
       - name: Validate scripts before compiling
         shell: bash
@@ -83,7 +83,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          source "$W/build.env"
+          source "$BOTW_REUSE_ROOT/work/build.env"
           export GAME W PATCHED ROMFS MSL_IOS AOC
           export DM_GAMES_DIR DM_GAMES_FIRST DM_ROMFS_ID_FILE
           export DM_DISPLAY_NAME DM_APP_VERSION DM_LANG DM_BUNDLE_ID DM_ZN_LAUNCHER_GROUP
