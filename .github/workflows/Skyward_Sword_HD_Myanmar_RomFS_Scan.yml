@@ -282,9 +282,9 @@ jobs:
           source "$RUNNER_TEMP/venv/bin/activate"
           python3 -m py_compile dm/tools/skyward_myanmar_glyph_demand.py
           python3 dm/tools/skyward_myanmar_glyph_demand.py --self-test
-          python3 dm/tools/skyward_myanmar_glyph_demand.py \\
-            --catalog docs/skyward-sword-hd-myanmar-unicode \\
-            --capacity 346 \\
+          python3 dm/tools/skyward_myanmar_glyph_demand.py \
+            --catalog docs/skyward-sword-hd-myanmar-unicode \
+            --capacity 346 \
             --out "$RUNNER_TEMP/skyward-myanmar-glyph-demand.json"
           echo "Grapheme demand is a feasibility estimate only; it does not prove RFNT shaping support."
 
