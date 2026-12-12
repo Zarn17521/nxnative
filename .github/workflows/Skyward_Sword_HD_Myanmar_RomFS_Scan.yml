@@ -219,6 +219,7 @@ jobs:
             --extract-locale US/Object/en_US \
             --extract-output "$RUNNER_TEMP/skyward-us-english-extracted.jsonl" \
             --extract-msbt-dir "$RUNNER_TEMP/private-msbt-source" \
+            --extract-font-dir "$RUNNER_TEMP/private-archive-rfnt" \
             --rebuild-msbt-path "US/Object/en_US/1-Town.arc::1-Town/111-FortuneTeller.msbt" \
             --rebuild-msbt-output "$RUNNER_TEMP/private-msbt/111-FortuneTeller.msbt"
           test -s "$RUNNER_TEMP/skyward-myanmar-deep-scan.json"
@@ -261,6 +262,10 @@ jobs:
             --report "$RUNNER_TEMP/skyward-msbt-batch-rebuild-report.json"
           echo "ALL_MSBT_BATCH_REBUILD_READBACK=PASS"
           echo "Private source and rebuilt MSBT remain on the ephemeral runner and are not uploaded."
+          python3 dm/tools/skyward_rfnt_myanmar_coverage.py \
+            "$RUNNER_TEMP/private-archive-rfnt" \
+            --out "$RUNNER_TEMP/skyward-archive-rfnt-myanmar-coverage.json"
+          echo "Nested archive RFNT binaries remain private; only metadata coverage is retained."
 
       - name: Upload metadata report only
         uses: actions/upload-artifact@v4
@@ -270,6 +275,7 @@ jobs:
             ${{ runner.temp }}/skyward-myanmar-scan.json
             ${{ runner.temp }}/skyward-rfnt-structure.json
             ${{ runner.temp }}/skyward-rfnt-myanmar-coverage.json
+            ${{ runner.temp }}/skyward-archive-rfnt-myanmar-coverage.json
           if-no-files-found: error
           retention-days: 7
 
