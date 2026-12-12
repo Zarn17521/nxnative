@@ -48,7 +48,7 @@ def build_synthetic_rfnt() -> bytes:
     cwdh_section = make_section(b"CWDH", cwdh)
 
     # CMAP method 0: U+1000..U+1003 map to glyph indices 0..3.
-    cmap = struct.pack(">HHH", 0x1000, 0x1003, 0) + struct.pack(">I", 0) + struct.pack(">H", 0)
+    cmap = struct.pack(">HHH", 0x1000, 0x1003, 0) + struct.pack(">I", 0) + struct.pack(">H", 0) + bytes(2)
     cmap_section = make_section(b"CMAP", cmap)
 
     body = finf_section + tglp_section + cwdh_section + cmap_section
