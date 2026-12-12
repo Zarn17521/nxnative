@@ -44,7 +44,7 @@ jobs:
         run: |
           set -euo pipefail
           python3 - "$RUNNER_TEMP/botw-shell-audit/shell.zip" "$RUNNER_TEMP/botw-shell-audit/report.txt" <<'PY'
-          import io, plistlib, re, subprocess, sys, zipfile
+          import plistlib, re, shutil, subprocess, sys, zipfile
           from pathlib import Path
 
           archive_path, report_path = map(Path, sys.argv[1:])
@@ -53,10 +53,10 @@ jobs:
               ipa_names = [n for n in outer.namelist() if n.lower().endswith(".ipa")]
               if len(ipa_names) != 1:
                   raise SystemExit(f"Expected one IPA inside artifact ZIP, found {ipa_names}")
-              ipa_bytes = outer.read(ipa_names[0])
           ipa_path = archive_path.parent / "shell.ipa"
-          ipa_path.write_bytes(ipa_bytes)
-          with zipfile.ZipFile(io.BytesIO(ipa_bytes)) as z:
+              with outer.open(ipa_names[0]) as src, ipa_path.open("wb") as dst:
+                  shutil.copyfileobj(src, dst, length=8 * 1024 * 1024)
+          with zipfile.ZipFile(ipa_path) as z:
               names = z.namelist()
               apps = sorted({n.split("/", 2)[1] for n in names if n.startswith("Payload/") and n.count("/") >= 2})
               if len(apps) != 1:
