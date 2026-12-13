@@ -14,7 +14,7 @@ EXTRACTED_MSBTS = []
 EXTRACT_FONT_DIR = None
 EXTRACTED_FONTS = []
 FONT_REFERENCES = []
-FONT_REF_RE = re.compile(r"((?:[A-Z]{2}/)?Font/[A-Za-z0-9_./-]{1,180}\.(?:brfnt|bffnt|bcfnt))", re.IGNORECASE)
+FONT_REF_RE = re.compile(r"(?<![A-Za-z0-9_./-])((?:[A-Za-z]{2}/)?Font/[A-Za-z0-9_./-]{1,180}\.(?:brfnt|bffnt|bcfnt))", re.IGNORECASE)
 U8=b"\x55\xaa\x38\x2d"; YAZ0=b"Yaz0"
 TEXT=(b"MESGbmg1",b"BMG1",b"MsgStdBn",b"MsgFlwBn",b"MSBT",b"MSBF")
 FONTS=(b"RFNT",b"FFNT",b"CFNT",b"BFNT",b"FNT0")
