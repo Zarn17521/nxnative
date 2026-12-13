@@ -54,7 +54,7 @@ jobs:
           submodules: recursive
           persist-credentials: false
 
-      - name: Select Xcode 27.2 and install build dependencies
+      - name: Select available Xcode and install build dependencies
         shell: bash
         run: |
           set -euo pipefail
@@ -62,7 +62,11 @@ jobs:
             sudo xcode-select -s "/Applications/Xcode_27.2.app/Contents/Developer"
           fi
           xcodebuild -version
-          xcodebuild -downloadComponent MetalToolchain
+          if xcodebuild -help 2>&1 | grep -q -- '-downloadComponent'; then
+            xcodebuild -downloadComponent MetalToolchain
+          else
+            echo 'This Xcode version has no downloadable MetalToolchain component; continuing with its installed SDK.'
+          fi
           brew install xcodegen zstd glslang libraqm freetype harfbuzz fribidi
           test -n "$BASE_URL"
           test -n "$KEYS_URL"
