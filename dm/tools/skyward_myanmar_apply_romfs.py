@@ -165,6 +165,8 @@ def apply(source_image: Path, output_image: Path, translations_path: Path,
         raise ValueError("source and output RomFS paths must differ")
     translations = group_translations(translations_path)
     font_replacements = read_font_replacements(font_replacements_path)
+    font_archive_roots = {source_file.split("::", 1)[0]
+                          for source_file in font_replacements if "::" in source_file}
     if not translations and not font_replacements:
         raise ValueError("no translations or font replacements supplied")
     output_image.parent.mkdir(parents=True, exist_ok=True)
@@ -182,7 +184,8 @@ def apply(source_image: Path, output_image: Path, translations_path: Path,
         candidates = [(path, key, entry) for path, key, entry in walk_romfs(source)
                       if (path.startswith("US/Object/en_US/")
                           and (path.lower().endswith(".arc") or path.lower().endswith(".msbt")))
-                      or path in font_replacements]
+                      or path in font_replacements
+                      or path in font_archive_roots]
         for path, key, entry in candidates:
             if path.lower().endswith(".brfnt") or path.lower().endswith(".rfnt"):
                 if path in font_replacements:
