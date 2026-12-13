@@ -95,7 +95,7 @@ def transform_records(input_path: Path, output_path: Path, mapping: dict) -> dic
             if not isinstance(value, str):
                 raise ValueError(f"{input_path}:{line_no}: missing translation_text")
             pieces = []
-            for cluster in regex.findall(r"\\X", value):
+            for cluster in regex.findall(r"\X", value):
                 replacement = pua_by_cluster.get(cluster)
                 if replacement is not None:
                     pieces.append(replacement)
@@ -119,9 +119,9 @@ def self_test():
     assert mapping["entries"][0]["pua"] == "U+E000"
     by_cluster = {entry["cluster"]: chr(entry["codepoint"]) for entry in mapping["entries"]}
     sample_text = "မြန်မာစာ ⟦CTRL:0:3:0000⟧"
-    converted = "".join(by_cluster.get(cluster, cluster) for cluster in regex.findall(r"\\X", sample_text))
+    converted = "".join(by_cluster.get(cluster, cluster) for cluster in regex.findall(r"\X", sample_text))
     assert "⟦CTRL:0:3:0000⟧" in converted
-    assert not any(is_myanmar_cluster(cluster) for cluster in regex.findall(r"\\X", converted))
+    assert not any(is_myanmar_cluster(cluster) for cluster in regex.findall(r"\X", converted))
     print("MYANMAR_PUA_MAP_SELF_TEST=PASS")
 
 
