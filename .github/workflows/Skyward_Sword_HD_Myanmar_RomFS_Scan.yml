@@ -16,6 +16,7 @@ on:
       - dm/tools/skyward_u8_rebuild.py
       - dm/tools/skyward_myanmar_glyph_demand.py
       - dm/tools/skyward_arc_scan.py
+      - scripts/build_ipa_from_nsp.py
       - dm/tools/skyward_rfnt_reference_audit.py
       - .github/workflows/Skyward_Sword_HD_Myanmar_RomFS_Scan.yml
 
@@ -56,6 +57,7 @@ jobs:
           brew install libraqm freetype harfbuzz fribidi
           export PKG_CONFIG_PATH="$(brew --prefix libraqm)/lib/pkgconfig:$(brew --prefix freetype)/lib/pkgconfig:$(brew --prefix harfbuzz)/lib/pkgconfig:$(brew --prefix fribidi)/lib/pkgconfig"
           python -m pip install --no-binary=Pillow pillow
+          python3 -m py_compile scripts/build_ipa_from_nsp.py
           python - <<'PY'
           from PIL import features
           if not features.check_feature("raqm") or not features.check_module("freetype2"):
