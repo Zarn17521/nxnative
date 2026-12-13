@@ -39,10 +39,9 @@ permissions:
 
 jobs:
   scan:
-    runs-on: xcode-27
+    runs-on: macos-15-intel
     timeout-minutes: 360
     env:
-      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
       GAME: "01002DA013484000"
       BASE_URL: ${{ secrets.SSHD_BASE_URL }}
       KEYS_URL: ${{ secrets.SSHD_KEYS_URL }}
@@ -59,7 +58,9 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          sudo xcode-select -s "$DEVELOPER_DIR"
+          if [ -d "/Applications/Xcode_27.2.app/Contents/Developer" ]; then
+            sudo xcode-select -s "/Applications/Xcode_27.2.app/Contents/Developer"
+          fi
           xcodebuild -version
           xcodebuild -downloadComponent MetalToolchain
           brew install xcodegen zstd glslang libraqm freetype harfbuzz fribidi
