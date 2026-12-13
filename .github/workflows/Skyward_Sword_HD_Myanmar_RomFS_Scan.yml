@@ -9,6 +9,7 @@ on:
       - dm/tools/skyward_rfnt_myanmar_coverage.py
       - dm/tools/skyward_rfnt_pointer_audit.py
       - dm/tools/skyward_rfnt_atlas_slots.py
+      - dm/tools/skyward_rfnt_expansion_feasibility.py
       - dm/tools/skyward_myanmar_glyph_demand.py
       - dm/tools/skyward_arc_scan.py
       - .github/workflows/Skyward_Sword_HD_Myanmar_RomFS_Scan.yml
@@ -209,6 +210,13 @@ jobs:
             "$RUNNER_TEMP/private-rfnt" \
             --out "$RUNNER_TEMP/skyward-rfnt-pointer-audit.json"
           echo "Pointer reports contain offsets and validation metadata only; source fonts remain private."
+          python3 -m py_compile dm/tools/skyward_rfnt_expansion_feasibility.py
+          python3 dm/tools/skyward_rfnt_expansion_feasibility.py --self-test
+          python3 dm/tools/skyward_rfnt_expansion_feasibility.py \
+            "$RUNNER_TEMP/private-rfnt" \
+            --glyph-demand 568 \
+            --out "$RUNNER_TEMP/skyward-rfnt-expansion-feasibility.json"
+          echo "Real RFNT feasibility is metadata-only; no font mutation is performed."
 
       - name: Inspect Myanmar codepoint-to-glyph mappings privately
         shell: bash
@@ -316,6 +324,7 @@ jobs:
             ${{ runner.temp }}/skyward-rfnt-myanmar-coverage.json
             ${{ runner.temp }}/skyward-archive-rfnt-myanmar-coverage.json
             ${{ runner.temp }}/skyward-rfnt-atlas-slots.json
+            ${{ runner.temp }}/skyward-rfnt-expansion-feasibility.json
             ${{ runner.temp }}/skyward-archive-rfnt-atlas-slots.json
             ${{ runner.temp }}/skyward-myanmar-glyph-demand.json
           if-no-files-found: error
