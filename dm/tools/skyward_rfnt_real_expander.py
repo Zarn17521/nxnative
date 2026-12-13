@@ -194,6 +194,10 @@ def expand_font(data: bytes, new_sheets: list[bytes], metrics: list[dict],
         if not isinstance(advance, int) or not 0 <= advance <= 255:
             raise ValueError("CWDH character width outside byte range")
         metric_blob.extend(struct.pack("bBB", left, width, advance))
+    max_advance = max(row["char_width"] for row in metrics)
+    if max_advance > 255:
+        raise ValueError("maximum character advance exceeds TGLP byte range")
+    tglp[3] = max(tglp[3], max_advance)
     new_cwdh = struct.pack(endian + "HHI", expected_base,
                            expected_base + len(metrics) - 1, 0) + bytes(metric_blob)
     new_cmap = struct.pack(endian + "HHHHIH", pua_start, pua_end, 0, 0, 0,
