@@ -14,7 +14,7 @@ EXTRACTED_MSBTS = []
 EXTRACT_FONT_DIR = None
 EXTRACTED_FONTS = []
 FONT_REFERENCES = []
-FONT_REF_RE = re.compile(r"([A-Za-z0-9_./-]{1,200}\\.(?:brfnt|bffnt|bcfnt))", re.IGNORECASE)
+FONT_REF_RE = re.compile(r"([A-Za-z0-9_./-]{1,200}\.(?:brfnt|bffnt|bcfnt))", re.IGNORECASE)
 U8=b"\x55\xaa\x38\x2d"; YAZ0=b"Yaz0"
 TEXT=(b"MESGbmg1",b"BMG1",b"MsgStdBn",b"MsgFlwBn",b"MSBT",b"MSBF")
 FONTS=(b"RFNT",b"FFNT",b"CFNT",b"BFNT",b"FNT0")
@@ -90,7 +90,7 @@ def parse_u8(d):
 def extract_font_references(blob):
     """Extract font asset names from layout payloads; return metadata only."""
     found = set()
-    for match in re.finditer(rb"([A-Za-z0-9_./-]{1,200}\\.(?:brfnt|bffnt|bcfnt))", blob, re.IGNORECASE):
+    for match in re.finditer(rb"([A-Za-z0-9_./-]{1,200}\.(?:brfnt|bffnt|bcfnt))", blob, re.IGNORECASE):
         try:
             found.add(match.group(1).decode("ascii"))
         except UnicodeDecodeError:
