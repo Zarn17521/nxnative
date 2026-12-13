@@ -120,23 +120,22 @@ def expand_font(data: bytes, new_sheets: list[bytes], metrics: list[dict],
     if not all(value is True for value in meta["glyph_atlas"]["validation"].values()):
         raise ValueError("source TGLP atlas geometry validation failed")
 
-    existing_mappings = {
-        int(row["codepoint"][2:], 16) for row in meta["myanmar_mappings"]
-    }
-    # Also reject PUA overlaps in any CMAP, not just Myanmar CMAP entries.
-    coverage = meta
+    # Reject PUA overlaps in every existing CMAP table and retain the real TGLP offset.
     pua_end = pua_start + len(metrics) - 1
-    # Inspect every CMAP table for any existing entry in the requested PUA range.
-    _, _, _, _, section_count = struct.unpack_from(endian + "4sHHIH", data, 0)
-    header_size = struct.unpack_from(endian + "H", data, 12)[0]
+    _, _, _, _, header_size, section_count = struct.unpack_from(endian + "4sHHIHH", data, 0)
     pos = header_size
+    old_tglp_start = None
     for _ in range(section_count):
         tag, size = struct.unpack_from(endian + "4sI", data, pos)
+        if tag == b"TGLP":
+            old_tglp_start = pos
         if tag == b"CMAP":
             begin, end, method = struct.unpack_from(endian + "HHH", data, pos + 8)
             if max(begin, pua_start) <= min(end, pua_end):
                 raise ValueError("requested PUA range overlaps an existing CMAP section")
         pos += size
+    if old_tglp_start is None:
+        raise ValueError("TGLP section not found")
 
     tglp_index = next(i for i, item in enumerate(sections) if item["tag"] == b"TGLP")
     tglp = sections[tglp_index]["payload"]
@@ -158,7 +157,6 @@ def expand_font(data: bytes, new_sheets: list[bytes], metrics: list[dict],
         raise ValueError("expanded TGLP sheet count exceeds 16-bit limit")
 
     old_sheet_ptr = struct.unpack_from(endian + "I", tglp, 20)[0]
-    old_tglp_start = next(s["offset"] for s in inspect_font(data)["sections"] if s["tag"] == "TGLP")
     sheet_rel = old_sheet_ptr - old_tglp_start - 8
     if sheet_rel < 24:
         raise ValueError("TGLP sheet pointer overlaps its header")
