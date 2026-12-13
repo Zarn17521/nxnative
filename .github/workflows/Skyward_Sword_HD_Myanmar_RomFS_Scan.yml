@@ -325,6 +325,29 @@ jobs:
             --capacity 346 \
             --out "$RUNNER_TEMP/skyward-myanmar-glyph-demand.json"
           echo "Grapheme demand is a feasibility estimate only; it does not prove RFNT shaping support."
+          # Re-run real-font capacity estimates with the measured unique cluster demand,
+          # rather than the earlier conservative placeholder of 568.
+          python3 - <<'PY'
+          import json, os, subprocess, sys
+          from pathlib import Path
+          root = Path(os.environ["RUNNER_TEMP"])
+          pua = json.loads((root / "skyward-myanmar-pua-map-report.json").read_text(encoding="utf-8"))
+          demand = pua.get("unique_myanmar_grapheme_clusters")
+          if not isinstance(demand, int) or demand < 1:
+              raise SystemExit("Invalid measured Myanmar grapheme-cluster demand")
+          subprocess.run([
+              sys.executable, "dm/tools/skyward_rfnt_expansion_feasibility.py",
+              str(root / "private-rfnt"),
+              "--glyph-demand", str(demand),
+              "--out", str(root / "skyward-rfnt-expansion-feasibility.json"),
+          ], check=True)
+          print(json.dumps({"measured_unique_cluster_demand": demand,
+                            "real_rfnt_feasibility_recomputed": True}))
+          PY
+          python3 dm/tools/skyward_rfnt_expansion_feasibility.py
+          "$RUNNER_TEMP/private-archive-rfnt/fonts"
+          --glyph-demand "$(python3 -c 'import json,os; print(json.load(open(os.path.join(os.environ["RUNNER_TEMP"],"skyward-myanmar-pua-map-report.json")))["unique_myanmar_grapheme_clusters"])')"
+          --out "$RUNNER_TEMP/skyward-archive-rfnt-expansion-feasibility.json"
 
       - name: Upload metadata report only
         uses: actions/upload-artifact@v4
@@ -339,6 +362,7 @@ jobs:
             ${{ runner.temp }}/skyward-archive-rfnt-myanmar-coverage.json
             ${{ runner.temp }}/skyward-rfnt-atlas-slots.json
             ${{ runner.temp }}/skyward-rfnt-expansion-feasibility.json
+            ${{ runner.temp }}/skyward-archive-rfnt-expansion-feasibility.json
             ${{ runner.temp }}/skyward-myanmar-pua-map-report.json
             ${{ runner.temp }}/skyward-archive-rfnt-atlas-slots.json
             ${{ runner.temp }}/skyward-myanmar-glyph-demand.json
