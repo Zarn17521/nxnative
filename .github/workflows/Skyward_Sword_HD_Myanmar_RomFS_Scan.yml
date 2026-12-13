@@ -13,6 +13,9 @@ on:
       - dm/tools/skyward_rfnt_real_expander.py
       - dm/tools/skyward_myanmar_pua_map.py
       - dm/tools/skyward_myanmar_apply_romfs.py
+      - dm/tools/skyward_rfnt_myanmar_writer.py
+      - dm/tools/skyward_myanmar_i4_sheet_builder.py
+      - dm/tools/skyward_myanmar_build_font_set.py
       - dm/tools/skyward_u8_rebuild.py
       - dm/tools/skyward_myanmar_glyph_demand.py
       - dm/tools/skyward_arc_scan.py
