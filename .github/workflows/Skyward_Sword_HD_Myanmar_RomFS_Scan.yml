@@ -334,53 +334,18 @@ jobs:
             --translations-in "$RUNNER_TEMP/skyward-us-myanmar-draft.jsonl" \
             --translations-out "$RUNNER_TEMP/skyward-us-myanmar-pua-draft.jsonl"
           test -s "$RUNNER_TEMP/skyward-us-myanmar-pua-draft.jsonl"
-          # Build actual I4 sheets and mutate only a private copy of the US English normal RFNT.
+          # Build private PUA atlas sheets and expand all English font files used by the US locale.
           FONT_FILE="$(cat "$RUNNER_TEMP/noto-font-path.txt")"
-          python3 -m py_compile dm/tools/skyward_myanmar_i4_sheet_builder.py dm/tools/skyward_rfnt_myanmar_writer.py
-          python3 dm/tools/skyward_myanmar_i4_sheet_builder.py \
-            --font-rfnt "$RUNNER_TEMP/private-rfnt/US/Font/en_US/normal_00.brfnt" \
+          python3 -m py_compile dm/tools/skyward_myanmar_i4_sheet_builder.py dm/tools/skyward_rfnt_myanmar_writer.py dm/tools/skyward_myanmar_build_font_set.py
+          python3 dm/tools/skyward_myanmar_build_font_set.py \
+            --font-dir "$RUNNER_TEMP/private-rfnt" \
             --mapping "$RUNNER_TEMP/private-myanmar-pua-map.json" \
             --noto-font "$FONT_FILE" \
-            --output-dir "$RUNNER_TEMP/private-myanmar-sheets-us-normal" \
-            --font-size 22 \
-            --report "$RUNNER_TEMP/skyward-myanmar-us-normal-sheet-build.json"
-          python3 dm/tools/skyward_rfnt_myanmar_writer.py \
-            --input "$RUNNER_TEMP/private-rfnt/US/Font/en_US/normal_00.brfnt" \
-            --mapping "$RUNNER_TEMP/private-myanmar-pua-map.json" \
-            --sheets-dir "$RUNNER_TEMP/private-myanmar-sheets-us-normal" \
-            --output "$RUNNER_TEMP/private-rfnt-rebuilt/US/Font/en_US/normal_00.brfnt"
-          python3 - <<'PY'
-          import json, os, sys
-          from pathlib import Path
-          sys.path.insert(0, "dm/tools")
-          from skyward_rfnt_myanmar_coverage import inspect_font
-          from skyward_rfnt_pointer_audit import audit
-          root = Path(os.environ["RUNNER_TEMP"])
-          target = root / "private-rfnt-rebuilt/US/Font/en_US/normal_00.brfnt"
-          meta = inspect_font(target.read_bytes(), target.name)
-          pointers = audit(target.read_bytes(), target.name)
-          report = {
-              "schema_version": 1,
-              "status": "PASS" if pointers["all_pointer_checks_pass"] and meta["invalid_glyph_index_count"] == 0 else "FAIL",
-              "target_font": "US/Font/en_US/normal_00.brfnt",
-              "output_bytes": target.stat().st_size,
-              "glyph_capacity": meta["glyph_atlas"]["glyph_capacity"],
-              "sheet_count": meta["glyph_atlas"]["sheet_count"],
-              "pua_codepoint_mappings": sum(
-                  x.get("entry_count", 0) for x in meta.get("cmap_sections", [])
-                  if x.get("code_begin") == "U+E000"
-              ),
-              "invalid_glyph_index_count": meta["invalid_glyph_index_count"],
-              "pointer_checks_pass": pointers["all_pointer_checks_pass"],
-              "private_output_only": True,
-              "note": "Real RFNT private-copy mutation/read-back only; not yet tested by the game renderer."
-          }
-          (root / "skyward-myanmar-us-normal-real-font-validation.json").write_text(
-              json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-          print(json.dumps(report, ensure_ascii=False))
-          if report["status"] != "PASS":
-              raise SystemExit("Real RFNT private-copy validation failed")
-          PY
+            --output-dir "$RUNNER_TEMP/private-myanmar-font-set" \
+            --report "$RUNNER_TEMP/skyward-myanmar-real-font-set.json" \
+            --font-spec "US/Font/en_US/normal_00.brfnt=22" \
+            --font-spec "Font/normal_00_en.brfnt=22" \
+            --font-spec "US/Font/en_US/special_00.brfnt=24"
           echo "REAL_RFNT_PRIVATE_COPY_MUTATION_READBACK=PASS"
           python3 dm/tools/skyward_myanmar_rebuild_msbt.py \
             --input "$RUNNER_TEMP/private-msbt/111-FortuneTeller.msbt" \
@@ -460,7 +425,7 @@ jobs:
             ${{ runner.temp }}/skyward-rfnt-atlas-slots.json
             ${{ runner.temp }}/skyward-rfnt-expansion-feasibility.json
             ${{ runner.temp }}/skyward-myanmar-us-normal-sheet-build.json
-            ${{ runner.temp }}/skyward-myanmar-us-normal-real-font-validation.json
+            ${{ runner.temp }}/skyward-myanmar-real-font-set.json
             ${{ runner.temp }}/skyward-archive-rfnt-expansion-feasibility.json
             ${{ runner.temp }}/skyward-archive-rfnt-expansion-feasibility.json
             ${{ runner.temp }}/skyward-myanmar-pua-map-report.json
