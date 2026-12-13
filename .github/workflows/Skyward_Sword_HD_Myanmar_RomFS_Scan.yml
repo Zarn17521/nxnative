@@ -47,7 +47,16 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/venv"
           source "$RUNNER_TEMP/venv/bin/activate"
           python -m pip install --upgrade pip
-          python -m pip install google-api-python-client google-auth regex pillow
+          python -m pip install google-api-python-client google-auth regex
+          brew install libraqm freetype harfbuzz fribidi
+          export PKG_CONFIG_PATH="$(brew --prefix libraqm)/lib/pkgconfig:$(brew --prefix freetype)/lib/pkgconfig:$(brew --prefix harfbuzz)/lib/pkgconfig:$(brew --prefix fribidi)/lib/pkgconfig"
+          python -m pip install --no-binary=Pillow pillow
+          python - <<'PY'
+          from PIL import features
+          if not features.check_feature("raqm") or not features.check_module("freetype2"):
+              raise SystemExit("Pillow RAQM/FreeType support is required for Myanmar glyph rasterization")
+          print("Pillow RAQM + FreeType capability check: PASS")
+          PY
 
       - name: Download private NSP and keys from Drive
         shell: bash
