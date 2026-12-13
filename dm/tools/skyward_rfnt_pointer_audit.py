@@ -114,7 +114,7 @@ def self_test() -> None:
     finf = bytearray(finf_sec)
     struct.pack_into(">III", finf, 8 + 0x10, starts[b"TGLP"][0]+8, starts[b"CWDH"][0]+8, starts[b"CMAP"][0]+8)
     def patch_link(blob: bytes, field: int, target: int) -> bytes:
-        out = bytearray(blob); struct.pack_into(">I", out, 8+field, target); return bytes(out)
+        out = bytearray(blob); struct.pack_into(">I", out, field, target); return bytes(out)
     cwdh1 = patch_link(cwdh1, 0x0C, starts[b"CWDH"][1]+8)
     cmap1 = patch_link(cmap1, 0x10, starts[b"CMAP"][1]+8)
     body = bytes(finf)+tglp_sec+cwdh1+cwdh2+cmap1+cmap2
