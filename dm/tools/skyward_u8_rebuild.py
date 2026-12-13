@@ -171,7 +171,8 @@ def pack_u8(files: dict[str, bytes]) -> bytes:
 
     nodes: list[dict] = [{"kind": 1, "name": "", "parent": 0, "end": 0}]
     def add_children(parent_index: int, branch: dict):
-        # Preserve the original U8 depth-first entry order (dict insertion order).\n        for name in branch:
+        # Preserve the original U8 depth-first entry order (dict insertion order).
+        for name in branch:
             value = branch[name]
             if isinstance(value, dict):
                 idx = len(nodes)
