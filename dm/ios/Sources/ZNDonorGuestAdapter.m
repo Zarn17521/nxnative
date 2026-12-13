@@ -196,6 +196,15 @@ int ZNNxDonorGuestAdapterRequestBacking(size_t requestedHeapBytes) {
     if (!connection || !sessionToken.length || preferredBytes < minimumBytes) {
         NSLog(@"[ZN Donor] On-demand request skipped: Provider capacity %@ bytes; first guest heap request %@ bytes.",
               @(maximumBytes), @(requestedHeapBytes));
+        ZNDonorCloseFailedSession(connection, sessionToken);
+        @synchronized ([NSProcessInfo processInfo]) {
+            if (gZNDonorConnection == connection) {
+                gZNDonorConnection = nil;
+                gZNDonorSessionToken = nil;
+                gZNDonorMaximumBytes = 0;
+                gZNDonorGroupID = nil;
+            }
+        }
         ZNDonorRequestFinished();
         return 0;
     }
