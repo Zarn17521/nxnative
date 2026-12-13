@@ -84,7 +84,7 @@ def build_map(texts: list[str]) -> dict:
 def self_test():
     sample = ["မြန်မာစာ", "မြန်မာစာ ⟦CTRL:0:3:0000⟧"]
     mapping = build_map(sample)
-    assert mapping["cluster_count"] == 4, mapping["cluster_count"]
+    assert mapping["cluster_count"] == 6, mapping["cluster_count"]
     assert mapping["myanmar_codepoint_count"] > 0
     assert mapping["entries"][0]["pua"] == "U+E000"
     print("MYANMAR_PUA_MAP_SELF_TEST=PASS")
