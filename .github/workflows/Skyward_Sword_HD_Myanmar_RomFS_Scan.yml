@@ -19,6 +19,10 @@ on:
       - dm/tools/skyward_rfnt_reference_audit.py
       - .github/workflows/Skyward_Sword_HD_Myanmar_RomFS_Scan.yml
 
+concurrency:
+  group: skyward-myanmar-romfs-scan-${{ github.ref }}
+  cancel-in-progress: false
+
 permissions:
   contents: read
 
