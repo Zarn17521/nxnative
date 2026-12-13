@@ -276,6 +276,7 @@ jobs:
         run: |
           set -euo pipefail
           source "$RUNNER_TEMP/venv/bin/activate"
+          source "$RUNNER_TEMP/venv/bin/activate"
           python3 -m py_compile dm/tools/skyward_myanmar_pua_map.py dm/tools/skyward_myanmar_apply_romfs.py dm/tools/skyward_u8_rebuild.py
           python3 dm/tools/skyward_myanmar_pua_map.py --self-test
           python3 dm/tools/skyward_myanmar_apply_romfs.py --self-test
