@@ -11,6 +11,8 @@ on:
       - dm/tools/skyward_rfnt_atlas_slots.py
       - dm/tools/skyward_rfnt_expansion_feasibility.py
       - dm/tools/skyward_myanmar_pua_map.py
+      - dm/tools/skyward_myanmar_apply_romfs.py
+      - dm/tools/skyward_u8_rebuild.py
       - dm/tools/skyward_myanmar_glyph_demand.py
       - dm/tools/skyward_arc_scan.py
       - .github/workflows/Skyward_Sword_HD_Myanmar_RomFS_Scan.yml
@@ -269,6 +271,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          python3 -m py_compile dm/tools/skyward_myanmar_pua_map.py dm/tools/skyward_myanmar_apply_romfs.py dm/tools/skyward_u8_rebuild.py
+          python3 dm/tools/skyward_myanmar_pua_map.py --self-test
+          python3 dm/tools/skyward_myanmar_apply_romfs.py --self-test
+          python3 dm/tools/skyward_u8_rebuild.py --self-test
           python3 dm/tools/skyward_myanmar_build_draft.py \
             --source "$RUNNER_TEMP/skyward-us-english-extracted.jsonl" \
             --catalog docs/skyward-sword-hd-myanmar-unicode \
@@ -290,7 +296,7 @@ jobs:
           echo "REAL_MSBT_REBUILD_READBACK=PASS"
           python3 dm/tools/skyward_myanmar_rebuild_batch.py \
             --source "$RUNNER_TEMP/skyward-us-english-extracted.jsonl" \
-            --translations "$RUNNER_TEMP/skyward-us-myanmar-draft.jsonl" \
+            --translations "$RUNNER_TEMP/skyward-us-myanmar-pua-draft.jsonl" \
             --manifest "$RUNNER_TEMP/private-msbt-source/manifest.jsonl" \
             --input-dir "$RUNNER_TEMP/private-msbt-source" \
             --output-dir "$RUNNER_TEMP/private-msbt-rebuilt" \
