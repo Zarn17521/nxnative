@@ -54,7 +54,7 @@ jobs:
           submodules: recursive
           persist-credentials: false
 
-      - name: Select available Xcode and install build dependencies
+      - name: Select Xcode and install required native tools
         shell: bash
         run: |
           set -euo pipefail
@@ -62,22 +62,30 @@ jobs:
             sudo xcode-select -s "/Applications/Xcode_27.2.app/Contents/Developer"
           fi
           xcodebuild -version
-          if xcodebuild -help 2>&1 | grep -q -- '-downloadComponent'; then
-            echo "Using the Metal toolchain already installed with the selected Xcode."
-          else
-            echo 'This Xcode version has no downloadable MetalToolchain component; continuing with its installed SDK.'
-          fi
-          brew install xcodegen zstd glslang libraqm freetype harfbuzz fribidi
+          echo "Using the Metal toolchain installed with the selected Xcode."
           test -n "$BASE_URL"
           test -n "$KEYS_URL"
           test -n "$GDRIVE_SERVICE_ACCOUNT_JSON"
+          # libraqm pulls its required FreeType, HarfBuzz and FriBidi libraries.
+          # Install only the direct native tools used by the extraction/build pipeline.
+          brew install xcodegen zstd glslang libraqm
+
+      - name: Install required Python packages
+        shell: bash
+        run: |
+          set -euo pipefail
           python3 -m venv "$RUNNER_TEMP/venv"
           source "$RUNNER_TEMP/venv/bin/activate"
-          python -m pip install --upgrade pip
           python -m pip install \
             google-api-python-client google-auth regex lz4 \
             "capstone>=5,<6" fonttools nsz zbic \
             "backports.zstd; python_version < '3.14'"
+
+      - name: Build Pillow with Myanmar shaping support and verify
+        shell: bash
+        run: |
+          set -euo pipefail
+          source "$RUNNER_TEMP/venv/bin/activate"
           export PKG_CONFIG_PATH="$(brew --prefix libraqm)/lib/pkgconfig:$(brew --prefix freetype)/lib/pkgconfig:$(brew --prefix harfbuzz)/lib/pkgconfig:$(brew --prefix fribidi)/lib/pkgconfig"
           python -m pip install --no-binary=Pillow pillow
           python3 -m py_compile scripts/build_ipa_from_nsp.py
@@ -573,7 +581,7 @@ jobs:
               "embedded_romfs_size_matches": True,
               "embedded_env_settings_verified": True,
               "private_ipa_output_only": True,
-              "note": "IPA is built and verified privately, then deleted; only this metadata report is uploaded."
+              "note": "Verified IPA is uploaded as a private GitHub Actions artifact; source NSP and keys are not uploaded."
           }
           (root / "skyward-myanmar-ipa-build-report.json").write_text(
               json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
@@ -581,18 +589,20 @@ jobs:
           PY
           echo "PRIVATE_MYANMAR_IPA_BUILD_AND_VERIFY=PASS"
 
-      - name: Delete private IPA and temporary package output
-        if: ${{ always() && github.event_name == 'workflow_dispatch' && inputs.build_ipa }}
-        shell: bash
-        run: |
-          rm -f "$RUNNER_TEMP/private-ipa/TheLegendOfZeldaSkywardSwordHd.ipa"
-          rmdir "$RUNNER_TEMP/private-ipa" 2>/dev/null || true
+      - name: Upload verified Myanmar IPA
+        if: ${{ success() && github.event_name == 'workflow_dispatch' && inputs.build_ipa }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: The-Legend-of-Zelda-Skyward-Sword-HD-MM-Sub-IPA
+          path: ${{ runner.temp }}/private-ipa/TheLegendOfZeldaSkywardSwordHd.ipa
+          if-no-files-found: error
+          retention-days: 7
 
       - name: Record IPA build as intentionally skipped
         if: ${{ github.event_name != 'workflow_dispatch' || !inputs.build_ipa }}
         shell: bash
         run: |
-          printf '%s\n' '{"schema_version":1,"status":"SKIPPED","reason":"Final IPA build is a manual opt-in after localization validation; no game binary is uploaded."} ' > "$RUNNER_TEMP/skyward-myanmar-ipa-build-report.json"
+          printf '%s\n' '{"schema_version":1,"status":"SKIPPED","reason":"Final IPA build is a manual opt-in after localization validation; no IPA artifact was requested for this run."} ' > "$RUNNER_TEMP/skyward-myanmar-ipa-build-report.json"
 
       - name: Upload metadata report only
         uses: actions/upload-artifact@v4
