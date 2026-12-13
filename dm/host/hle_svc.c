@@ -1262,6 +1262,16 @@ uint64_t svc_dispatch(int num, uint64_t *regs, uint64_t orig_addr) {
         // Larger than the heap region: ResultOutOfMemory (0xD001), as Horizon's KPageTable::SetHeapSize returns. nn::os::SetMemoryHeapSize turns only that, 103 and LimitReached into
         // os::ResultOutOfMemory and aborts on anything else; Donkey Kong Country: Tropical Freeze finds its heap size by a binary search between 3 and 6 GB, which needs the error back
         if (size > g_heap_cap) { LOG("SetHeapSize OOM: req %#zx > cap %#zx", size, g_heap_cap); regs[0] = 0xD001; return 0; }
+        // Ask SideStore for the current Donor Auto capacity only when the game
+        // first opens its heap. This must happen before mprotect/SetHeapSize
+        // exposes pages, because the donor mapping replaces the unopened heap
+        // reservation and must never overwrite live guest allocations.
+        extern int ZNNxDonorGuestAdapterRequestBacking(size_t requestedHeapBytes) __attribute__((weak));
+        if (size && atomic_load(&g_donor_heap_fd) < 0 &&
+            !atomic_load(&g_heap_cur) && !g_heap_seen &&
+            ZNNxDonorGuestAdapterRequestBacking) {
+            (void)ZNNxDonorGuestAdapterRequestBacking(size);
+        }
         pthread_mutex_lock(&g_map_lock);
         size_t previous = g_heap_cur;
         if (size < previous && (map_source_busy((uintptr_t)g_heap + size, previous - size) || device_shared((uintptr_t)g_heap + size, previous - size, "SetHeapSize shrinking over"))) {
