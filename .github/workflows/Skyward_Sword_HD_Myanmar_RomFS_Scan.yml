@@ -66,11 +66,12 @@ jobs:
           test -n "$BASE_URL"
           test -n "$KEYS_URL"
           test -n "$GDRIVE_SERVICE_ACCOUNT_JSON"
-          # Avoid Homebrew auto-update and avoid upgrading preinstalled packages.
-          # Install only missing direct tools; libraqm pulls FreeType, HarfBuzz and FriBidi.
+          # Keep Homebrew away from the RAQM dependency chain on Intel macOS 15.
+          # Its source build pulls Python 3.15 / GObject Introspection and can
+          # conflict with the runner's preinstalled Python links.
           export HOMEBREW_NO_AUTO_UPDATE=1
           missing=()
-          for package in xcodegen zstd glslang libraqm; do
+          for package in xcodegen zstd glslang; do
             if ! brew list --versions "$package" >/dev/null 2>&1; then
               missing+=("$package")
             else
@@ -82,6 +83,19 @@ jobs:
           else
             echo "All required native tools are already installed."
           fi
+
+          # Install prebuilt Intel RAQM libraries from conda-forge instead of
+          # compiling Homebrew's HarfBuzz/GObject/Python dependency chain.
+          mkdir -p "$RUNNER_TEMP/micromamba"
+          curl --fail --location --retry 3 \
+            "https://micro.mamba.pm/api/micromamba/osx-64/latest" \
+            | tar -xj -C "$RUNNER_TEMP/micromamba" bin/micromamba
+          "$RUNNER_TEMP/micromamba/bin/micromamba" create --yes \
+            --prefix "$RUNNER_TEMP/raqm" \
+            --channel conda-forge --strict-channel-priority \
+            libraqm pkg-config
+          test -f "$RUNNER_TEMP/raqm/lib/pkgconfig/raqm.pc"
+          echo "Intel conda-forge libraqm installation: PASS"
 
       - name: Install required Python packages
         shell: bash
@@ -99,7 +113,8 @@ jobs:
         run: |
           set -euo pipefail
           source "$RUNNER_TEMP/venv/bin/activate"
-          export PKG_CONFIG_PATH="$(brew --prefix libraqm)/lib/pkgconfig:$(brew --prefix freetype)/lib/pkgconfig:$(brew --prefix harfbuzz)/lib/pkgconfig:$(brew --prefix fribidi)/lib/pkgconfig"
+          export PKG_CONFIG_PATH="$RUNNER_TEMP/raqm/lib/pkgconfig"
+          export DYLD_LIBRARY_PATH="$RUNNER_TEMP/raqm/lib:${DYLD_LIBRARY_PATH:-}"
           python -m pip install --no-binary=Pillow pillow
           python3 -m py_compile scripts/build_ipa_from_nsp.py
           python - <<'PY'
