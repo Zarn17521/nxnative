@@ -10,6 +10,7 @@ on:
       - dm/tools/skyward_rfnt_pointer_audit.py
       - dm/tools/skyward_rfnt_atlas_slots.py
       - dm/tools/skyward_rfnt_expansion_feasibility.py
+      - dm/tools/skyward_myanmar_pua_map.py
       - dm/tools/skyward_myanmar_glyph_demand.py
       - dm/tools/skyward_arc_scan.py
       - .github/workflows/Skyward_Sword_HD_Myanmar_RomFS_Scan.yml
@@ -273,10 +274,17 @@ jobs:
             --catalog docs/skyward-sword-hd-myanmar-unicode \
             --output "$RUNNER_TEMP/skyward-us-myanmar-draft.jsonl" \
             --report "$RUNNER_TEMP/skyward-myanmar-draft-validation.json"
+          python3 dm/tools/skyward_myanmar_pua_map.py \
+            --catalog docs/skyward-sword-hd-myanmar-unicode \
+            --mapping-out "$RUNNER_TEMP/private-myanmar-pua-map.json" \
+            --report "$RUNNER_TEMP/skyward-myanmar-pua-map-report.json" \
+            --translations-in "$RUNNER_TEMP/skyward-us-myanmar-draft.jsonl" \
+            --translations-out "$RUNNER_TEMP/skyward-us-myanmar-pua-draft.jsonl"
+          test -s "$RUNNER_TEMP/skyward-us-myanmar-pua-draft.jsonl"
           python3 dm/tools/skyward_myanmar_rebuild_msbt.py \
             --input "$RUNNER_TEMP/private-msbt/111-FortuneTeller.msbt" \
             --source-file "US/Object/en_US/1-Town.arc::1-Town/111-FortuneTeller.msbt" \
-            --translations "$RUNNER_TEMP/skyward-us-myanmar-draft.jsonl" \
+            --translations "$RUNNER_TEMP/skyward-us-myanmar-pua-draft.jsonl" \
             --output "$RUNNER_TEMP/private-msbt/111-FortuneTeller.myanmar.msbt"
           test -s "$RUNNER_TEMP/private-msbt/111-FortuneTeller.myanmar.msbt"
           echo "REAL_MSBT_REBUILD_READBACK=PASS"
@@ -325,6 +333,7 @@ jobs:
             ${{ runner.temp }}/skyward-archive-rfnt-myanmar-coverage.json
             ${{ runner.temp }}/skyward-rfnt-atlas-slots.json
             ${{ runner.temp }}/skyward-rfnt-expansion-feasibility.json
+            ${{ runner.temp }}/skyward-myanmar-pua-map-report.json
             ${{ runner.temp }}/skyward-archive-rfnt-atlas-slots.json
             ${{ runner.temp }}/skyward-myanmar-glyph-demand.json
           if-no-files-found: error
