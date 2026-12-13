@@ -63,7 +63,7 @@ jobs:
           fi
           xcodebuild -version
           if xcodebuild -help 2>&1 | grep -q -- '-downloadComponent'; then
-            xcodebuild -downloadComponent MetalToolchain
+            echo "Using the Metal toolchain already installed with the selected Xcode."
           else
             echo 'This Xcode version has no downloadable MetalToolchain component; continuing with its installed SDK.'
           fi
