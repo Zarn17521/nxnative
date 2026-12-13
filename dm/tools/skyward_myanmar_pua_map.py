@@ -105,7 +105,7 @@ def transform_records(input_path: Path, output_path: Path, mapping: dict) -> dic
                     if is_myanmar_cluster(cluster):
                         remaining_myanmar += 1
             row["translation_text"] = "".join(pieces)
-            target.write(json.dumps(row, ensure_ascii=False) + "\\n")
+            target.write(json.dumps(row, ensure_ascii=False) + "\n")
     if remaining_myanmar:
         raise ValueError(f"unmapped Myanmar grapheme clusters remain: {remaining_myanmar}")
     return {"records_written": transformed, "remaining_myanmar_clusters": remaining_myanmar}
