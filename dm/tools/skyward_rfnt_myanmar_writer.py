@@ -80,6 +80,27 @@ def expand_font(data: bytes, pua_mapping: dict, sheet_blobs: list[bytes],
     cell_count = atlas["cells_per_row"] * atlas["cells_per_column"]
     old_sheets = atlas["sheet_count"]
     old_capacity = atlas["glyph_capacity"]
+    if any(row["last_glyph"] >= old_capacity for row in meta.get("width_metric_ranges", [])):
+        raise ValueError("source CWDH range extends beyond existing glyph capacity")
+    pua_end_requested = 0xE000 + len(entries) - 1
+    for tag, payload in extract_sections(data)[1]:
+        if tag != b"CMAP":
+            continue
+        begin, end, method = struct.unpack_from(endian + "HHH", payload, 0)
+        if method == 0:
+            mapped_codes = range(begin, end + 1)
+        elif method == 1:
+            count = end - begin + 1
+            glyphs = struct.unpack_from(endian + f"{count}H", payload, 12)
+            mapped_codes = (begin + i for i, glyph in enumerate(glyphs) if glyph != 0xFFFF)
+        elif method == 2:
+            count = struct.unpack_from(endian + "H", payload, 12)[0]
+            pairs = struct.unpack_from(endian + f"{count * 2}H", payload, 14)
+            mapped_codes = (pairs[i] for i in range(0, len(pairs), 2))
+        else:
+            raise ValueError(f"unsupported existing CMAP method: {method}")
+        if any(0xE000 <= cp <= pua_end_requested for cp in mapped_codes):
+            raise ValueError("source RFNT already maps part of the requested PUA range")
     add_sheets = (len(entries) + cell_count - 1) // cell_count
     new_sheets = old_sheets + add_sheets
     new_capacity = new_sheets * cell_count
