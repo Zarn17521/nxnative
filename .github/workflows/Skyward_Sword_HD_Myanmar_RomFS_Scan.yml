@@ -10,6 +10,7 @@ on:
       - dm/tools/skyward_rfnt_pointer_audit.py
       - dm/tools/skyward_rfnt_atlas_slots.py
       - dm/tools/skyward_rfnt_expansion_feasibility.py
+      - dm/tools/skyward_rfnt_real_expander.py
       - dm/tools/skyward_myanmar_pua_map.py
       - dm/tools/skyward_myanmar_apply_romfs.py
       - dm/tools/skyward_u8_rebuild.py
@@ -165,6 +166,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          python3 -m py_compile dm/tools/skyward_rfnt_real_expander.py
+          python3 dm/tools/skyward_rfnt_real_expander.py --self-test
           python3 -m py_compile dm/tools/skyward_rfnt_inspect.py
           python3 dm/tools/skyward_rfnt_inspect.py --self-test
           python3 - <<'PY'
