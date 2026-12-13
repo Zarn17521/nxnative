@@ -33,9 +33,10 @@ permissions:
 
 jobs:
   scan:
-    runs-on: macos-15-intel
+    runs-on: xcode-27
     timeout-minutes: 360
     env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
       GAME: "01002DA013484000"
       BASE_URL: ${{ secrets.SSHD_BASE_URL }}
       KEYS_URL: ${{ secrets.SSHD_KEYS_URL }}
@@ -45,20 +46,27 @@ jobs:
         uses: actions/checkout@v4
         with:
           ref: codex/skyward-sword-hd-myanmar-unicode
+          submodules: recursive
           persist-credentials: false
 
-      - name: Validate secrets and install Python tools
+      - name: Select Xcode 27.2 and install build dependencies
         shell: bash
         run: |
           set -euo pipefail
+          sudo xcode-select -s "$DEVELOPER_DIR"
+          xcodebuild -version
+          xcodebuild -downloadComponent MetalToolchain
+          brew install xcodegen zstd glslang libraqm freetype harfbuzz fribidi
           test -n "$BASE_URL"
           test -n "$KEYS_URL"
           test -n "$GDRIVE_SERVICE_ACCOUNT_JSON"
           python3 -m venv "$RUNNER_TEMP/venv"
           source "$RUNNER_TEMP/venv/bin/activate"
           python -m pip install --upgrade pip
-          python -m pip install google-api-python-client google-auth regex
-          brew install libraqm freetype harfbuzz fribidi
+          python -m pip install \
+            google-api-python-client google-auth regex lz4 \
+            "capstone>=5,<6" fonttools nsz zbic \
+            "backports.zstd; python_version < '3.14'"
           export PKG_CONFIG_PATH="$(brew --prefix libraqm)/lib/pkgconfig:$(brew --prefix freetype)/lib/pkgconfig:$(brew --prefix harfbuzz)/lib/pkgconfig:$(brew --prefix fribidi)/lib/pkgconfig"
           python -m pip install --no-binary=Pillow pillow
           python3 -m py_compile scripts/build_ipa_from_nsp.py
@@ -487,6 +495,87 @@ jobs:
                             "direct_and_nested_rfnt_feasibility_recomputed": True}))
           PY
 
+      - name: Build and verify private Myanmar IPA
+        shell: bash
+        run: |
+          set -euo pipefail
+          source "$RUNNER_TEMP/venv/bin/activate"
+          mkdir -p "$RUNNER_TEMP/private-ipa"
+          cat > "$RUNNER_TEMP/skyward-env.txt" <<'EOF'
+          DM_OPMODE=1
+          DM_RENDER_SCALE=1.0
+          DM_FPS_TARGET=60
+          DM_NO_BC_ASTC=all
+          EOF
+          python3 scripts/build_ipa_from_nsp.py \
+            "$RUNNER_TEMP/input" \
+            -k "$RUNNER_TEMP/keys/prod.keys" \
+            --title-id "$GAME" \
+            --package v0 \
+            --platform ios \
+            --gpu none \
+            --romfs bundle \
+            --romfs-override "$RUNNER_TEMP/private-localized/RomFS.img" \
+            --keep-extracted \
+            --env-file "$RUNNER_TEMP/skyward-env.txt" \
+            --out "$RUNNER_TEMP/private-ipa/TheLegendOfZeldaSkywardSwordHd.ipa"
+          IPA="$RUNNER_TEMP/private-ipa/TheLegendOfZeldaSkywardSwordHd.ipa"
+          test -s "$IPA"
+          python3 - <<'PY'
+          import json, os, zipfile
+          from pathlib import Path
+          root = Path(os.environ["RUNNER_TEMP"])
+          ipa = root / "private-ipa/TheLegendOfZeldaSkywardSwordHd.ipa"
+          localized = root / "private-localized/RomFS.img"
+          expected = {
+              "DM_OPMODE": "1",
+              "DM_RENDER_SCALE": "1.0",
+              "DM_FPS_TARGET": "60",
+              "DM_NO_BC_ASTC": "all",
+          }
+          with zipfile.ZipFile(ipa) as archive:
+              names = archive.namelist()
+              env_names = [name for name in names if name.endswith("/dm/env.txt")]
+              if not env_names:
+                  raise SystemExit("IPA does not contain the expected dm/env.txt")
+              env_text = archive.read(env_names[0]).decode("utf-8")
+              env_values = {}
+              for line in env_text.splitlines():
+                  if "=" in line and not line.lstrip().startswith("#"):
+                      key, value = line.split("=", 1)
+                      env_values[key.strip()] = value.strip()
+              if any(env_values.get(key) != value for key, value in expected.items()):
+                  raise SystemExit("IPA embedded environment settings mismatch")
+              romfs_entries = [name for name in names if name.endswith("RomFS.img")]
+              matching = [name for name in romfs_entries
+                          if archive.getinfo(name).file_size == localized.stat().st_size]
+              if not matching:
+                  raise SystemExit("IPA does not contain a RomFS.img matching the localized image size")
+          report = {
+              "schema_version": 1,
+              "status": "PASS",
+              "title_id": os.environ["GAME"],
+              "ipa_bytes": ipa.stat().st_size,
+              "localized_romfs_bytes": localized.stat().st_size,
+              "embedded_romfs_entry": matching[0],
+              "embedded_romfs_size_matches": True,
+              "embedded_env_settings_verified": True,
+              "private_ipa_output_only": True,
+              "note": "IPA is built and verified privately, then deleted; only this metadata report is uploaded."
+          }
+          (root / "skyward-myanmar-ipa-build-report.json").write_text(
+              json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+          print(json.dumps(report, ensure_ascii=False))
+          PY
+          echo "PRIVATE_MYANMAR_IPA_BUILD_AND_VERIFY=PASS"
+
+      - name: Delete private IPA and temporary package output
+        if: always()
+        shell: bash
+        run: |
+          rm -f "$RUNNER_TEMP/private-ipa/TheLegendOfZeldaSkywardSwordHd.ipa"
+          rmdir "$RUNNER_TEMP/private-ipa" 2>/dev/null || true
+
       - name: Upload metadata report only
         uses: actions/upload-artifact@v4
         with:
@@ -504,6 +593,7 @@ jobs:
             ${{ runner.temp }}/skyward-myanmar-real-font-set.json
             ${{ runner.temp }}/skyward-myanmar-localized-romfs-report.json
             ${{ runner.temp }}/skyward-myanmar-final-romfs-validation.json
+            ${{ runner.temp }}/skyward-myanmar-ipa-build-report.json
             ${{ runner.temp }}/skyward-archive-rfnt-expansion-feasibility.json
             ${{ runner.temp }}/skyward-myanmar-pua-map-report.json
             ${{ runner.temp }}/skyward-archive-rfnt-atlas-slots.json
