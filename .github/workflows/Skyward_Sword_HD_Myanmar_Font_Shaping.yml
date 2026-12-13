@@ -10,6 +10,7 @@ on:
       - dm/tools/skyward_myanmar_atlas_raster_probe.py
       - dm/tools/skyward_myanmar_glyph_demand.py
       - dm/tools/skyward_myanmar_pua_map.py
+      - dm/tools/skyward_myanmar_i4_sheet_builder.py
       - dm/tools/skyward_myanmar_glyph_atlas.py
       - .github/workflows/Skyward_Sword_HD_Myanmar_Font_Shaping.yml
 
@@ -100,6 +101,8 @@ jobs:
           source "$RUNNER_TEMP/venv/bin/activate"
           FONT_FILE="$(cat "$RUNNER_TEMP/noto-font-path.txt")"
           python3 -m py_compile dm/tools/skyward_myanmar_atlas_raster_probe.py
+          python3 -m py_compile dm/tools/skyward_myanmar_i4_sheet_builder.py
+          python3 dm/tools/skyward_myanmar_i4_sheet_builder.py --self-test
           python3 dm/tools/skyward_myanmar_atlas_raster_probe.py \
             --catalog docs/skyward-sword-hd-myanmar-unicode \
             --font "$FONT_FILE" \
