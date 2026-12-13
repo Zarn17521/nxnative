@@ -47,7 +47,7 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/venv"
           source "$RUNNER_TEMP/venv/bin/activate"
           python -m pip install --upgrade pip
-          python -m pip install google-api-python-client google-auth regex
+          python -m pip install google-api-python-client google-auth regex pillow
 
       - name: Download private NSP and keys from Drive
         shell: bash
@@ -271,6 +271,24 @@ jobs:
               raise SystemExit("No US MSBT strings were extracted; stop before translation.")
           PY
 
+      - name: Download Noto Sans Myanmar privately for real RFNT rasterization
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/noto-myanmar"
+          curl --fail --location --retry 3 \
+            "https://github.com/notofonts/myanmar/releases/download/NotoSansMyanmar-v2.107/NotoSansMyanmar-v2.107.zip" \
+            --output "$RUNNER_TEMP/noto-myanmar.zip"
+          unzip -q "$RUNNER_TEMP/noto-myanmar.zip" -d "$RUNNER_TEMP/noto-myanmar"
+          FONT_FILE="$(find "$RUNNER_TEMP/noto-myanmar" -type f \( -iname '*.ttf' -o -iname '*.otf' \) | sort | grep -i 'regular' | head -n 1 || true)"
+          if [ -z "$FONT_FILE" ]; then
+            FONT_FILE="$(find "$RUNNER_TEMP/noto-myanmar" -type f \( -iname '*.ttf' -o -iname '*.otf' \) | sort | head -n 1)"
+          fi
+          test -n "$FONT_FILE"
+          test -s "$FONT_FILE"
+          printf '%s\n' "$FONT_FILE" > "$RUNNER_TEMP/noto-font-path.txt"
+          echo "Noto font remains private on the ephemeral runner."
+
       - name: Rebuild one real MSBT privately and verify strict read-back
         shell: bash
         run: |
@@ -293,6 +311,54 @@ jobs:
             --translations-in "$RUNNER_TEMP/skyward-us-myanmar-draft.jsonl" \
             --translations-out "$RUNNER_TEMP/skyward-us-myanmar-pua-draft.jsonl"
           test -s "$RUNNER_TEMP/skyward-us-myanmar-pua-draft.jsonl"
+          # Build actual I4 sheets and mutate only a private copy of the US English normal RFNT.
+          FONT_FILE="$(cat "$RUNNER_TEMP/noto-font-path.txt")"
+          python3 -m py_compile dm/tools/skyward_myanmar_i4_sheet_builder.py dm/tools/skyward_rfnt_myanmar_writer.py
+          python3 dm/tools/skyward_myanmar_i4_sheet_builder.py \
+            --font-rfnt "$RUNNER_TEMP/private-rfnt/US/Font/en_US/normal_00.brfnt" \
+            --mapping "$RUNNER_TEMP/private-myanmar-pua-map.json" \
+            --noto-font "$FONT_FILE" \
+            --output-dir "$RUNNER_TEMP/private-myanmar-sheets-us-normal" \
+            --font-size 22 \
+            --report "$RUNNER_TEMP/skyward-myanmar-us-normal-sheet-build.json"
+          python3 dm/tools/skyward_rfnt_myanmar_writer.py \
+            --input "$RUNNER_TEMP/private-rfnt/US/Font/en_US/normal_00.brfnt" \
+            --mapping "$RUNNER_TEMP/private-myanmar-pua-map.json" \
+            --sheets-dir "$RUNNER_TEMP/private-myanmar-sheets-us-normal" \
+            --output "$RUNNER_TEMP/private-rfnt-rebuilt/US/Font/en_US/normal_00.brfnt"
+          python3 - <<'PY'
+          import json, os, sys
+          from pathlib import Path
+          sys.path.insert(0, "dm/tools")
+          from skyward_rfnt_myanmar_coverage import inspect_font
+          from skyward_rfnt_pointer_audit import audit
+          root = Path(os.environ["RUNNER_TEMP"])
+          target = root / "private-rfnt-rebuilt/US/Font/en_US/normal_00.brfnt"
+          meta = inspect_font(target.read_bytes(), target.name)
+          pointers = audit(target.read_bytes(), target.name)
+          report = {
+              "schema_version": 1,
+              "status": "PASS" if pointers["all_pointer_checks_pass"] and meta["invalid_glyph_index_count"] == 0 else "FAIL",
+              "target_font": "US/Font/en_US/normal_00.brfnt",
+              "output_bytes": target.stat().st_size,
+              "glyph_capacity": meta["glyph_atlas"]["glyph_capacity"],
+              "sheet_count": meta["glyph_atlas"]["sheet_count"],
+              "pua_codepoint_mappings": sum(
+                  1 for x in meta.get("cmap_sections", [])
+                  if x.get("code_begin") == "U+E000"
+              ),
+              "invalid_glyph_index_count": meta["invalid_glyph_index_count"],
+              "pointer_checks_pass": pointers["all_pointer_checks_pass"],
+              "private_output_only": True,
+              "note": "Real RFNT private-copy mutation/read-back only; not yet tested by the game renderer."
+          }
+          (root / "skyward-myanmar-us-normal-real-font-validation.json").write_text(
+              json.dumps(report, ensure_ascii=False, indent=2) + "\\n", encoding="utf-8")
+          print(json.dumps(report, ensure_ascii=False))
+          if report["status"] != "PASS":
+              raise SystemExit("Real RFNT private-copy validation failed")
+          PY
+          echo "REAL_RFNT_PRIVATE_COPY_MUTATION_READBACK=PASS"
           python3 dm/tools/skyward_myanmar_rebuild_msbt.py \
             --input "$RUNNER_TEMP/private-msbt/111-FortuneTeller.msbt" \
             --source-file "US/Object/en_US/1-Town.arc::1-Town/111-FortuneTeller.msbt" \
@@ -369,6 +435,8 @@ jobs:
             ${{ runner.temp }}/skyward-archive-rfnt-myanmar-coverage.json
             ${{ runner.temp }}/skyward-rfnt-atlas-slots.json
             ${{ runner.temp }}/skyward-rfnt-expansion-feasibility.json
+            ${{ runner.temp }}/skyward-myanmar-us-normal-sheet-build.json
+            ${{ runner.temp }}/skyward-myanmar-us-normal-real-font-validation.json
             ${{ runner.temp }}/skyward-archive-rfnt-expansion-feasibility.json
             ${{ runner.temp }}/skyward-archive-rfnt-expansion-feasibility.json
             ${{ runner.temp }}/skyward-myanmar-pua-map-report.json
