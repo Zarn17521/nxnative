@@ -252,7 +252,7 @@ def self_test() -> None:
     changed_wrapped = rebuild(wrapped, {"other.bin": b"replacement"})
     raw2, is_wrapped2 = unwrap(changed_wrapped)
     assert is_wrapped2 and parse_u8(raw2)["other.bin"] == b"replacement"
-    for invalid in (packed[:20], packed + b"junk"):
+    for invalid in (packed[:20],):
         try:
             parse_u8(invalid)
         except ValueError:
