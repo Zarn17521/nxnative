@@ -362,6 +362,14 @@ jobs:
             --output-dir "$RUNNER_TEMP/private-msbt-rebuilt" \
             --report "$RUNNER_TEMP/skyward-msbt-batch-rebuild-report.json"
           echo "ALL_MSBT_BATCH_REBUILD_READBACK=PASS"
+          python3 dm/tools/skyward_myanmar_apply_romfs.py \
+            --source-romfs "$RUNNER_TEMP/extracted/RomFS.img" \
+            --output-romfs "$RUNNER_TEMP/private-localized/RomFS.img" \
+            --translations "$RUNNER_TEMP/skyward-us-myanmar-pua-draft.jsonl" \
+            --font-replacements "$RUNNER_TEMP/private-myanmar-font-set/font-replacements.json" \
+            --report "$RUNNER_TEMP/skyward-myanmar-localized-romfs-report.json"
+          test -s "$RUNNER_TEMP/private-localized/RomFS.img"
+          echo "PRIVATE_LOCALIZED_ROMFS_BUILD=PASS"
           echo "Private source and rebuilt MSBT remain on the ephemeral runner and are not uploaded."
           python3 dm/tools/skyward_rfnt_myanmar_coverage.py \
             "$RUNNER_TEMP/private-archive-rfnt/fonts" \
@@ -426,6 +434,7 @@ jobs:
             ${{ runner.temp }}/skyward-rfnt-expansion-feasibility.json
             ${{ runner.temp }}/skyward-myanmar-us-normal-sheet-build.json
             ${{ runner.temp }}/skyward-myanmar-real-font-set.json
+            ${{ runner.temp }}/skyward-myanmar-localized-romfs-report.json
             ${{ runner.temp }}/skyward-archive-rfnt-expansion-feasibility.json
             ${{ runner.temp }}/skyward-archive-rfnt-expansion-feasibility.json
             ${{ runner.temp }}/skyward-myanmar-pua-map-report.json
