@@ -174,6 +174,7 @@ void ZNNxDonorGuestAdapterStart(void) {
 // mapping can safely replace the beginning of the real heap without moving
 // or rewriting any game pointers. The provider returns its current Auto quota.
 int ZNNxDonorGuestAdapterRequestBacking(size_t requestedHeapBytes) {
+    @autoreleasepool {
     if (!requestedHeapBytes) return 0;
 
     NSXPCConnection *connection = nil;
@@ -193,7 +194,7 @@ int ZNNxDonorGuestAdapterRequestBacking(size_t requestedHeapBytes) {
     const uint64_t MiB = 1024ull * 1024ull;
     const uint64_t minimumBytes = 64ull * MiB;
     uint64_t preferredBytes = (maximumBytes / MiB) * MiB;
-    if (!connection || !sessionToken.length || preferredBytes < minimumBytes) {
+    if (!connection || !sessionToken.length || !groupID.length || preferredBytes < minimumBytes) {
         NSLog(@"[ZN Donor] On-demand request skipped: Provider capacity %@ bytes; first guest heap request %@ bytes.",
               @(maximumBytes), @(requestedHeapBytes));
         ZNDonorCloseFailedSession(connection, sessionToken);
@@ -335,7 +336,7 @@ int ZNNxDonorGuestAdapterRequestBacking(size_t requestedHeapBytes) {
                     gZNDonorConnection = nil;
                     gZNDonorSessionToken = nil;
                     gZNDonorMaximumBytes = 0;
-                gZNDonorGroupID = nil;
+                    gZNDonorGroupID = nil;
                 }
             }
             ZNDonorRequestFinished();
@@ -354,4 +355,5 @@ int ZNNxDonorGuestAdapterRequestBacking(size_t requestedHeapBytes) {
           @(regionBytes / MiB), @(requestedHeapBytes), mapping);
     ZNDonorRequestFinished();
     return 1;
+    }
 }
