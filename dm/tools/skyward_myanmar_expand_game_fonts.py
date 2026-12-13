@@ -120,12 +120,15 @@ def main() -> int:
     args.output_dir.mkdir(parents=True, exist_ok=True)
 
     reports = []
-    replacements = {}
+    replacements = {"fonts": []}
     for guest_path in TARGET_FONTS:
         item = expand_one(args.romfs_image, guest_path, args.mapping,
                           args.noto_font, args.output_dir, args.supersample)
         reports.append(item)
-        replacements[guest_path] = item["replacement_path"]
+        replacements["fonts"].append({
+            "source_file": guest_path,
+            "replacement_path": item["replacement_path"],
+        })
 
     args.replacements_out.parent.mkdir(parents=True, exist_ok=True)
     args.replacements_out.write_text(
