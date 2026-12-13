@@ -81,12 +81,47 @@ def build_map(texts: list[str]) -> dict:
     }
 
 
+def transform_records(input_path: Path, output_path: Path, mapping: dict) -> dict:
+    pua_by_cluster = {entry["cluster"]: chr(entry["codepoint"]) for entry in mapping["entries"]}
+    transformed = 0
+    remaining_myanmar = 0
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    with input_path.open(encoding="utf-8") as source, output_path.open("w", encoding="utf-8") as target:
+        for line_no, line in enumerate(source, 1):
+            if not line.strip():
+                continue
+            row = json.loads(line)
+            value = row.get("translation_text")
+            if not isinstance(value, str):
+                raise ValueError(f"{input_path}:{line_no}: missing translation_text")
+            pieces = []
+            for cluster in regex.findall(r"\\X", value):
+                replacement = pua_by_cluster.get(cluster)
+                if replacement is not None:
+                    pieces.append(replacement)
+                    transformed += 1
+                else:
+                    pieces.append(cluster)
+                    if is_myanmar_cluster(cluster):
+                        remaining_myanmar += 1
+            row["translation_text"] = "".join(pieces)
+            target.write(json.dumps(row, ensure_ascii=False) + "\\n")
+    if remaining_myanmar:
+        raise ValueError(f"unmapped Myanmar grapheme clusters remain: {remaining_myanmar}")
+    return {"records_written": transformed, "remaining_myanmar_clusters": remaining_myanmar}
+
+
 def self_test():
     sample = ["မြန်မာစာ", "မြန်မာစာ ⟦CTRL:0:3:0000⟧"]
     mapping = build_map(sample)
     assert mapping["cluster_count"] == 6, mapping["cluster_count"]
     assert mapping["myanmar_codepoint_count"] > 0
     assert mapping["entries"][0]["pua"] == "U+E000"
+    by_cluster = {entry["cluster"]: chr(entry["codepoint"]) for entry in mapping["entries"]}
+    sample_text = "မြန်မာစာ ⟦CTRL:0:3:0000⟧"
+    converted = "".join(by_cluster.get(cluster, cluster) for cluster in regex.findall(r"\\X", sample_text))
+    assert "⟦CTRL:0:3:0000⟧" in converted
+    assert not any(is_myanmar_cluster(cluster) for cluster in regex.findall(r"\\X", converted))
     print("MYANMAR_PUA_MAP_SELF_TEST=PASS")
 
 
@@ -95,6 +130,8 @@ def main():
     ap.add_argument("--catalog", type=Path)
     ap.add_argument("--mapping-out", type=Path)
     ap.add_argument("--report", type=Path)
+    ap.add_argument("--translations-in", type=Path)
+    ap.add_argument("--translations-out", type=Path)
     ap.add_argument("--self-test", action="store_true")
     args = ap.parse_args()
     if args.self_test:
@@ -107,6 +144,11 @@ def main():
     args.mapping_out.parent.mkdir(parents=True, exist_ok=True)
     args.mapping_out.write_text(json.dumps(mapping, ensure_ascii=False, indent=2) + "\n",
                                 encoding="utf-8")
+    transform_summary = None
+    if bool(args.translations_in) != bool(args.translations_out):
+        ap.error("--translations-in and --translations-out must be used together")
+    if args.translations_in:
+        transform_summary = transform_records(args.translations_in, args.translations_out, mapping)
     report = {
         "schema_version": 1,
         "status": "PASS",
@@ -117,6 +159,7 @@ def main():
         "pua_end": mapping["pua_end"],
         "pua_capacity": PUA_END - PUA_START + 1,
         "mapping_file_private": True,
+        "translation_transform": transform_summary,
         "note": "Metadata only. The PUA-to-cluster mapping contains text and must not be uploaded.",
     }
     args.report.parent.mkdir(parents=True, exist_ok=True)
