@@ -13,6 +13,7 @@ from pathlib import Path
 import shutil
 import sys
 import struct
+import tempfile
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -90,6 +91,20 @@ def rewrite_archive(blob: bytes, archive_path: str,
     return (wrap_literals(packed) if was_yaz0 else packed), True
 
 
+def replace_romfs_file(image_path: Path, key: int, payload: bytes) -> None:
+    """Replace one entry and truncate stale tail bytes left by a shorter payload."""
+    romfs_image.replace_file(romfs.Image(image_path), key, payload)
+    with image_path.open("r+b") as stream:
+        header = stream.read(romfs_image.HEAD.size)
+        if len(header) != romfs_image.HEAD.size:
+            raise ValueError("truncated RomFS image header after replacement")
+        magic, index_offset, index_size, _ = romfs_image.HEAD.unpack(header)
+        if magic != romfs_image.MAGIC:
+            raise ValueError("invalid RomFS magic after replacement")
+        stream.truncate(index_offset + index_size)
+    romfs.Image(image_path)
+
+
 def walk_romfs(image: romfs.Image):
     def visit(prefix: str, parent: int):
         for name, child in image.children(parent):
@@ -131,7 +146,7 @@ def apply(source_image: Path, output_image: Path, translations_path: Path) -> di
                     if path in matched:
                         raise ValueError(f"direct MSBT matched more than once: {path}")
                     rebuilt, _, _ = rebuild_msbt(payload, path, translations[path])
-                    romfs_image.replace_file(romfs.Image(part), key, rebuilt)
+                    replace_romfs_file(part, key, rebuilt)
                     matched.add(path)
                     changed_direct.append(path)
                 continue
@@ -142,7 +157,7 @@ def apply(source_image: Path, output_image: Path, translations_path: Path) -> di
                 continue
             rebuilt, changed = rewrite_archive(payload, path, translations, matched)
             if changed:
-                romfs_image.replace_file(romfs.Image(part), key, rebuilt)
+                replace_romfs_file(part, key, rebuilt)
                 changed_archives.append(path)
 
         missing = sorted(set(translations) - matched)
@@ -193,6 +208,21 @@ def self_test() -> None:
     nested, was_yaz0 = unwrap(rewritten_files["nested.arc"])
     assert was_yaz0
     assert parse_u8(nested)["msg.msbt"] == b"MsgStdBn-localized"
+
+    # RomFS replacement must remain valid when the replacement is smaller than its index.
+    with tempfile.TemporaryDirectory(prefix="skyward-romfs-selftest-") as temp:
+        root = Path(temp) / "source"
+        root.mkdir()
+        (root / "small.arc").write_bytes(b"this is a larger synthetic archive payload")
+        image_path = Path(temp) / "RomFS.img"
+        romfs_image.pack(root, image_path)
+        image = romfs.Image(image_path)
+        key = image.find("small.arc")
+        replace_romfs_file(image_path, key, b"tiny")
+        final_image = romfs.Image(image_path)
+        with romfs.open(str(image_path) + "/small.arc", "rb") as stream:
+            assert stream.read() == b"tiny"
+        assert final_image.entry(key)[1] == 4
     print("SKYWARD_MYANMAR_ROMFS_APPLY_SELF_TEST=PASS")
 
 
