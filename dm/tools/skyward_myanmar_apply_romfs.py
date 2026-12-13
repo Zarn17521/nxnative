@@ -56,7 +56,8 @@ def group_translations(path: Path) -> dict[str, list[dict]]:
 
 def rewrite_archive(blob: bytes, archive_path: str,
                     translations: dict[str, list[dict]],
-                    matched: set[str], depth: int = 0) -> tuple[bytes, bool]:
+                    matched: set[str], depth: int = 0,
+                    msbt_rewriter=rebuild_msbt) -> tuple[bytes, bool]:
     if depth > 12:
         raise ValueError(f"nested archive depth exceeded at {archive_path}")
     raw, was_yaz0 = unwrap(blob)
@@ -69,14 +70,14 @@ def rewrite_archive(blob: bytes, archive_path: str,
         if payload.startswith(MSBT_MAGIC) and source_file in translations:
             if source_file in matched:
                 raise ValueError(f"translated MSBT matched more than once: {source_file}")
-            rebuilt, _, _ = rebuild_msbt(payload, source_file, translations[source_file])
+            rebuilt, _, _ = msbt_rewriter(payload, source_file, translations[source_file])
             files[member_path] = rebuilt
             matched.add(source_file)
             changed = True
             continue
         if payload.startswith(U8) or payload.startswith(YAZ0):
             nested, nested_changed = rewrite_archive(
-                payload, source_file, translations, matched, depth + 1
+                payload, source_file, translations, matched, depth + 1, msbt_rewriter
             )
             if nested_changed:
                 files[member_path] = nested
@@ -176,31 +177,22 @@ def apply(source_image: Path, output_image: Path, translations_path: Path) -> di
 
 def self_test() -> None:
     # Nested U8/Yaz0 rewrite using synthetic members only.
-    from skyward_u8_rebuild import pack_u8, parse_u8, wrap_literals, unwrap
-    inner = pack_u8({"msg.msbt": b"synthetic-msbt"})
+    inner = pack_u8({"msg.msbt": b"MsgStdBn-original"})
     outer = pack_u8({"nested.arc": wrap_literals(inner), "keep.bin": b"unchanged"})
-    calls = []
-    def fake_rewrite(data, path, translations, matched, depth=0):
-        raw, was_yaz0 = unwrap(data)
-        if not raw.startswith(U8):
-            return data, False
-        files = parse_u8(raw)
-        changed = False
-        for name, value in list(files.items()):
-            if name.endswith(".msbt"):
-                files[name] = b"localized-synthetic-msbt"
-                matched.add(f"{path}::{name}")
-                changed = True
-        if not changed:
-            return data, False
-        rebuilt = pack_u8(files)
-        return (wrap_literals(rebuilt) if was_yaz0 else rebuilt), True
-    rewritten, changed = fake_rewrite(outer, "root.arc", {}, set())
-    assert changed
-    assert parse_u8(rewritten)["keep.bin"] == b"unchanged"
-    nested, was_yaz0 = unwrap(parse_u8(rewritten)["nested.arc"])
+    translations = {"root.arc::nested.arc::msg.msbt": []}
+    matched: set[str] = set()
+    def fake_msbt(data, source_file, rows):
+        assert data.startswith(MSBT_MAGIC)
+        return b"MsgStdBn-localized", 1, 1
+    rewritten, changed = rewrite_archive(
+        outer, "root.arc", translations, matched, msbt_rewriter=fake_msbt
+    )
+    assert changed and matched == set(translations)
+    rewritten_files = parse_u8(rewritten)
+    assert rewritten_files["keep.bin"] == b"unchanged"
+    nested, was_yaz0 = unwrap(rewritten_files["nested.arc"])
     assert was_yaz0
-    assert parse_u8(nested)["msg.msbt"] == b"localized-synthetic-msbt"
+    assert parse_u8(nested)["msg.msbt"] == b"MsgStdBn-localized"
     print("SKYWARD_MYANMAR_ROMFS_APPLY_SELF_TEST=PASS")
 
 
