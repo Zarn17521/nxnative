@@ -71,7 +71,7 @@ def build_base() -> bytes:
     struct.pack_into(">IHHHHHHI", tglp, 4, sheet_size, sheet_count, 0,
                      2, 2, 16, 16, tglp_start + 32)
     tglp_section = make_section(b"TGLP", bytes(tglp))
-    cwdh = struct.pack(">HHI", 0, 3, 0) + bytes(8) + bytes([8, 0, 8] * 4)
+    cwdh = struct.pack(">HHI", 0, 3, 0) + bytes([8, 0, 8] * 4)
     cmap = struct.pack(">HHHHIH", 0x1000, 0x1003, 0, 0, 0, 0)
     return serialize_with_relocated_pointers([
         (b"FINF", bytes(finf)),
