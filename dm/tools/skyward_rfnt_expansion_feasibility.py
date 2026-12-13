@@ -46,11 +46,18 @@ def inspect(data: bytes, path: str, glyph_demand: int) -> dict:
     geometry_ok = all(value is True for value in validation.values())
     pointer_ok = pointers.get("all_pointer_checks_pass") is True
     capacity_ok = cells_per_sheet > 0 and atlas.get("glyph_capacity", 0) > 0
-    structural_ok = (
-        meta.get("invalid_glyph_index_count") == 0
-        and pointer_ok and geometry_ok and capacity_ok
-        and supported_format
-    )
+    blockers = []
+    if not supported_format:
+        blockers.append("unsupported_atlas_format")
+    if not pointer_ok:
+        blockers.append("pointer_audit_failed")
+    if not geometry_ok:
+        blockers.append("atlas_geometry_invalid")
+    if not capacity_ok:
+        blockers.append("invalid_atlas_capacity")
+    if meta.get("invalid_glyph_index_count") != 0:
+        blockers.append("invalid_existing_glyph_indices")
+    structural_ok = not blockers
     return {
         "path": path,
         "file_bytes": len(data),
@@ -88,6 +95,7 @@ def inspect(data: bytes, path: str, glyph_demand: int) -> dict:
         "requested_cluster_glyph_demand": glyph_demand,
         "estimated_additional_sheets": additional_sheets,
         "metadata_structure_candidate": structural_ok,
+        "blockers": blockers,
         "decision": (
             "METADATA_CANDIDATE_ONLY"
             if structural_ok else "NOT_SAFE_TO_ADVANCE"
@@ -151,9 +159,25 @@ def main() -> int:
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n",
                         encoding="utf-8")
-    print(json.dumps({k: report[k] for k in (
-        "font_count", "error_count", "metadata_candidate_count", "not_safe_count"
-    )}, ensure_ascii=False))
+    summary = {
+        "font_count": report["font_count"],
+        "error_count": report["error_count"],
+        "metadata_candidate_count": report["metadata_candidate_count"],
+        "not_safe_count": report["not_safe_count"],
+        "fonts": [{
+            "path": row["path"],
+            "decision": row["decision"],
+            "blockers": row["blockers"],
+            "format": row["atlas"]["format"],
+            "cell": [row["atlas"]["cell_width"], row["atlas"]["cell_height"]],
+            "sheet": [row["atlas"]["sheet_width"], row["atlas"]["sheet_height"]],
+            "cells_per_sheet": row["atlas"]["cells_per_sheet"],
+            "glyph_capacity": row["atlas"]["glyph_capacity"],
+            "empty_candidate_count": row["atlas_slot_audit"]["empty_candidate_count"],
+            "estimated_additional_sheets": row["estimated_additional_sheets"],
+        } for row in fonts],
+    }
+    print(json.dumps(summary, ensure_ascii=False))
     return 0
 
 
