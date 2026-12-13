@@ -242,6 +242,7 @@ jobs:
           python3 -m py_compile dm/tools/skyward_arc_scan.py dm/tools/skyward_msbt_probe.py dm/tools/skyward_msbt_extract.py dm/tools/skyward_myanmar_rebuild_batch.py
           python3 dm/tools/skyward_msbt_probe.py --self-test
           python3 dm/tools/skyward_msbt_extract.py --self-test
+          python3 dm/tools/skyward_arc_scan.py --self-test
           python3 dm/tools/skyward_arc_scan.py \
             --romfs-image "$RUNNER_TEMP/extracted/RomFS.img" \
             --output "$RUNNER_TEMP/skyward-myanmar-deep-scan.json" \
