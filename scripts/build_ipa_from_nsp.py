@@ -4405,7 +4405,7 @@ def _main(args, cleanup):
     if args.romfs_override:
         override = Path(os.path.expanduser(args.romfs_override)).resolve()
         try:
-            romfs_image.Image(override)
+            rfs.Image(override)
         except (OSError, ValueError, struct.error) as error:
             raise BuildError(f'localized RomFS override is not a valid RomFS image ({override}: {error})') from error
         romfs = rfs.Path(override)
