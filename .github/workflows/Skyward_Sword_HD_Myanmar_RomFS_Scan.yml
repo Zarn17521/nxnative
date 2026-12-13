@@ -66,9 +66,22 @@ jobs:
           test -n "$BASE_URL"
           test -n "$KEYS_URL"
           test -n "$GDRIVE_SERVICE_ACCOUNT_JSON"
-          # libraqm pulls its required FreeType, HarfBuzz and FriBidi libraries.
-          # Install only the direct native tools used by the extraction/build pipeline.
-          brew install xcodegen zstd glslang libraqm
+          # Avoid Homebrew auto-update and avoid upgrading preinstalled packages.
+          # Install only missing direct tools; libraqm pulls FreeType, HarfBuzz and FriBidi.
+          export HOMEBREW_NO_AUTO_UPDATE=1
+          missing=()
+          for package in xcodegen zstd glslang libraqm; do
+            if ! brew list --versions "$package" >/dev/null 2>&1; then
+              missing+=("$package")
+            else
+              echo "$package already installed; keeping runner version."
+            fi
+          done
+          if [ "${#missing[@]}" -gt 0 ]; then
+            brew install "${missing[@]}"
+          else
+            echo "All required native tools are already installed."
+          fi
 
       - name: Install required Python packages
         shell: bash
