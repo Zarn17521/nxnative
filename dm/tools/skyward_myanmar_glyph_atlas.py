@@ -60,8 +60,34 @@ def rasterize(mapping_path: Path, font_path: Path, atlas_dir: Path,
         raise ValueError("sheet dimensions must be GX I4 tile-aligned")
     expected_sheet_size = (sheet_width // 8) * (sheet_height // 8) * 32
     sheets_needed = (len(entries) + cells_per_sheet - 1) // cells_per_sheet
-    font = ImageFont.truetype(str(font_path), font_size * supersample,
-                              layout_engine=ImageFont.Layout.RAQM)
+    selected_font_size = None
+    font = None
+    for candidate_size in range(font_size, 15, -1):
+        candidate_font = ImageFont.truetype(
+            str(font_path), candidate_size * supersample,
+            layout_engine=ImageFont.Layout.RAQM,
+        )
+        fits = True
+        for entry in entries:
+            cluster = entry.get("cluster")
+            if not isinstance(cluster, str) or not cluster:
+                raise ValueError("invalid PUA cluster entry")
+            left, top, right, bottom = candidate_font.getbbox(
+                cluster, anchor="ls", direction="ltr", language="my"
+            )
+            x_draw = max(0, -left)
+            y_top = baseline * supersample + top
+            y_bottom = baseline * supersample + bottom
+            if (x_draw + right - left > cell_width * supersample
+                    or y_top < 0 or y_bottom > cell_height * supersample):
+                fits = False
+                break
+        if fits:
+            selected_font_size = candidate_size
+            font = candidate_font
+            break
+    if font is None:
+        raise ValueError("no Myanmar font size fits every glyph in the target TGLP cell")
     atlas_dir.mkdir(parents=True, exist_ok=True)
     metric_rows = []
     empty = clipped = metric_range_errors = 0
@@ -149,7 +175,7 @@ def rasterize(mapping_path: Path, font_path: Path, atlas_dir: Path,
             "cells_per_sheet": cells_per_sheet, "sheets_needed": sheets_needed,
             "total_atlas_bytes": sheets_needed * expected_sheet_size,
         },
-        "font_size_px": font_size,
+        "font_size_px": selected_font_size,
         "baseline_px": baseline,
         "empty_glyph_count": empty,
         "clipped_glyph_count": clipped,
