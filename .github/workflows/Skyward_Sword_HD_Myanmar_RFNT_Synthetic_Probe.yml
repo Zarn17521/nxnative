@@ -10,6 +10,7 @@ on:
       - "dm/tools/skyward_rfnt_synthetic_writer_probe.py"
       - "dm/tools/skyward_rfnt_myanmar_coverage.py"
       - "dm/tools/skyward_rfnt_atlas_expansion_probe.py"
+      - "dm/tools/skyward_u8_rebuild.py"
       - ".github/workflows/Skyward_Sword_HD_Myanmar_RFNT_Synthetic_Probe.yml"
 
 permissions:
@@ -31,6 +32,7 @@ jobs:
       - name: Run synthetic-only RFNT writer/read-back probe
         run: |
           python dm/tools/skyward_rfnt_myanmar_coverage.py --self-test
+          python dm/tools/skyward_u8_rebuild.py --self-test
           python dm/tools/skyward_rfnt_synthetic_writer_probe.py --out "${{ runner.temp }}/skyward-rfnt-synthetic-roundtrip.json"
           python dm/tools/skyward_rfnt_atlas_expansion_probe.py --clusters 10 --out "${{ runner.temp }}/skyward-rfnt-atlas-expansion.json"
       - name: Upload metadata-only atlas expansion report
