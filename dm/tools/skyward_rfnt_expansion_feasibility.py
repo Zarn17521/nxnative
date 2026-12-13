@@ -111,15 +111,14 @@ def inspect(data: bytes, path: str, glyph_demand: int) -> dict:
 
 
 def self_test() -> None:
-    # Ensure demand-to-sheet arithmetic is integral and zero-capacity is rejected.
-    def sheets(demand: int, free: int, per_sheet: int) -> int:
-        remaining = max(0, demand - free)
+    # Append-only PUA allocation does not consume empty slots in the old atlas.
+    def sheets(demand: int, per_sheet: int) -> int:
         if per_sheet <= 0:
             raise ValueError("invalid sheet capacity")
-        return (remaining + per_sheet - 1) // per_sheet
-    assert sheets(568, 346, 256) == 3
-    assert sheets(568, 600, 256) == 3
-    assert sheets(568, 0, 256) == 3
+        return (demand + per_sheet - 1) // per_sheet
+    assert sheets(570, 374) == 2
+    assert sheets(570, 256) == 3
+    assert sheets(1, 256) == 1
     print("RFNT_EXPANSION_FEASIBILITY_SELF_TEST=PASS")
 
 
