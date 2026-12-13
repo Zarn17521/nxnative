@@ -121,7 +121,7 @@ def self_test() -> None:
     blob = struct.pack(">4sHHIHH", b"RFNT", 0xFEFF, 0x0104, 16+len(body), 16, 6)+body
     result = audit(blob, "synthetic-pointer-test")
     assert result["all_pointer_checks_pass"], result
-    damaged = bytearray(blob); struct.pack_into(">I", damaged, starts[b"FINF"]+0x10, 0)
+    damaged = bytearray(blob); struct.pack_into(">I", damaged, starts[b"FINF"][0]+0x10, 0)
     assert not audit(bytes(damaged))["all_pointer_checks_pass"]
     print("RFNT_POINTER_AUDIT_SELF_TEST=PASS")
 
