@@ -344,7 +344,7 @@ jobs:
               "glyph_capacity": meta["glyph_atlas"]["glyph_capacity"],
               "sheet_count": meta["glyph_atlas"]["sheet_count"],
               "pua_codepoint_mappings": sum(
-                  1 for x in meta.get("cmap_sections", [])
+                  x.get("entry_count", 0) for x in meta.get("cmap_sections", [])
                   if x.get("code_begin") == "U+E000"
               ),
               "invalid_glyph_index_count": meta["invalid_glyph_index_count"],
@@ -353,7 +353,7 @@ jobs:
               "note": "Real RFNT private-copy mutation/read-back only; not yet tested by the game renderer."
           }
           (root / "skyward-myanmar-us-normal-real-font-validation.json").write_text(
-              json.dumps(report, ensure_ascii=False, indent=2) + "\\n", encoding="utf-8")
+              json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
           print(json.dumps(report, ensure_ascii=False))
           if report["status"] != "PASS":
               raise SystemExit("Real RFNT private-copy validation failed")
