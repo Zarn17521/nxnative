@@ -14,7 +14,7 @@ EXTRACTED_MSBTS = []
 EXTRACT_FONT_DIR = None
 EXTRACTED_FONTS = []
 FONT_REFERENCES = []
-FONT_REF_RE = re.compile(r"([A-Za-z0-9_./-]{1,200}\.(?:brfnt|bffnt|bcfnt))", re.IGNORECASE)
+FONT_REF_RE = re.compile(r"((?:[A-Za-z0-9_-]+/)*Font/[A-Za-z0-9_./-]{1,180}\.(?:brfnt|bffnt|bcfnt))", re.IGNORECASE)
 U8=b"\x55\xaa\x38\x2d"; YAZ0=b"Yaz0"
 TEXT=(b"MESGbmg1",b"BMG1",b"MsgStdBn",b"MsgFlwBn",b"MSBT",b"MSBF")
 FONTS=(b"RFNT",b"FFNT",b"CFNT",b"BFNT",b"FNT0")
@@ -95,10 +95,18 @@ def extract_font_references(blob):
             found.add(match.group(1).decode("ascii"))
         except UnicodeDecodeError:
             pass
+    # Layout payloads may place UTF-16 strings at odd byte offsets after
+    # single-byte fields. Scan both byte alignments; restrict matches to a
+    # known Font/ path component so a preceding ASCII terminator byte cannot
+    # be mistaken for part of the font path (for example, "tFont/...").
     for encoding in ("utf-16-le", "utf-16-be"):
-        text = blob.decode(encoding, "ignore")
-        for match in FONT_REF_RE.finditer(text):
-            found.add(match.group(1))
+        for alignment in (0, 1):
+            view = blob[alignment:]
+            if len(view) % 2:
+                view = view[:-1]
+            text = view.decode(encoding, "ignore")
+            for match in FONT_REF_RE.finditer(text):
+                found.add(match.group(1))
     return sorted(found)
 
 def identify(blob,path):
@@ -172,6 +180,7 @@ def self_test():
     refs = extract_font_references(sample)
     assert "US/Font/en_US/normal_00.brfnt" in refs, refs
     assert "Font/normal_00_en.brfnt" in refs, refs
+    assert not any(value.startswith("0US/") or value.startswith("tFont/") for value in refs), refs
     print("SKYWARD_LAYOUT_FONT_REFERENCE_SELF_TEST=PASS")
 
 
