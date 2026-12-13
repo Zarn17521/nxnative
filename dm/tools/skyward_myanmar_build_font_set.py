@@ -13,8 +13,8 @@ import sys
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-from skyward_myanmar_i4_sheet_builder import build_sheets
-from skyward_rfnt_myanmar_writer import expand_font
+from skyward_myanmar_glyph_atlas import rasterize
+from skyward_rfnt_real_expander import expand_font
 from skyward_rfnt_myanmar_coverage import inspect_font
 from skyward_rfnt_pointer_audit import audit as audit_pointers
 
@@ -58,13 +58,30 @@ def build_font_set(font_dir: Path, mapping_path: Path, noto_font: Path,
         stem = f"font-{index:02d}"
         sheets_dir = output_dir / "sheets" / stem
         rebuilt_path = output_dir / "rebuilt" / romfs_path
-        sheet_report = build_sheets(
-            source, mapping_path, noto_font, sheets_dir,
-            font_size=font_size, reference_size=reference_size,
-            supersample=supersample,
+        metrics_path = output_dir / "metrics" / f"{stem}.json"
+        sheet_report_path = output_dir / "reports" / f"{stem}-atlas.json"
+        before = inspect_font(source_bytes, romfs_path)
+        before_pointers = audit_pointers(source_bytes, romfs_path)
+        if before_pointers.get("all_pointer_checks_pass") is not True:
+            raise ValueError(f"source RFNT pointer audit failed: {romfs_path}")
+        if before.get("invalid_glyph_index_count") != 0:
+            raise ValueError(f"source RFNT has invalid glyph indices: {romfs_path}")
+        atlas = before["glyph_atlas"]
+        if atlas.get("sheet_format_name") != "I4":
+            raise ValueError(f"unsupported RFNT atlas format: {romfs_path}")
+        if not all(value is True for value in atlas.get("validation", {}).values()):
+            raise ValueError(f"source RFNT atlas geometry invalid: {romfs_path}")
+        sheet_report = rasterize(
+            mapping_path, noto_font, sheets_dir, metrics_path, sheet_report_path,
+            atlas["cell_width"], atlas["cell_height"],
+            atlas["cells_per_row"], atlas["cells_per_column"],
+            atlas["sheet_width"], atlas["sheet_height"],
+            atlas["baseline_position"], font_size, supersample,
+            atlas["glyph_capacity"],
         )
         sheet_blobs = [p.read_bytes() for p in sorted(sheets_dir.glob("sheet-*.i4"))]
-        rebuilt = expand_font(source_bytes, mapping, sheet_blobs)
+        metrics = json.loads(metrics_path.read_text(encoding="utf-8"))["entries"]
+        rebuilt, writer_report = expand_font(source_bytes, sheet_blobs, metrics, 0xE000)
         rebuilt_path.parent.mkdir(parents=True, exist_ok=True)
         rebuilt_path.write_bytes(rebuilt)
 
@@ -80,7 +97,15 @@ def build_font_set(font_dir: Path, mapping_path: Path, noto_font: Path,
             pointers.get("all_pointer_checks_pass") is True
             and meta.get("invalid_glyph_index_count") == 0
             and pua_count == len(entries)
-            and meta["glyph_atlas"]["sheet_count"] >= 1
+            and meta["glyph_atlas"]["sheet_count"] == (
+                before["glyph_atlas"]["sheet_count"] + len(sheet_blobs)
+            )
+            and meta["glyph_atlas"]["glyph_capacity"] >= (
+                before["glyph_atlas"]["glyph_capacity"] + len(entries)
+            )
+            and all(value is True for value in meta["glyph_atlas"]["validation"].values())
+            and sheet_report["empty_glyph_count"] == 0
+            and sheet_report["clipped_glyph_count"] == 0
         )
         if not status:
             raise ValueError(f"real RFNT read-back validation failed: {romfs_path}")
@@ -90,10 +115,12 @@ def build_font_set(font_dir: Path, mapping_path: Path, noto_font: Path,
         })
         rows.append({
             "romfs_path": romfs_path,
-            "font_size_px": font_size,
+            "font_size_px": sheet_report["font_size_px"],
             "source_bytes": len(source_bytes),
             "rebuilt_bytes": len(rebuilt),
             "sheet_build": sheet_report,
+            "writer_validation": writer_report,
+            "old_glyph_capacity": before["glyph_atlas"]["glyph_capacity"],
             "glyph_capacity": meta["glyph_atlas"]["glyph_capacity"],
             "sheet_count": meta["glyph_atlas"]["sheet_count"],
             "pua_mapping_count": pua_count,
