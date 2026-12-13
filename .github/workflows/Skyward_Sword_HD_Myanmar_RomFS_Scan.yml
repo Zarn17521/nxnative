@@ -587,7 +587,7 @@ jobs:
         if: ${{ github.event_name != 'workflow_dispatch' || !inputs.build_ipa }}
         shell: bash
         run: |
-          printf '%s\\n' '{"schema_version":1,"status":"SKIPPED","reason":"Final IPA build is a manual opt-in after localization validation; no game binary is uploaded."} ' > "$RUNNER_TEMP/skyward-myanmar-ipa-build-report.json"
+          printf '%s\n' '{"schema_version":1,"status":"SKIPPED","reason":"Final IPA build is a manual opt-in after localization validation; no game binary is uploaded."} ' > "$RUNNER_TEMP/skyward-myanmar-ipa-build-report.json"
 
       - name: Upload metadata report only
         uses: actions/upload-artifact@v4
