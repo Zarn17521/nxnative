@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Read-only recursive Nintendo U8 archive inventory for Skyward Sword HD."""
-import argparse, json, struct, sys, hashlib
+import argparse, json, struct, sys, hashlib, re
 from pathlib import Path
 import skyward_msbt_probe, skyward_msbt_extract
 EXTRACT_HANDLE = None
@@ -13,6 +13,8 @@ EXTRACT_MSBTS_DIR = None
 EXTRACTED_MSBTS = []
 EXTRACT_FONT_DIR = None
 EXTRACTED_FONTS = []
+FONT_REFERENCES = []
+FONT_REF_RE = re.compile(r"([A-Za-z0-9_./-]{1,200}\\.(?:brfnt|bffnt|bcfnt))", re.IGNORECASE)
 U8=b"\x55\xaa\x38\x2d"; YAZ0=b"Yaz0"
 TEXT=(b"MESGbmg1",b"BMG1",b"MsgStdBn",b"MsgFlwBn",b"MSBT",b"MSBF")
 FONTS=(b"RFNT",b"FFNT",b"CFNT",b"BFNT",b"FNT0")
@@ -85,6 +87,20 @@ def parse_u8(d):
                 else: entries.append({"path":path,"size":size,"offset":start,"data":d[start:start+size],"error":None})
                 i+=1
     walk(0,"",0); return entries
+def extract_font_references(blob):
+    """Extract font asset names from layout payloads; return metadata only."""
+    found = set()
+    for match in re.finditer(rb"([A-Za-z0-9_./-]{1,200}\\.(?:brfnt|bffnt|bcfnt))", blob, re.IGNORECASE):
+        try:
+            found.add(match.group(1).decode("ascii"))
+        except UnicodeDecodeError:
+            pass
+    for encoding in ("utf-16-le", "utf-16-be"):
+        text = blob.decode(encoding, "ignore")
+        for match in FONT_REF_RE.finditer(text):
+            found.add(match.group(1))
+    return sorted(found)
+
 def identify(blob,path):
     h=blob[:32]; ext=Path(path).suffix.lower()
     magic=next((x.decode("ascii","replace") for x in TEXT+FONTS+LAYOUTS+IMAGES if h.startswith(x)),None)
@@ -115,6 +131,9 @@ def scan_archive(path,blob,r,depth=0):
             Path(REBUILD_MSBT_OUTPUT).write_bytes(blob)
             REBUILD_MSBT_COUNT += 1
         row.update({"kind":kind,"magic":magic,"header_hex":blob[:16].hex()})
+        if kind == "layout_candidate":
+            for reference in extract_font_references(blob):
+                FONT_REFERENCES.append({"source_file": full, "font_reference": reference})
         # RFNT payloads inside U8 archives are extracted only to the ephemeral runner.
         # The output artifact contains metadata only; no font binary or atlas pixels.
         if magic == "RFNT" and EXTRACT_FONT_DIR is not None:
@@ -181,7 +200,8 @@ def main():
                     with romfs.open(str(image_path)+"/"+rel,"rb") as f: scan_archive(rel,f.read(),r)
                 except Exception as e: r["errors"].append({"path":rel,"error":str(e)})
     visit("",0)
-    r["summary"]={"text_candidate_count":len(r["text_candidates"]),"font_candidate_count":len(r["font_candidates"]),
+    r["font_references"] = FONT_REFERENCES
+    r["summary"]={"font_reference_count":len(FONT_REFERENCES),"text_candidate_count":len(r["text_candidates"]),"font_candidate_count":len(r["font_candidates"]),
       "layout_candidate_count":len(r["layout_candidates"]),"image_candidate_count":len(r["image_candidates"]),
       "unparsed_archive_count":len(r["unparsed_archives"]),"error_count":len(r["errors"]),"msbt_file_count":len(r["msbt_files"]),"msbt_probe_error_count":len(r["msbt_probe_errors"])}
     Path(a.output).write_text(json.dumps(r,ensure_ascii=False,indent=2)+"\n",encoding="utf-8")
