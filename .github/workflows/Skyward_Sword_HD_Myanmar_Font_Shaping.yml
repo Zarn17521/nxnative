@@ -10,6 +10,7 @@ on:
       - dm/tools/skyward_myanmar_atlas_raster_probe.py
       - dm/tools/skyward_myanmar_glyph_demand.py
       - dm/tools/skyward_myanmar_pua_map.py
+      - dm/tools/skyward_myanmar_glyph_atlas.py
       - .github/workflows/Skyward_Sword_HD_Myanmar_Font_Shaping.yml
 
 permissions:
@@ -84,6 +85,8 @@ jobs:
           source "$RUNNER_TEMP/venv/bin/activate"
           python3 -m py_compile dm/tools/skyward_myanmar_pua_map.py
           python3 dm/tools/skyward_myanmar_pua_map.py --self-test
+          python3 -m py_compile dm/tools/skyward_myanmar_glyph_atlas.py
+          python3 dm/tools/skyward_myanmar_glyph_atlas.py --self-test
           python3 dm/tools/skyward_myanmar_pua_map.py \
             --catalog docs/skyward-sword-hd-myanmar-unicode \
             --mapping-out "$RUNNER_TEMP/private-myanmar-pua-map.json" \
