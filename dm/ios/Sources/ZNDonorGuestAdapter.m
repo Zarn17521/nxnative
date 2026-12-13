@@ -68,6 +68,7 @@ void ZNNxDonorGuestAdapterPrepare(void) {
 }
 
 static uint64_t gZNDonorMaximumBytes;
+static NSString *gZNDonorGroupID;
 static BOOL gZNDonorRequestInFlight;
 
 static void ZNDonorRequestFinished(void) {
@@ -160,6 +161,7 @@ void ZNNxDonorGuestAdapterStart(void) {
                 gZNDonorConnection = connection;
                 gZNDonorSessionToken = sessionToken;
                 gZNDonorMaximumBytes = maximumBytes;
+                gZNDonorGroupID = [groupID copy];
             }
             NSLog(@"[ZN Donor] Provider session ready; capacity %@ bytes. Region request is deferred until the guest first grows its heap.",
                   @(maximumBytes));
@@ -177,6 +179,7 @@ int ZNNxDonorGuestAdapterRequestBacking(size_t requestedHeapBytes) {
     NSXPCConnection *connection = nil;
     NSString *sessionToken = nil;
     uint64_t maximumBytes = 0;
+    NSString *groupID = nil;
     @synchronized ([NSProcessInfo processInfo]) {
         if (gZNDonorMapping) return 1;
         if (gZNDonorRequestInFlight) return 0;
@@ -184,6 +187,7 @@ int ZNNxDonorGuestAdapterRequestBacking(size_t requestedHeapBytes) {
         connection = gZNDonorConnection;
         sessionToken = gZNDonorSessionToken;
         maximumBytes = gZNDonorMaximumBytes;
+        groupID = gZNDonorGroupID;
     }
 
     const uint64_t MiB = 1024ull * 1024ull;
@@ -211,8 +215,7 @@ int ZNNxDonorGuestAdapterRequestBacking(size_t requestedHeapBytes) {
                            minimumBytes:minimumBytes
                           preferredBytes:preferredBytes
                               alignment:4096
-                                 purpose:[NSString stringWithFormat:@"nxnative-guest-heap-backing-%llumb",
-                                          preferredBytes / MiB]
+                                 purpose:@"nxnative-guest-heap-backing-auto"
                                    reply:^(BOOL accepted, NSString *identifier, NSString *path,
                                            uint64_t bytes, NSString *errorMessage) {
         regionAccepted = accepted;
@@ -233,6 +236,7 @@ int ZNNxDonorGuestAdapterRequestBacking(size_t requestedHeapBytes) {
                 gZNDonorConnection = nil;
                 gZNDonorSessionToken = nil;
                 gZNDonorMaximumBytes = 0;
+                gZNDonorGroupID = nil;
             }
         }
         ZNDonorRequestFinished();
@@ -241,7 +245,7 @@ int ZNNxDonorGuestAdapterRequestBacking(size_t requestedHeapBytes) {
 
     NSURL *root = [NSFileManager.defaultManager
         containerURLForSecurityApplicationGroupIdentifier:
-            [LCSharedUtils appGroupID]];
+            groupID];
     NSString *base = root
         ? [root URLByAppendingPathComponent:@"Library/StrataDonor/Regions"
                                isDirectory:YES].standardizedURL.path
