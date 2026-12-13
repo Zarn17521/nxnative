@@ -52,84 +52,6 @@ def extract_sections(data: bytes) -> tuple[bytes, list[tuple[bytes, bytes]]]:
     return data[:header_size], sections
 
 
-def serialize(header_prefix: bytes, sections: list[tuple[bytes, bytes]], endian: str) -> bytes:
-    if not sections:
-        raise ValueError("RFNT requires sections")
-    body = bytearray()
-    for tag, payload in sections:
-        if len(tag) != 4:
-            raise ValueError("RFNT section tag must be four bytes")
-        size = 8 + len(payload)
-        body.extend(struct.pack(endian + "4sI", tag, size))
-        body.extend(payload)
-    header = bytearray(header_prefix)
-    struct.pack_into(endian + "I", header, 8, len(header) + len(body))
-    struct.pack_into(endian + "H", header, 14, len(sections))
-    return bytes(header) + bytes(body)
-
-
-def relocate(sections: list[tuple[bytes, bytes]], endian: str) -> bytes:
-    """Rebuild FINF, CWDH/CMAP chains, and TGLP sheet absolute pointers."""
-    items = [(tag, bytearray(payload)) for tag, payload in sections]
-    starts = []
-    cursor = HEADER_SIZE
-    for tag, payload in items:
-        starts.append(cursor)
-        cursor += 8 + len(payload)
-    by_tag = {tag: [i for i, item in enumerate(items) if item[0] == tag]
-              for tag in (b"FINF", b"TGLP", b"CWDH", b"CMAP")}
-    if len(by_tag[b"FINF"]) != 1 or len(by_tag[b"TGLP"]) != 1:
-        raise ValueError("exactly one FINF and one TGLP section are required")
-    finf_index = by_tag[b"FINF"][0]
-    finf = items[finf_index][1]
-    if len(finf) < 24:
-        raise ValueError("FINF payload is too short for absolute pointers")
-
-    def first(tag: bytes) -> int:
-        return starts[by_tag[tag][0]] + 8 if by_tag[tag] else 0
-
-    struct.pack_into(endian + "III", finf, 8,
-                     first(b"TGLP"), first(b"CWDH"), first(b"CMAP"))
-
-    for tag, field in ((b"CWDH", 4), (b"CMAP", 8)):
-        indexes = by_tag[tag]
-        for position, index in enumerate(indexes):
-            payload = items[index][1]
-            if len(payload) < field + 4:
-                raise ValueError(f"{tag.decode()} payload too short for chain link")
-            target = starts[indexes[position + 1]] + 8 if position + 1 < len(indexes) else 0
-            struct.pack_into(endian + "I", payload, field, target)
-
-    tglp_index = by_tag[b"TGLP"][0]
-    tglp = items[tglp_index][1]
-    if len(tglp) < 24:
-        raise ValueError("TGLP payload is too short")
-    sheet_relative = struct.unpack_from(endian + "I", tglp, 20)[0]
-    # relocate() receives a payload-relative sheet offset in this field.
-    if sheet_relative < 24 or sheet_relative >= len(tglp):
-        raise ValueError("TGLP sheet data relative offset outside payload")
-    struct.pack_into(endian + "I", tglp, 20, starts[tglp_index] + 8 + sheet_relative)
-    return serialize_from_items(items, endian)
-
-
-def serialize_from_items(items: list[tuple[bytes, bytearray]], endian: str) -> bytes:
-    # All supported RFNT files use the standard 16-byte header. Preserve version/BOM.
-    body = bytearray()
-    for tag, payload in items:
-        body.extend(struct.pack(endian + "4sI", tag, 8 + len(payload)))
-        body.extend(payload)
-    total = HEADER_SIZE + len(body)
-    first_tag = items[0][0]
-    del first_tag
-    # RFNT header is assembled by caller-independent standard fields.
-    # Version and BOM are preserved through module-level context below.
-    raise RuntimeError("internal serializer context missing")
-
-
-def _serialize_with_header(header_prefix: bytes, items: list[tuple[bytes, bytearray]], endian: str) -> bytes:
-    return serialize(header_prefix, [(tag, bytes(payload)) for tag, payload in items], endian)
-
-
 def expand_font(data: bytes, pua_mapping: dict, sheet_blobs: list[bytes],
                 metrics: tuple[int, int, int] | None = None) -> bytes:
     header_prefix, sections = extract_sections(data)
@@ -302,7 +224,7 @@ def self_test() -> None:
     pua_section = next(pos for pos in _section_offsets(result) if result[pos:pos+4] == b"CMAP" and
                        struct.unpack_from(endian + "H", result, pos+8)[0] == 0xE000)
     assert struct.unpack_from(endian + "H", result, pua_section + 20)[0] == 8
-    slots = audit_slots(result)
+    slots = audit_slots(result, "synthetic-expanded")
     assert slots["atlas_capacity"] == 12
     print("SKYWARD_RFNT_MYANMAR_WRITER_SELF_TEST=PASS")
 
