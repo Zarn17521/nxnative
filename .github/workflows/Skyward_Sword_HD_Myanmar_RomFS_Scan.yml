@@ -2,6 +2,12 @@ name: Skyward Sword HD Myanmar RomFS Scan
 
 on:
   workflow_dispatch:
+    inputs:
+      build_ipa:
+        description: "Build and verify the final private localized IPA after all localization gates pass"
+        required: false
+        type: boolean
+        default: false
   push:
     branches:
       - codex/skyward-sword-hd-myanmar-unicode
@@ -496,6 +502,7 @@ jobs:
           PY
 
       - name: Build and verify private Myanmar IPA
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.build_ipa }}
         shell: bash
         run: |
           set -euo pipefail
@@ -570,11 +577,17 @@ jobs:
           echo "PRIVATE_MYANMAR_IPA_BUILD_AND_VERIFY=PASS"
 
       - name: Delete private IPA and temporary package output
-        if: always()
+        if: ${{ always() && github.event_name == 'workflow_dispatch' && inputs.build_ipa }}
         shell: bash
         run: |
           rm -f "$RUNNER_TEMP/private-ipa/TheLegendOfZeldaSkywardSwordHd.ipa"
           rmdir "$RUNNER_TEMP/private-ipa" 2>/dev/null || true
+
+      - name: Record IPA build as intentionally skipped
+        if: ${{ github.event_name != 'workflow_dispatch' || !inputs.build_ipa }}
+        shell: bash
+        run: |
+          printf '%s\\n' '{"schema_version":1,"status":"SKIPPED","reason":"Final IPA build is a manual opt-in after localization validation; no game binary is uploaded."} ' > "$RUNNER_TEMP/skyward-myanmar-ipa-build-report.json"
 
       - name: Upload metadata report only
         uses: actions/upload-artifact@v4
