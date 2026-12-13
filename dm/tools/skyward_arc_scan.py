@@ -163,15 +163,30 @@ def scan_archive(path,blob,r,depth=0):
         r["members"].append(row)
         if kind.endswith("_candidate"): r[kind.replace("_candidate","_candidates")].append(row)
         if blob.startswith(U8) or blob.startswith(YAZ0): scan_archive(full,blob,r,depth+1)
+def self_test():
+    sample = (
+        b"FNT1\\0US/Font/en_US/normal_00.brfnt\\0"
+        + "Font/normal_00_en.brfnt".encode("utf-16-le")
+        + b"\\0\\0"
+    )
+    refs = extract_font_references(sample)
+    assert "US/Font/en_US/normal_00.brfnt" in refs, refs
+    assert "Font/normal_00_en.brfnt" in refs, refs
+    print("SKYWARD_LAYOUT_FONT_REFERENCE_SELF_TEST=PASS")
+
+
 def main():
     global EXTRACT_HANDLE, EXTRACT_LOCALE, EXTRACTED_COUNT, REBUILD_MSBT_PATH, REBUILD_MSBT_OUTPUT, EXTRACT_MSBTS_DIR, EXTRACT_FONT_DIR
-    p=argparse.ArgumentParser(); p.add_argument("--romfs-image",required=True); p.add_argument("--output",required=True)
+    p=argparse.ArgumentParser(); p.add_argument("--self-test",action="store_true"); p.add_argument("--romfs-image"); p.add_argument("--output")
     p.add_argument("--extract-locale", default=None); p.add_argument("--extract-output", default=None)
     p.add_argument("--extract-msbt-dir", default=None, help="Write matching private MSBT binaries to a runner-local directory")
     p.add_argument("--extract-font-dir", default=None, help="Write RFNT members found inside U8 archives to a private runner-local directory")
     p.add_argument("--rebuild-msbt-path", default=None, help="Exact archive::member path to write privately for an in-run rebuild test")
     p.add_argument("--rebuild-msbt-output", default=None, help="Runner-local output path; do not upload this file")
     a=p.parse_args()
+    if a.self_test:
+        self_test(); return
+    if not a.romfs_image or not a.output: p.error("--romfs-image and --output are required")
     if bool(a.rebuild_msbt_path) != bool(a.rebuild_msbt_output): p.error("--rebuild-msbt-path and --rebuild-msbt-output must be used together")
     REBUILD_MSBT_PATH, REBUILD_MSBT_OUTPUT = a.rebuild_msbt_path, a.rebuild_msbt_output
     if bool(a.extract_locale) != bool(a.extract_output): p.error("--extract-locale and --extract-output must be used together")
