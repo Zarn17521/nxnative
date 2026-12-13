@@ -38,9 +38,11 @@ def read_jsonl(path: Path) -> list[dict]:
     return rows
 
 
-def group_translations(path: Path) -> dict[str, list[dict]]:
+def group_translations(path: Path | None) -> dict[str, list[dict]]:
     grouped: dict[str, list[dict]] = {}
     seen = set()
+    if path is None:
+        return grouped
     for row in read_jsonl(path):
         source_file = row.get("source_file")
         index = row.get("string_index")
@@ -178,8 +180,9 @@ def apply(source_image: Path, output_image: Path, translations_path: Path,
     try:
         source = romfs.Image(source_image)
         candidates = [(path, key, entry) for path, key, entry in walk_romfs(source)
-                      if path.startswith("US/Object/en_US/")
-                      and (path.lower().endswith(".arc") or path.lower().endswith(".msbt"))]
+                      if (path.startswith("US/Object/en_US/")
+                          and (path.lower().endswith(".arc") or path.lower().endswith(".msbt")))
+                      or path in font_replacements]
         for path, key, entry in candidates:
             if path.lower().endswith(".brfnt") or path.lower().endswith(".rfnt"):
                 if path in font_replacements:
