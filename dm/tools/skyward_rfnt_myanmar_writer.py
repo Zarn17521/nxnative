@@ -181,11 +181,18 @@ def expand_font(data: bytes, pua_mapping: dict, sheet_blobs: list[bytes],
         raise ValueError("expanded TGLP sheet count read-back mismatch")
     if not all(value is True for value in check["glyph_atlas"]["validation"].values()):
         raise ValueError("expanded TGLP geometry read-back failed")
-    actual = {x["codepoint"]: x["glyph_index"] for x in check["myanmar_mappings"]}
-    for i in range(len(entries)):
-        cp = f"U+{0xE000+i:04X}"
-        if actual.get(cp) != old_capacity + i:
-            raise ValueError(f"PUA CMAP read-back mismatch at {cp}")
+    pua_ranges = []
+    for tag, payload in extract_sections(rebuilt)[1]:
+        if tag != b"CMAP":
+            continue
+        begin, end, method = struct.unpack_from(endian + "HHH", payload, 0)
+        if begin == 0xE000 and end == 0xE000 + len(entries) - 1:
+            if method != 0 or len(payload) < 14:
+                raise ValueError("PUA CMAP read-back has an unsupported mapping method")
+            base = struct.unpack_from(endian + "H", payload, 12)[0]
+            pua_ranges.append((begin, end, base))
+    if pua_ranges != [(0xE000, 0xE000 + len(entries) - 1, old_capacity)]:
+        raise ValueError("PUA CMAP read-back mismatch")
     if not all(any(r["first_glyph"] <= g <= r["last_glyph"]
                    for r in check["width_metric_ranges"])
                for g in range(old_capacity, new_capacity)):
@@ -218,7 +225,6 @@ def self_test() -> None:
     assert parsed["invalid_glyph_index_count"] == 0
     assert audit_pointers(result)["all_pointer_checks_pass"]
     assert parsed["myanmar_codepoint_count"] == 0
-    cmap = {x["codepoint"]: x["glyph_index"] for x in parsed["myanmar_mappings"]}
     # The coverage parser exposes Myanmar ranges only; PUA mapping is checked from CMAP below.
     endian = endian_of(result)
     pua_section = next(pos for pos in _section_offsets(result) if result[pos:pos+4] == b"CMAP" and
