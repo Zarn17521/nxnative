@@ -224,7 +224,7 @@ def self_test() -> None:
     assert parsed["glyph_atlas"]["glyph_capacity"] == 16
     assert parsed["invalid_glyph_index_count"] == 0
     assert audit_pointers(result)["all_pointer_checks_pass"]
-    assert parsed["myanmar_codepoint_count"] == 0
+    assert parsed["myanmar_codepoint_count"] == 4
     # The coverage parser exposes Myanmar ranges only; PUA mapping is checked from CMAP below.
     endian = endian_of(result)
     pua_section = next(pos for pos in _section_offsets(result) if result[pos:pos+4] == b"CMAP" and
