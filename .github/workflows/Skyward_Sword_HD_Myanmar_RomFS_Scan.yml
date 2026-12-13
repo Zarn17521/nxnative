@@ -208,9 +208,6 @@ jobs:
           python3 dm/tools/skyward_rfnt_pointer_audit.py \
             "$RUNNER_TEMP/private-rfnt" \
             --out "$RUNNER_TEMP/skyward-rfnt-pointer-audit.json"
-          python3 dm/tools/skyward_rfnt_pointer_audit.py \
-            "$RUNNER_TEMP/private-archive-rfnt/fonts" \
-            --out "$RUNNER_TEMP/skyward-archive-rfnt-pointer-audit.json"
           echo "Pointer reports contain offsets and validation metadata only; source fonts remain private."
 
       - name: Inspect Myanmar codepoint-to-glyph mappings privately
@@ -242,6 +239,10 @@ jobs:
             --rebuild-msbt-output "$RUNNER_TEMP/private-msbt/111-FortuneTeller.msbt"
           test -s "$RUNNER_TEMP/skyward-myanmar-deep-scan.json"
           test -s "$RUNNER_TEMP/skyward-us-english-extracted.jsonl"
+          python3 dm/tools/skyward_rfnt_pointer_audit.py \
+            "$RUNNER_TEMP/private-archive-rfnt/fonts" \
+            --out "$RUNNER_TEMP/skyward-archive-rfnt-pointer-audit.json"
+          echo "Nested archive RFNT pointer audit completed after private extraction."
           python3 - <<'PY'
           import json
           from pathlib import Path
@@ -320,12 +321,10 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-      - name: Upload deep scan and extracted US English strings
+      - name: Upload deep-scan metadata only
         uses: actions/upload-artifact@v4
         with:
-          name: Skyward-Sword-HD-Myanmar-Deep-Scan-and-US-Strings
-          path: |
-            ${{ runner.temp }}/skyward-myanmar-deep-scan.json
-            ${{ runner.temp }}/skyward-us-english-extracted.jsonl
+          name: Skyward-Sword-HD-Myanmar-Deep-Scan-Metadata
+          path: ${{ runner.temp }}/skyward-myanmar-deep-scan.json
           if-no-files-found: error
           retention-days: 7
