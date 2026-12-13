@@ -9,6 +9,7 @@ import argparse
 import json
 from pathlib import Path
 import regex
+from skyward_myanmar_glyph_demand import CONTROL, collect_texts
 
 MYANMAR_RANGES = ((0x1000, 0x109F), (0xA9E0, 0xA9FF), (0xAA60, 0xAA7F))
 PUA_START = 0xE000
@@ -21,35 +22,9 @@ def is_myanmar_cluster(value: str) -> bool:
 
 
 def catalog_texts(catalog: Path):
-    patterns = (
-        "tutorial-*-draft.json", "desert-*-draft.json", "town2-*-draft.json",
-        "pumpkin-*-draft.json", "demo-*-draft.json", "inpa-*-draft.json",
-        "goron-*-draft.json", "centerfield-*-draft.json", "forest-*-draft.json",
-        "mountain-*-draft.json", "itemget-*-draft.json", "item-name-*-draft.json",
-        "dowsing-name-caption-draft.json", "system-*-draft.json",
-        "speaker-*-draft.json", "map-*-draft.json", "kensei-*-draft.json",
-    )
-    seen = set()
-    for pattern in patterns:
-        for path in sorted(catalog.glob(pattern)):
-            if path in seen:
-                continue
-            seen.add(path)
-            doc = json.loads(path.read_text(encoding="utf-8"))
-            translations = doc.get("translations", {})
-            if isinstance(translations, dict):
-                for value in translations.values():
-                    if isinstance(value, str):
-                        yield value
-    action = catalog / "translations" / "action-001-Action.my-MM.jsonl"
-    if action.is_file():
-        for line in action.read_text(encoding="utf-8").splitlines():
-            if not line.strip():
-                continue
-            row = json.loads(line)
-            value = row.get("translation_text")
-            if isinstance(value, str):
-                yield value
+    texts, _, _ = collect_texts(catalog)
+    for value in texts:
+        yield CONTROL.sub("", value)
 
 
 def build_map(texts: list[str]) -> dict:
