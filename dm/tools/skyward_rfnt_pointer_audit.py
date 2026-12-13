@@ -15,9 +15,9 @@ HEADER_SIZE = 16
 def audit(data: bytes, path: str = "") -> dict:
     if len(data) < HEADER_SIZE or data[:4] != b"RFNT":
         raise ValueError("invalid RFNT header")
-    if data[4:6] == b"\\xfe\\xff":
+    if data[4:6] == b"\xfe\xff":
         endian = ">"
-    elif data[4:6] == b"\\xff\\xfe":
+    elif data[4:6] == b"\xff\xfe":
         endian = "<"
     else:
         raise ValueError("unsupported byte-order marker")
