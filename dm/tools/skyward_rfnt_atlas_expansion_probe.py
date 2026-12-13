@@ -18,6 +18,45 @@ from skyward_rfnt_myanmar_coverage import inspect_font
 from skyward_rfnt_synthetic_writer_probe import (
     HEADER, SECTION, make_section, extract_sections, serialize_rfnt,
 )
+from skyward_rfnt_pointer_audit import audit as audit_pointers
+
+
+def serialize_with_relocated_pointers(sections: list[tuple[bytes, bytes]], tglp_sheet_relative: int = 32) -> bytes:
+    """Serialize RFNT and rebuild every FINF/chain/TGLP absolute pointer."""
+    payloads = [(tag, bytearray(payload)) for tag, payload in sections]
+    starts = []
+    cursor = HEADER.size
+    for tag, payload in payloads:
+        starts.append(cursor)
+        cursor += len(make_section(tag, bytes(payload)))
+    by_tag = {tag: [i for i, item in enumerate(payloads) if item[0] == tag]
+              for tag in (b"FINF", b"TGLP", b"CWDH", b"CMAP")}
+    if len(by_tag[b"FINF"]) != 1 or len(by_tag[b"TGLP"]) != 1:
+        raise ValueError("exactly one FINF and TGLP section is required")
+    finf = payloads[by_tag[b"FINF"][0]][1]
+    if len(finf) < 24:
+        raise ValueError("FINF payload too short for pointer fields")
+    def first_ptr(tag: bytes) -> int:
+        return starts[by_tag[tag][0]] + 8 if by_tag[tag] else 0
+    struct.pack_into(">III", finf, 8, first_ptr(b"TGLP"), first_ptr(b"CWDH"), first_ptr(b"CMAP"))
+    for tag, field in ((b"CWDH", 4), (b"CMAP", 8)):
+        indexes = by_tag[tag]
+        for order, index in enumerate(indexes):
+            payload = payloads[index][1]
+            if len(payload) < field + 4:
+                raise ValueError(f"{tag.decode()} payload too short for chain pointer")
+            target = starts[indexes[order + 1]] + 8 if order + 1 < len(indexes) else 0
+            struct.pack_into(">I", payload, field, target)
+    tglp_index = by_tag[b"TGLP"][0]
+    tglp = payloads[tglp_index][1]
+    if len(tglp) < 24 or tglp_sheet_relative < 32 or tglp_sheet_relative > 0xFFFFFFFF:
+        raise ValueError("invalid TGLP sheet-relative offset")
+    struct.pack_into(">I", tglp, 20, starts[tglp_index] + tglp_sheet_relative)
+    rebuilt = serialize_rfnt([(tag, bytes(payload)) for tag, payload in payloads])
+    result = audit_pointers(rebuilt, "synthetic-relocated-rfnt")
+    if not result["all_pointer_checks_pass"]:
+        raise AssertionError(result["checks"])
+    return rebuilt
 
 
 def build_base() -> bytes:
@@ -34,10 +73,12 @@ def build_base() -> bytes:
     tglp_section = make_section(b"TGLP", bytes(tglp))
     cwdh = struct.pack(">HHI", 0, 3, 0) + bytes(8) + bytes([8, 0, 8] * 4)
     cmap = struct.pack(">HHHHIH", 0x1000, 0x1003, 0, 0, 0, 0)
-    body = (finf_section + tglp_section + make_section(b"CWDH", cwdh)
-            + make_section(b"CMAP", cmap))
-    return HEADER.pack(b"RFNT", 0xFEFF, 0x0104, HEADER.size + len(body),
-                       HEADER.size, 4) + body
+    return serialize_with_relocated_pointers([
+        (b"FINF", bytes(finf)),
+        (b"TGLP", bytes(tglp)),
+        (b"CWDH", cwdh),
+        (b"CMAP", cmap),
+    ])
 
 
 def read_pua_map(data: bytes) -> dict[str, int]:
@@ -58,14 +99,15 @@ def expand_for_pua(data: bytes, cluster_count: int) -> bytes:
     if not 1 <= cluster_count <= 0x1900:
         raise ValueError("cluster_count must fit in BMP Private Use Area")
     sections = extract_sections(data)
-    tglp_start = HEADER.size
     expanded = []
     seen = set()
+    old_capacity = None
+    new_capacity = None
     for tag, payload in sections:
         payload = bytearray(payload)
         if tag == b"TGLP":
-            cell_count = struct.unpack_from(">HH", payload, 12)
-            cells_per_sheet = cell_count[0] * cell_count[1]
+            cells_per_sheet = struct.unpack_from(">HH", payload, 12)
+            cells_per_sheet = cells_per_sheet[0] * cells_per_sheet[1]
             old_sheets = struct.unpack_from(">H", payload, 8)[0]
             old_capacity = old_sheets * cells_per_sheet
             needed = old_capacity + cluster_count
@@ -73,36 +115,37 @@ def expand_for_pua(data: bytes, cluster_count: int) -> bytes:
             sheet_size = struct.unpack_from(">I", payload, 4)[0]
             payload[8:10] = struct.pack(">H", new_sheets)
             payload.extend(bytes((new_sheets - old_sheets) * sheet_size))
+            new_capacity = new_sheets * cells_per_sheet
             seen.add(b"TGLP")
         elif tag == b"CWDH":
             first, last = struct.unpack_from(">HH", payload, 0)
             if first != 0 or last != 3:
                 raise ValueError("unexpected base CWDH range")
+            if old_capacity is None:
+                raise ValueError("TGLP must precede CWDH for capacity calculation")
             new_last = old_capacity + cluster_count - 1
             missing_metrics = new_last - last
             struct.pack_into(">H", payload, 2, new_last)
             payload.extend(bytes([8, 0, 8] * missing_metrics))
             seen.add(b"CWDH")
         elif tag == b"CMAP":
-            # Preserve the original codepoint map and add a separate PUA range.
             expanded.append((tag, bytes(payload)))
             pua_begin = 0xE000
             pua_end = pua_begin + cluster_count - 1
-            pua_map = struct.pack(">HHHHIH", pua_begin, pua_end, 0, 0, 0, 4)
+            if old_capacity is None:
+                raise ValueError("TGLP must precede CMAP for glyph allocation")
+            pua_map = struct.pack(">HHHHIH", pua_begin, pua_end, 0, 0, 0, old_capacity)
             expanded.append((b"CMAP", pua_map))
             seen.add(b"CMAP")
             continue
         expanded.append((tag, bytes(payload)))
     if seen != {b"TGLP", b"CWDH", b"CMAP"}:
         raise ValueError("base RFNT missing required sections")
-    # TGLP sheetPtr is absolute. In this synthetic layout it remains anchored
-    # at the beginning of the sheet bytes; only whole sheets are appended.
-    rebuilt = serialize_rfnt(expanded)
+    rebuilt = serialize_with_relocated_pointers(expanded, tglp_sheet_relative=32)
     parsed = inspect_font(rebuilt, "synthetic-expanded.brfnt")
     atlas = parsed["glyph_atlas"]
-    expected_capacity = new_sheets * cells_per_sheet
-    if atlas["glyph_capacity"] != expected_capacity:
-        raise AssertionError((atlas["glyph_capacity"], expected_capacity))
+    if atlas["glyph_capacity"] != new_capacity:
+        raise AssertionError((atlas["glyph_capacity"], new_capacity))
     if parsed["invalid_glyph_index_count"]:
         raise AssertionError("expanded font has invalid glyph references")
     pua = read_pua_map(rebuilt)
@@ -121,7 +164,7 @@ def run_probe(cluster_count: int = 10) -> dict:
     before_capacity = before["glyph_atlas"]["glyph_capacity"]
     after_capacity = after["glyph_atlas"]["glyph_capacity"]
     new_sheets = after["glyph_atlas"]["sheet_count"] - before["glyph_atlas"]["sheet_count"]
-    expected_pua = {f"U+{0xE000+i:04X}": 4+i for i in range(cluster_count)}
+    expected_pua = {f"U+{0xE000+i:04X}": 8+i for i in range(cluster_count)}
     actual_pua = read_pua_map(expanded)
     assert actual_pua == expected_pua, actual_pua
     assert after_capacity >= before_capacity + cluster_count
@@ -138,10 +181,12 @@ def run_probe(cluster_count: int = 10) -> dict:
         "pua_mapping_start": "U+E000",
         "pua_mapping_end": f"U+{0xE000+cluster_count-1:04X}",
         "invalid_glyph_index_count": after["invalid_glyph_index_count"],
+        "pointer_relocation_checks": audit_pointers(expanded, "synthetic-expanded.brfnt")["checks"],
+        "all_pointer_relocation_checks_pass": audit_pointers(expanded, "synthetic-expanded.brfnt")["all_pointer_checks_pass"],
         "atlas_validation": after["glyph_atlas"]["validation"],
         "game_assets_read_or_modified": False,
         "game_runtime_modified": False,
-        "note": "Synthetic feasibility only; does not validate real RFNT offsets, game PUA handling, readability, or renderer behavior."
+        "note": "Synthetic feasibility only; pointer relocation is tested on synthetic RFNT, not real font mutation, game PUA handling, readability, or renderer behavior."
     }
 
 
