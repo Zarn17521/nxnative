@@ -344,10 +344,25 @@ jobs:
           print(json.dumps({"measured_unique_cluster_demand": demand,
                             "real_rfnt_feasibility_recomputed": True}))
           PY
-          python3 dm/tools/skyward_rfnt_expansion_feasibility.py
-          "$RUNNER_TEMP/private-archive-rfnt/fonts"
-          --glyph-demand "$(python3 -c 'import json,os; print(json.load(open(os.path.join(os.environ["RUNNER_TEMP"],"skyward-myanmar-pua-map-report.json")))["unique_myanmar_grapheme_clusters"])')"
-          --out "$RUNNER_TEMP/skyward-archive-rfnt-expansion-feasibility.json"
+          python3 - <<'PY'
+          import json, os, subprocess, sys
+          from pathlib import Path
+          root = Path(os.environ["RUNNER_TEMP"])
+          pua = json.loads((root / "skyward-myanmar-pua-map-report.json").read_text(encoding="utf-8"))
+          demand = pua.get("unique_myanmar_grapheme_clusters")
+          if not isinstance(demand, int) or demand < 1:
+              raise SystemExit("Invalid measured Myanmar grapheme-cluster demand")
+          for source, report in (
+              (root / "private-rfnt", root / "skyward-rfnt-expansion-feasibility.json"),
+              (root / "private-archive-rfnt" / "fonts", root / "skyward-archive-rfnt-expansion-feasibility.json"),
+          ):
+              subprocess.run([
+                  sys.executable, "dm/tools/skyward_rfnt_expansion_feasibility.py",
+                  str(source), "--glyph-demand", str(demand), "--out", str(report),
+              ], check=True)
+          print(json.dumps({"measured_unique_cluster_demand": demand,
+                            "direct_and_nested_rfnt_feasibility_recomputed": True}))
+          PY
 
       - name: Upload metadata report only
         uses: actions/upload-artifact@v4
