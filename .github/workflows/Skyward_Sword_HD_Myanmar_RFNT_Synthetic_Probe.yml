@@ -11,6 +11,7 @@ on:
       - "dm/tools/skyward_rfnt_myanmar_coverage.py"
       - "dm/tools/skyward_rfnt_atlas_expansion_probe.py"
       - "dm/tools/skyward_u8_rebuild.py"
+      - "dm/tools/skyward_rfnt_real_expander.py"
       - "dm/tools/skyward_rfnt_myanmar_writer.py"
       - ".github/workflows/Skyward_Sword_HD_Myanmar_RFNT_Synthetic_Probe.yml"
 
@@ -34,6 +35,7 @@ jobs:
         run: |
           python dm/tools/skyward_rfnt_myanmar_coverage.py --self-test
           python dm/tools/skyward_u8_rebuild.py --self-test
+          python dm/tools/skyward_rfnt_real_expander.py --self-test
           python dm/tools/skyward_rfnt_myanmar_writer.py --self-test
           python dm/tools/skyward_rfnt_synthetic_writer_probe.py --out "${{ runner.temp }}/skyward-rfnt-synthetic-roundtrip.json"
           python dm/tools/skyward_rfnt_atlas_expansion_probe.py --clusters 10 --out "${{ runner.temp }}/skyward-rfnt-atlas-expansion.json"
