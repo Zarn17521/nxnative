@@ -64,17 +64,20 @@ def raster_probe(font_path: Path, catalog: Path, cell_width: int = 45,
             left, top, right, bottom = candidate_font.getbbox(
                 cluster, anchor="ls", direction="ltr", language="my"
             )
-            if (right - left) > cell_width * supersample or (bottom - top) > cell_height * supersample:
+            x_draw = max(0, -left)
+            y_top = baseline * supersample + top
+            y_bottom = baseline * supersample + bottom
+            if (x_draw + (right - left)) > cell_width * supersample or y_top < 0 or y_bottom > cell_height * supersample:
                 fits = False
                 break
         if fits:
             selected_font_size = candidate_size
-            selected_baseline = round(baseline * candidate_size / 42)
+            selected_baseline = baseline
             font = candidate_font
             break
     if font is None:
         selected_font_size = 16
-        selected_baseline = round(baseline * selected_font_size / 42)
+        selected_baseline = baseline
         font = ImageFont.truetype(
             str(font_path), selected_font_size * supersample,
             layout_engine=ImageFont.Layout.RAQM,
@@ -96,13 +99,16 @@ def raster_probe(font_path: Path, catalog: Path, cell_width: int = 45,
         ink_height = max(0, bottom - top)
         max_ink_width = max(max_ink_width, (ink_width + supersample - 1) // supersample)
         max_ink_height = max(max_ink_height, (ink_height + supersample - 1) // supersample)
-        overflow_width += ink_width > cell_width * supersample
-        overflow_height += ink_height > cell_height * supersample
+        x_draw = max(0, -left)
+        y_top = selected_baseline * supersample + top
+        y_bottom = selected_baseline * supersample + bottom
+        overflow_width += x_draw + ink_width > cell_width * supersample
+        overflow_height += y_top < 0 or y_bottom > cell_height * supersample
 
         high = Image.new("L", (cell_width * supersample, cell_height * supersample), 0)
         draw = ImageDraw.Draw(high)
         draw.text(
-            (0, selected_baseline * supersample), cluster, font=font, fill=255,
+            (x_draw, selected_baseline * supersample), cluster, font=font, fill=255,
             anchor="ls", direction="ltr", language="my",
         )
         cell = high.resize((cell_width, cell_height), Image.Resampling.LANCZOS)
