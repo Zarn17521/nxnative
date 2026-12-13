@@ -210,11 +210,11 @@ def self_test() -> None:
     meta = inspect_font(base, "synthetic-base")
     sheet_size = meta["glyph_atlas"]["sheet_size_bytes"]
     pua = {"entries": [{"codepoint": 0xE000 + i} for i in range(5)]}
-    sheets = [bytes([0x11]) * sheet_size]
+    sheets = [bytes([0x11]) * sheet_size for _ in range(2)]
     result = expand_font(base, pua, sheets)
     parsed = inspect_font(result, "synthetic-expanded")
-    assert parsed["glyph_atlas"]["sheet_count"] == 3
-    assert parsed["glyph_atlas"]["glyph_capacity"] == 12
+    assert parsed["glyph_atlas"]["sheet_count"] == 4
+    assert parsed["glyph_atlas"]["glyph_capacity"] == 16
     assert parsed["invalid_glyph_index_count"] == 0
     assert audit_pointers(result)["all_pointer_checks_pass"]
     assert parsed["myanmar_codepoint_count"] == 0
@@ -225,7 +225,7 @@ def self_test() -> None:
                        struct.unpack_from(endian + "H", result, pos+8)[0] == 0xE000)
     assert struct.unpack_from(endian + "H", result, pua_section + 20)[0] == 8
     slots = audit_slots(result, "synthetic-expanded")
-    assert slots["atlas_capacity"] == 12
+    assert slots["atlas_capacity"] == 16
     print("SKYWARD_RFNT_MYANMAR_WRITER_SELF_TEST=PASS")
 
 
