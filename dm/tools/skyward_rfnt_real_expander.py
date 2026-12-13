@@ -131,8 +131,20 @@ def expand_font(data: bytes, new_sheets: list[bytes], metrics: list[dict],
             old_tglp_start = pos
         if tag == b"CMAP":
             begin, end, method = struct.unpack_from(endian + "HHH", data, pos + 8)
-            if max(begin, pua_start) <= min(end, pua_end):
-                raise ValueError("requested PUA range overlaps an existing CMAP section")
+            if method in (0, 1):
+                if max(begin, pua_start) <= min(end, pua_end):
+                    raise ValueError("requested PUA range overlaps an existing CMAP section")
+            elif method == 2:
+                if size < 22:
+                    raise ValueError("truncated scan CMAP while checking PUA overlap")
+                entry_count = struct.unpack_from(endian + "H", data, pos + 0x14)[0]
+                if 0x16 + entry_count * 4 > size:
+                    raise ValueError("scan CMAP entries exceed section while checking PUA overlap")
+                pairs = struct.unpack_from(endian + f"{entry_count * 2}H", data, pos + 0x16)
+                if any(pua_start <= pairs[i] <= pua_end for i in range(0, len(pairs), 2)):
+                    raise ValueError("requested PUA range overlaps an existing scan CMAP entry")
+            else:
+                raise ValueError(f"unsupported CMAP method while checking PUA overlap: {method}")
         pos += size
     if old_tglp_start is None:
         raise ValueError("TGLP section not found")
