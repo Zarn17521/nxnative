@@ -193,8 +193,10 @@ int ZNNxDonorGuestAdapterRequestBacking(size_t requestedHeapBytes) {
 
     const uint64_t MiB = 1024ull * 1024ull;
     const uint64_t minimumBytes = 64ull * MiB;
-    uint64_t preferredBytes = (maximumBytes / MiB) * MiB;
-    if (!connection || !sessionToken.length || !groupID.length || preferredBytes < minimumBytes) {
+    // Ask for the Provider's current Auto quota at request time, not the
+    // possibly stale capacity snapshot returned when the session was opened.
+    const uint64_t preferredBytes = UINT64_MAX;
+    if (!connection || !sessionToken.length || !groupID.length) {
         NSLog(@"[ZN Donor] On-demand request skipped: Provider capacity %@ bytes; first guest heap request %@ bytes.",
               @(maximumBytes), @(requestedHeapBytes));
         ZNDonorCloseFailedSession(connection, sessionToken);
