@@ -12,6 +12,7 @@ on:
       - dm/tools/skyward_rfnt_expansion_feasibility.py
       - dm/tools/skyward_rfnt_real_expander.py
       - dm/tools/skyward_myanmar_pua_map.py
+      - dm/tools/skyward_myanmar_glyph_atlas.py
       - dm/tools/skyward_myanmar_apply_romfs.py
       - dm/tools/skyward_rfnt_myanmar_writer.py
       - dm/tools/skyward_myanmar_i4_sheet_builder.py
@@ -339,7 +340,7 @@ jobs:
           test -s "$RUNNER_TEMP/skyward-us-myanmar-pua-draft.jsonl"
           # Build private PUA atlas sheets and expand all English font files used by the US locale.
           FONT_FILE="$(cat "$RUNNER_TEMP/noto-font-path.txt")"
-          python3 -m py_compile dm/tools/skyward_myanmar_i4_sheet_builder.py dm/tools/skyward_rfnt_myanmar_writer.py dm/tools/skyward_myanmar_build_font_set.py
+          python3 -m py_compile dm/tools/skyward_myanmar_glyph_atlas.py dm/tools/skyward_rfnt_real_expander.py dm/tools/skyward_myanmar_build_font_set.py
           python3 dm/tools/skyward_myanmar_build_font_set.py \
             --font-dir "$RUNNER_TEMP/private-rfnt" \
             --mapping "$RUNNER_TEMP/private-myanmar-pua-map.json" \
@@ -373,6 +374,71 @@ jobs:
             --report "$RUNNER_TEMP/skyward-myanmar-localized-romfs-report.json"
           test -s "$RUNNER_TEMP/private-localized/RomFS.img"
           echo "PRIVATE_LOCALIZED_ROMFS_BUILD=PASS"
+          python3 - <<'PY'
+          import json, os, sys
+          from pathlib import Path
+          sys.path.insert(0, "dm/tools")
+          import romfs
+          from skyward_rfnt_myanmar_coverage import inspect_font
+          from skyward_rfnt_pointer_audit import audit
+          root = Path(os.environ["RUNNER_TEMP"])
+          image_path = root / "private-localized" / "RomFS.img"
+          image = romfs.Image(image_path)
+          font_set = json.loads((root / "skyward-myanmar-real-font-set.json").read_text(encoding="utf-8"))
+          apply_report = json.loads((root / "skyward-myanmar-localized-romfs-report.json").read_text(encoding="utf-8"))
+          if font_set.get("status") != "PASS" or font_set.get("font_count") != 3:
+              raise SystemExit("font set report did not validate all three US fonts")
+          if apply_report.get("status") != "PASS" or apply_report.get("replaced_rfnt_count") != 3:
+              raise SystemExit("localized RomFS apply report did not validate all three fonts")
+          if apply_report.get("translated_msbt_count", 0) < 1:
+              raise SystemExit("no translated MSBT files were applied")
+          targets = [
+              "Font/normal_00_en.brfnt",
+              "US/Font/en_US/normal_00.brfnt",
+              "US/Font/en_US/special_00.brfnt",
+          ]
+          fonts = []
+          for guest_path in targets:
+              with romfs.open(str(image_path) + "/" + guest_path, "rb") as stream:
+                  data = stream.read()
+              meta = inspect_font(data, guest_path)
+              pointers = audit(data, guest_path)
+              pua_sections = [
+                  row for row in meta.get("cmap_sections", [])
+                  if row.get("code_begin") == "U+E000"
+                  and row.get("code_end") == f"U+{0xE000 + font_set['pua_cluster_count'] - 1:04X}"
+              ]
+              pua_count = sum(row.get("entry_count", 0) for row in pua_sections)
+              if pua_count != font_set["pua_cluster_count"]:
+                  raise SystemExit(f"PUA CMAP read-back mismatch: {guest_path}")
+              if not pointers.get("all_pointer_checks_pass") or meta.get("invalid_glyph_index_count") != 0:
+                  raise SystemExit(f"RFNT pointer/glyph audit failed: {guest_path}")
+              fonts.append({
+                  "path": guest_path,
+                  "bytes": len(data),
+                  "sheet_count": meta["glyph_atlas"]["sheet_count"],
+                  "glyph_capacity": meta["glyph_atlas"]["glyph_capacity"],
+                  "pua_mapping_count": pua_count,
+                  "pointer_checks_pass": pointers["all_pointer_checks_pass"],
+                  "invalid_glyph_index_count": meta["invalid_glyph_index_count"],
+              })
+          report = {
+              "schema_version": 1,
+              "status": "PASS",
+              "romfs_bytes": image_path.stat().st_size,
+              "romfs_entry_count": image.count,
+              "translated_msbt_files": apply_report["translated_msbt_count"],
+              "expanded_rfnt_files": apply_report["replaced_rfnt_count"],
+              "pua_cluster_count": font_set["pua_cluster_count"],
+              "fonts": fonts,
+              "private_output_only": True,
+              "note": "Localized RomFS remains private. Structural read-back does not prove in-game PUA rendering."
+          }
+          (root / "skyward-myanmar-final-romfs-validation.json").write_text(
+              json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+          print(json.dumps(report, ensure_ascii=False))
+          PY
+          echo "PRIVATE_LOCALIZED_ROMFS_READBACK=PASS"
           echo "Private source and rebuilt MSBT remain on the ephemeral runner and are not uploaded."
           python3 dm/tools/skyward_rfnt_myanmar_coverage.py \
             "$RUNNER_TEMP/private-archive-rfnt/fonts" \
@@ -435,10 +501,9 @@ jobs:
             ${{ runner.temp }}/skyward-archive-rfnt-myanmar-coverage.json
             ${{ runner.temp }}/skyward-rfnt-atlas-slots.json
             ${{ runner.temp }}/skyward-rfnt-expansion-feasibility.json
-            ${{ runner.temp }}/skyward-myanmar-us-normal-sheet-build.json
             ${{ runner.temp }}/skyward-myanmar-real-font-set.json
             ${{ runner.temp }}/skyward-myanmar-localized-romfs-report.json
-            ${{ runner.temp }}/skyward-archive-rfnt-expansion-feasibility.json
+            ${{ runner.temp }}/skyward-myanmar-final-romfs-validation.json
             ${{ runner.temp }}/skyward-archive-rfnt-expansion-feasibility.json
             ${{ runner.temp }}/skyward-myanmar-pua-map-report.json
             ${{ runner.temp }}/skyward-archive-rfnt-atlas-slots.json
