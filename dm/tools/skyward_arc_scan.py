@@ -208,12 +208,23 @@ def main():
         for name,child in image.children(index):
             rel=parent+"/"+name if parent else name
             _,_,_,_,is_file,_=image.entry(child)
-            if not is_file: visit(rel,child)
+            if not is_file:
+                visit(rel,child)
             elif Path(name).suffix.lower()==".arc":
                 r["outer_arc_count"]+=1
                 try:
                     with romfs.open(str(image_path)+"/"+rel,"rb") as f: scan_archive(rel,f.read(),r)
                 except Exception as e: r["errors"].append({"path":rel,"error":str(e)})
+            elif Path(name).suffix.lower() in {".bflyt", ".brlyt", ".flyt", ".rlyt"}:
+                try:
+                    with romfs.open(str(image_path)+"/"+rel,"rb") as f: layout_blob = f.read(8 * 1024 * 1024 + 1)
+                    if len(layout_blob) > 8 * 1024 * 1024:
+                        r["errors"].append({"path":rel,"error":"direct layout exceeds 8 MiB reference-scan limit"})
+                    else:
+                        for reference in extract_font_references(layout_blob):
+                            FONT_REFERENCES.append({"source_file":rel,"font_reference":reference})
+                except Exception as e:
+                    r["errors"].append({"path":rel,"error":str(e)})
     visit("",0)
     r["font_references"] = FONT_REFERENCES
     r["summary"]={"font_reference_count":len(FONT_REFERENCES),"text_candidate_count":len(r["text_candidates"]),"font_candidate_count":len(r["font_candidates"]),
