@@ -25,9 +25,10 @@ def inspect(data: bytes, path: str, glyph_demand: int) -> dict:
     atlas = meta["glyph_atlas"]
     cells_per_sheet = atlas["cells_per_row"] * atlas["cells_per_column"]
     free_empty = slots.get("empty_candidate_count", 0)
-    remaining = max(0, glyph_demand - free_empty)
+    # The current writer allocates one contiguous PUA range after the existing
+    # glyph capacity. It does not reuse unmapped slots inside the original atlas.
     additional_sheets = (
-        (remaining + cells_per_sheet - 1) // cells_per_sheet
+        (glyph_demand + cells_per_sheet - 1) // cells_per_sheet
         if cells_per_sheet else None
     )
     section_rows = []
@@ -93,6 +94,7 @@ def inspect(data: bytes, path: str, glyph_demand: int) -> dict:
             "out_of_bounds_count": slots.get("out_of_bounds_count"),
         },
         "requested_cluster_glyph_demand": glyph_demand,
+        "allocation_strategy": "append_only_contiguous_PUA_range",
         "estimated_additional_sheets": additional_sheets,
         "metadata_structure_candidate": structural_ok,
         "blockers": blockers,
@@ -115,8 +117,8 @@ def self_test() -> None:
         if per_sheet <= 0:
             raise ValueError("invalid sheet capacity")
         return (remaining + per_sheet - 1) // per_sheet
-    assert sheets(568, 346, 256) == 1
-    assert sheets(568, 600, 256) == 0
+    assert sheets(568, 346, 256) == 3
+    assert sheets(568, 600, 256) == 3
     assert sheets(568, 0, 256) == 3
     print("RFNT_EXPANSION_FEASIBILITY_SELF_TEST=PASS")
 
