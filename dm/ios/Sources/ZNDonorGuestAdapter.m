@@ -63,7 +63,7 @@ void ZNNxDonorGuestAdapterPrepare(void) {
     const char *fileMode = getenv("DM_GUEST_FILE");
     if (!fileMode || !*fileMode) {
         setenv("DM_GUEST_FILE", "1", 0);
-        NSLog(@"[ZN Donor] Enabled DM_GUEST_FILE before host preload so the 512 MiB heap window has safe file-backed release and disk-pressure monitoring.");
+        NSLog(@"[ZN Donor] Enabled DM_GUEST_FILE before host preload so on-demand Donor heap backing has safe file-backed release and disk-pressure monitoring.");
     }
 }
 
@@ -294,6 +294,7 @@ int ZNNxDonorGuestAdapterRequestBacking(size_t requestedHeapBytes) {
                 gZNDonorConnection = nil;
                 gZNDonorSessionToken = nil;
                 gZNDonorMaximumBytes = 0;
+                gZNDonorGroupID = nil;
             }
         }
         ZNDonorRequestFinished();
@@ -334,6 +335,7 @@ int ZNNxDonorGuestAdapterRequestBacking(size_t requestedHeapBytes) {
                     gZNDonorConnection = nil;
                     gZNDonorSessionToken = nil;
                     gZNDonorMaximumBytes = 0;
+                gZNDonorGroupID = nil;
                 }
             }
             ZNDonorRequestFinished();
