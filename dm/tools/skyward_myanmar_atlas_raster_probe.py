@@ -31,7 +31,7 @@ def collect_clusters(catalog: Path) -> tuple[list[str], int]:
     for raw in texts:
         cleaned = CONTROL.sub("", raw)
         for cluster in regex.findall(r"\X", cleaned):
-            if MYANMAR_CLUSTER.match(cluster):
+            if MYANMAR_CLUSTER.search(cluster):
                 clusters.add(cluster)
     return sorted(clusters), source_files
 
