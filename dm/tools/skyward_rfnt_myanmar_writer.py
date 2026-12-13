@@ -131,6 +131,8 @@ def expand_font(data: bytes, pua_mapping: dict, sheet_blobs: list[bytes],
                               0, 0, 0, old_capacity)
     changed.append((b"CMAP", pua_payload))
 
+    # RFNT sections are 4-byte aligned. Pad payload tails before calculating relocated offsets.
+    changed = [(tag, payload + bytes((-len(payload)) % 4)) for tag, payload in changed]
     items = [(tag, bytearray(payload)) for tag, payload in changed]
     starts = []
     cursor = len(header_prefix)
