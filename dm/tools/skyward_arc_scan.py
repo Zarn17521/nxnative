@@ -125,7 +125,7 @@ def parse_brlyt_font_bindings(blob):
         file_size = be32(blob, 8)
         header_size = struct.unpack_from(">H", blob, 0x0C)[0]
         section_count = struct.unpack_from(">H", blob, 0x0E)[0]
-        if version != 8 or header_size < 0x10 or file_size > len(blob) or file_size < header_size or section_count > 4096:
+        if version not in (8, 10) or header_size < 0x10 or file_size > len(blob) or file_size < header_size or section_count > 4096:
             return {"error": "invalid_header_fields"}
         pos = header_size
         sections = []
@@ -245,7 +245,7 @@ def self_test():
     # Minimal NW4R big-endian RLYT: fnl1 font string + txt1 font index 0.
     layout = bytearray(0x10)
     layout[:4] = b"RLYT"
-    layout[4:8] = b"\xfe\xff\x00\x08"
+    layout[4:8] = b"\xfe\xff\x00\x0a"
     fnl = bytearray(b"fnl1" + struct.pack(">IHHI", 27, 1, 0, 16) + b"test.brfnt\0")
     txt = bytearray(0x54)
     txt[:4] = b"txt1"
