@@ -546,7 +546,7 @@ jobs:
           PY
 
       - name: Build and verify private Myanmar IPA
-        if: ${{ github.event_name == 'workflow_dispatch' && inputs.build_ipa }}
+        if: ${{ success() && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.build_ipa)) }}
         shell: bash
         run: |
           set -euo pipefail
@@ -621,7 +621,7 @@ jobs:
           echo "PRIVATE_MYANMAR_IPA_BUILD_AND_VERIFY=PASS"
 
       - name: Upload verified Myanmar IPA
-        if: ${{ success() && github.event_name == 'workflow_dispatch' && inputs.build_ipa }}
+        if: ${{ success() && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.build_ipa)) }}
         uses: actions/upload-artifact@v4
         with:
           name: The-Legend-of-Zelda-Skyward-Sword-HD-MM-Sub-IPA
@@ -630,7 +630,7 @@ jobs:
           retention-days: 7
 
       - name: Record IPA build as intentionally skipped
-        if: ${{ github.event_name != 'workflow_dispatch' || !inputs.build_ipa }}
+        if: ${{ github.event_name != 'push' && (github.event_name != 'workflow_dispatch' || !inputs.build_ipa) }}
         shell: bash
         run: |
           printf '%s\n' '{"schema_version":1,"status":"SKIPPED","reason":"Final IPA build is a manual opt-in after localization validation; no IPA artifact was requested for this run."} ' > "$RUNNER_TEMP/skyward-myanmar-ipa-build-report.json"
