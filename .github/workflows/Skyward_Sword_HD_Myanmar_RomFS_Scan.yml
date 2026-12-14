@@ -608,11 +608,11 @@ jobs:
                       env_values[key.strip()] = value.strip()
               if any(env_values.get(key) != value for key, value in expected.items()):
                   raise SystemExit("IPA embedded environment settings mismatch")
-              romfs_entries = [name for name in names if name.endswith("RomFS.img")]
+              romfs_entries = [name for name in names if name.lower().endswith("/romfs.img")]
               matching = [name for name in romfs_entries
                           if archive.getinfo(name).file_size == localized.stat().st_size]
               if not matching:
-                  raise SystemExit("IPA does not contain a RomFS.img matching the localized image size")
+                  raise SystemExit("IPA does not contain a bundled romfs.img matching the localized image size")
           report = {
               "schema_version": 1,
               "status": "PASS",
