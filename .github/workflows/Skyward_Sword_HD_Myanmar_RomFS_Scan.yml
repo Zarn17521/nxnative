@@ -39,7 +39,7 @@ permissions:
 
 jobs:
   scan:
-    runs-on: macos-15-intel
+    runs-on: xcode-27-arm64
     timeout-minutes: 360
     env:
       GAME: "01002DA013484000"
@@ -75,7 +75,7 @@ jobs:
           test -n "$BASE_URL"
           test -n "$KEYS_URL"
           test -n "$GDRIVE_SERVICE_ACCOUNT_JSON"
-          # Keep Homebrew away from the RAQM dependency chain on Intel macOS 15.
+          # Keep Homebrew away from the RAQM dependency chain on the Xcode 27 ARM64 runner.
           # Its source build pulls Python 3.15 / GObject Introspection and can
           # conflict with the runner's preinstalled Python links.
           export HOMEBREW_NO_AUTO_UPDATE=1
@@ -93,18 +93,18 @@ jobs:
             echo "All required native tools are already installed."
           fi
 
-          # Install prebuilt Intel RAQM libraries from conda-forge.
+          # Install prebuilt ARM64 RAQM libraries from conda-forge.
           # Pin the workflow venv to Python 3.13 for broad native-wheel support.
           mkdir -p "$RUNNER_TEMP/micromamba"
           curl --fail --location --retry 3 \
-            "https://micro.mamba.pm/api/micromamba/osx-64/latest" \
+            "https://micro.mamba.pm/api/micromamba/osx-arm64/latest" \
             | tar -xj -C "$RUNNER_TEMP/micromamba" bin/micromamba
           "$RUNNER_TEMP/micromamba/bin/micromamba" create --yes \
             --prefix "$RUNNER_TEMP/raqm" \
             --channel conda-forge --strict-channel-priority \
             libraqm pkg-config
           test -f "$RUNNER_TEMP/raqm/lib/pkgconfig/raqm.pc"
-          echo "Intel conda-forge libraqm installation: PASS"
+          echo "ARM64 conda-forge libraqm installation: PASS"
 
       - name: Install required Python packages
         shell: bash
