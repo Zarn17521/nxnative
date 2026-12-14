@@ -39,7 +39,7 @@ permissions:
 
 jobs:
   scan:
-    runs-on: macos-15-intel
+    runs-on: xcode-27
     timeout-minutes: 360
     env:
       GAME: "01002DA013484000"
@@ -60,9 +60,18 @@ jobs:
           set -euo pipefail
           if [ -d "/Applications/Xcode_27.2.app/Contents/Developer" ]; then
             sudo xcode-select -s "/Applications/Xcode_27.2.app/Contents/Developer"
+          elif [ -d "/Applications/Xcode.app/Contents/Developer" ]; then
+            sudo xcode-select -s "/Applications/Xcode.app/Contents/Developer"
           fi
           xcodebuild -version
-          echo "Using the Metal toolchain installed with the selected Xcode."
+          echo "Selected developer directory: $(xcode-select -p)"
+          METAL_VERSION="$(xcrun metal --version 2>&1)"
+          printf '%s\\n' "$METAL_VERSION"
+          if ! printf '%s' "$METAL_VERSION" | grep -q '32023\\.922'; then
+            echo "Required Metal compiler 32023.922 is not selected; stopping before IPA build."
+            exit 1
+          fi
+          echo "Required Metal compiler version check: PASS"
           test -n "$BASE_URL"
           test -n "$KEYS_URL"
           test -n "$GDRIVE_SERVICE_ACCOUNT_JSON"
@@ -71,7 +80,7 @@ jobs:
           # conflict with the runner's preinstalled Python links.
           export HOMEBREW_NO_AUTO_UPDATE=1
           missing=()
-          for package in xcodegen zstd glslang; do
+          for package in xcodegen zstd glslang python@3.13; do
             if ! brew list --versions "$package" >/dev/null 2>&1; then
               missing+=("$package")
             else
@@ -84,11 +93,11 @@ jobs:
             echo "All required native tools are already installed."
           fi
 
-          # Install prebuilt Intel RAQM libraries from conda-forge instead of
-          # compiling Homebrew's HarfBuzz/GObject/Python dependency chain.
+          # Install prebuilt Apple Silicon RAQM libraries from conda-forge.
+          # Pin the workflow venv to Python 3.13 for broad native-wheel support.
           mkdir -p "$RUNNER_TEMP/micromamba"
           curl --fail --location --retry 3 \
-            "https://micro.mamba.pm/api/micromamba/osx-64/latest" \
+            "https://micro.mamba.pm/api/micromamba/osx-arm64/latest" \
             | tar -xj -C "$RUNNER_TEMP/micromamba" bin/micromamba
           "$RUNNER_TEMP/micromamba/bin/micromamba" create --yes \
             --prefix "$RUNNER_TEMP/raqm" \
@@ -101,7 +110,9 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          python3 -m venv "$RUNNER_TEMP/venv"
+          PYTHON_BIN="$(brew --prefix python@3.13)/bin/python3.13"
+          test -x "$PYTHON_BIN"
+          "$PYTHON_BIN" -m venv "$RUNNER_TEMP/venv"
           source "$RUNNER_TEMP/venv/bin/activate"
           python -m pip install \
             google-api-python-client google-auth regex lz4 \
