@@ -66,8 +66,8 @@ jobs:
           xcodebuild -version
           echo "Selected developer directory: $(xcode-select -p)"
           METAL_VERSION="$(xcrun metal --version 2>&1)"
-          printf '%s\\n' "$METAL_VERSION"
-          if ! printf '%s' "$METAL_VERSION" | grep -q '32023\\.922'; then
+          printf '%s\n' "$METAL_VERSION"
+          if ! printf '%s' "$METAL_VERSION" | grep -Fq '32023.922'; then
             echo "Required Metal compiler 32023.922 is not selected; stopping before IPA build."
             exit 1
           fi
