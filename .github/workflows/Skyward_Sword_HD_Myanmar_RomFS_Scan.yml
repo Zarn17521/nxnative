@@ -224,7 +224,7 @@ jobs:
               b"BFNT": "BFNT", b"CFNT": "CFNT", b"CTPK": "CTPK",
           }
           text_ext = {".msbt", ".msbf", ".bmg", ".bfmsg", ".msg", ".txt", ".xml", ".json", ".csv"}
-          font_ext = {".brfnt", ".bffnt", ".bcfnt", ".bfnt", ".ttf", ".otf", ".fnt"}
+          font_ext = {".brfnt", ".brfna", ".bffnt", ".bcfnt", ".bfnt", ".ttf", ".otf", ".fnt"}
           def visit(parent, index):
               for name, child in image.children(index):
                   rel = f"{parent}/{name}" if parent else name
@@ -275,7 +275,7 @@ jobs:
                   if not is_file:
                       visit(rel, child)
                       continue
-                  if Path(name).suffix.lower() not in {".brfnt", ".rfnt"}:
+                  if Path(name).suffix.lower() not in {".brfnt", ".brfna", ".rfnt"}:
                       continue
                   dest = out / rel
                   dest.parent.mkdir(parents=True, exist_ok=True)
@@ -557,10 +557,38 @@ jobs:
           PY
 
       - name: Build and verify private Myanmar IPA
+        id: build_ipa
         if: ${{ success() && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.build_ipa)) }}
         shell: bash
         run: |
           set -euo pipefail
+          echo "built=false" >> "$GITHUB_OUTPUT"
+          python3 - <<'PY'
+          import json, os
+          from pathlib import Path
+          root = Path(os.environ["RUNNER_TEMP"])
+          report = json.loads((root / "skyward-rfnt-reference-audit.json").read_text(encoding="utf-8"))
+          counts = report.get("counts", {})
+          blocked = counts.get("UNMATCHED", 0) or counts.get("AMBIGUOUS", 0)
+          if blocked:
+              result = {
+                  "schema_version": 1,
+                  "status": "SKIPPED",
+                  "reason": "Active layout font references are unresolved or ambiguous; IPA build is blocked.",
+                  "font_reference_counts": counts,
+                  "reference_count": report.get("reference_count"),
+                  "private_ipa_output_only": True
+              }
+              (root / "skyward-myanmar-ipa-build-report.json").write_text(
+                  json.dumps(result, ensure_ascii=False, indent=2) + "\\n", encoding="utf-8")
+              print(json.dumps(result, ensure_ascii=False))
+              raise SystemExit(0)
+          print("FONT_REFERENCE_GATE=PASS")
+          PY
+          if grep -q '"status": "SKIPPED"' "$RUNNER_TEMP/skyward-myanmar-ipa-build-report.json" 2>/dev/null; then
+            echo "Font reference gate blocked IPA build; metadata reports will still be uploaded."
+            exit 0
+          fi
           source "$RUNNER_TEMP/venv/bin/activate"
           mkdir -p "$RUNNER_TEMP/private-ipa"
           cat > "$RUNNER_TEMP/skyward-env.txt" <<'EOF'
@@ -645,9 +673,10 @@ jobs:
           print(json.dumps(report, ensure_ascii=False))
           PY
           echo "PRIVATE_MYANMAR_IPA_BUILD_AND_VERIFY=PASS"
+          echo "built=true" >> "$GITHUB_OUTPUT"
 
       - name: Upload verified Myanmar IPA
-        if: ${{ success() && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.build_ipa)) }}
+        if: ${{ success() && steps.build_ipa.outputs.built == 'true' }}
         uses: actions/upload-artifact@v4
         with:
           name: The-Legend-of-Zelda-Skyward-Sword-HD-MM-Sub-IPA
