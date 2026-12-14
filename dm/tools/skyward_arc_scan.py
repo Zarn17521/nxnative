@@ -246,7 +246,7 @@ def self_test():
     layout = bytearray(0x10)
     layout[:4] = b"RLYT"
     layout[4:8] = b"\xfe\xff\x00\x08"
-    fnl = bytearray(b"fnl1" + struct.pack(">IHHI", 24, 1, 0, 16) + b"test.brfnt\0")
+    fnl = bytearray(b"fnl1" + struct.pack(">IHHI", 27, 1, 0, 16) + b"test.brfnt\0")
     txt = bytearray(0x54)
     txt[:4] = b"txt1"
     struct.pack_into(">I", txt, 4, len(txt))
