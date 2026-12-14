@@ -90,7 +90,11 @@ def parse_u8(d):
 def extract_font_references(blob):
     """Extract font asset names from layout payloads; return metadata only."""
     found = set()
-    for match in re.finditer(rb"([A-Za-z0-9_./-]{1,200}\.(?:brfnt|bffnt|bcfnt))", blob, re.IGNORECASE):
+    ascii_font_ref_re = re.compile(
+        rb"(?<![A-Za-z0-9_./-])((?:[A-Za-z]{2}/)?Font/[A-Za-z0-9_./-]{1,180}\.(?:brfnt|bffnt|bcfnt))",
+        re.IGNORECASE,
+    )
+    for match in ascii_font_ref_re.finditer(blob):
         try:
             found.add(match.group(1).decode("ascii"))
         except UnicodeDecodeError:
