@@ -584,7 +584,7 @@ jobs:
           IPA="$RUNNER_TEMP/private-ipa/TheLegendOfZeldaSkywardSwordHd.ipa"
           test -s "$IPA"
           python3 - <<'PY'
-          import json, os, zipfile
+          import hashlib, json, os, zipfile
           from pathlib import Path
           root = Path(os.environ["RUNNER_TEMP"])
           ipa = root / "private-ipa/TheLegendOfZeldaSkywardSwordHd.ipa"
@@ -609,10 +609,23 @@ jobs:
               if any(env_values.get(key) != value for key, value in expected.items()):
                   raise SystemExit("IPA embedded environment settings mismatch")
               romfs_entries = [name for name in names if name.lower().endswith("/romfs.img")]
-              matching = [name for name in romfs_entries
-                          if archive.getinfo(name).file_size == localized.stat().st_size]
+              localized_hash = hashlib.sha256()
+              with localized.open("rb") as source:
+                  for chunk in iter(lambda: source.read(8 * 1024 * 1024), b""):
+                      localized_hash.update(chunk)
+              matching = []
+              for name in romfs_entries:
+                  info = archive.getinfo(name)
+                  if info.file_size != localized.stat().st_size:
+                      continue
+                  embedded_hash = hashlib.sha256()
+                  with archive.open(name, "r") as source:
+                      for chunk in iter(lambda: source.read(8 * 1024 * 1024), b""):
+                          embedded_hash.update(chunk)
+                  if embedded_hash.digest() == localized_hash.digest():
+                      matching.append(name)
               if not matching:
-                  raise SystemExit("IPA does not contain a bundled romfs.img matching the localized image size")
+                  raise SystemExit("IPA does not contain the exact localized RomFS.img bytes (SHA-256 mismatch or missing entry)")
           report = {
               "schema_version": 1,
               "status": "PASS",
@@ -621,6 +634,8 @@ jobs:
               "localized_romfs_bytes": localized.stat().st_size,
               "embedded_romfs_entry": matching[0],
               "embedded_romfs_size_matches": True,
+              "embedded_romfs_sha256": localized_hash.hexdigest(),
+              "embedded_romfs_content_matches": True,
               "embedded_env_settings_verified": True,
               "private_ipa_output_only": True,
               "note": "Verified IPA is uploaded as a private GitHub Actions artifact; source NSP and keys are not uploaded."
