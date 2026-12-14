@@ -39,7 +39,7 @@ permissions:
 
 jobs:
   scan:
-    runs-on: xcode-27-arm64
+    runs-on: xcode-27
     timeout-minutes: 360
     env:
       GAME: "01002DA013484000"
