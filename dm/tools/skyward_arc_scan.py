@@ -177,9 +177,9 @@ def scan_archive(path,blob,r,depth=0):
         if blob.startswith(U8) or blob.startswith(YAZ0): scan_archive(full,blob,r,depth+1)
 def self_test():
     sample = (
-        b"FNT1\\0US/Font/en_US/normal_00.brfnt\\0"
+        b"FNT1\0US/Font/en_US/normal_00.brfnt\0"
         + "Font/normal_00_en.brfnt".encode("utf-16-le")
-        + b"\\0\\0"
+        + b"\0\0"
     )
     refs = extract_font_references(sample)
     assert "US/Font/en_US/normal_00.brfnt" in refs, refs
