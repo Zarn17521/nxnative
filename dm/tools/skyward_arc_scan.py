@@ -14,7 +14,7 @@ EXTRACTED_MSBTS = []
 EXTRACT_FONT_DIR = None
 EXTRACTED_FONTS = []
 FONT_REFERENCES = []
-FONT_REF_RE = re.compile(r"(?<![A-Za-z0-9_./-])((?:[A-Za-z]{2}/)?Font/[A-Za-z0-9_./-]{1,180}\.(?:brfnt|bffnt|bcfnt))", re.IGNORECASE)
+FONT_REF_RE = re.compile(r"(?<![A-Za-z0-9_./-])((?:[A-Za-z]{2}/)?Font/[A-Za-z0-9_./-]{1,180}\.(?:brfnt|brfna|bffnt|bcfnt))", re.IGNORECASE)
 U8=b"\x55\xaa\x38\x2d"; YAZ0=b"Yaz0"
 TEXT=(b"MESGbmg1",b"BMG1",b"MsgStdBn",b"MsgFlwBn",b"MSBT",b"MSBF")
 FONTS=(b"RFNT",b"FFNT",b"CFNT",b"BFNT",b"FNT0")
@@ -91,7 +91,7 @@ def extract_font_references(blob):
     """Extract font asset names from layout payloads; return metadata only."""
     found = set()
     ascii_font_ref_re = re.compile(
-        rb"(?<![A-Za-z0-9_./-])((?:[A-Za-z]{2}/)?Font/[A-Za-z0-9_./-]{1,180}\.(?:brfnt|bffnt|bcfnt))",
+        rb"(?<![A-Za-z0-9_./-])((?:[A-Za-z]{2}/)?Font/[A-Za-z0-9_./-]{1,180}\.(?:brfnt|brfna|bffnt|bcfnt))",
         re.IGNORECASE,
     )
     for match in ascii_font_ref_re.finditer(blob):
@@ -177,7 +177,7 @@ def identify(blob,path):
     h=blob[:32]; ext=Path(path).suffix.lower()
     magic=next((x.decode("ascii","replace") for x in TEXT+FONTS+LAYOUTS+IMAGES if h.startswith(x)),None)
     if any(h.startswith(x) for x in TEXT) or ext in {".bmg",".msbt",".msbf",".txt",".csv",".xml",".json"}: kind="text_candidate"
-    elif any(h.startswith(x) for x in FONTS) or ext in {".brfnt",".bffnt",".bcfnt",".ttf",".otf"}: kind="font_candidate"
+    elif any(h.startswith(x) for x in FONTS) or ext in {".brfnt",".brfna",".bffnt",".bcfnt",".ttf",".otf"}: kind="font_candidate"
     elif any(h.startswith(x) for x in LAYOUTS) or ext in {".brlyt",".brlan",".bflyt",".bflan"}: kind="layout_candidate"
     elif any(h.startswith(x) for x in IMAGES) or ext in {".tpl",".bflim"}: kind="image_candidate"
     elif blob.startswith(U8) or blob.startswith(YAZ0): kind="nested_archive"
