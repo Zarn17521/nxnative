@@ -113,6 +113,66 @@ def extract_font_references(blob):
                 found.add(match.group(1))
     return sorted(found)
 
+
+def parse_brlyt_font_bindings(blob):
+    """Parse NW4R RLYT fnl1 resource names and txt1 font indices."""
+    if not blob.startswith(b"RLYT"):
+        return None
+    if len(blob) < 0x10 or blob[4:6] != b"\xfe\xff":
+        return {"error": "invalid_or_unsupported_header"}
+    try:
+        version = struct.unpack_from(">H", blob, 6)[0]
+        file_size = be32(blob, 8)
+        header_size = struct.unpack_from(">H", blob, 0x0C)[0]
+        section_count = struct.unpack_from(">H", blob, 0x0E)[0]
+        if version != 8 or header_size < 0x10 or file_size > len(blob) or file_size < header_size or section_count > 4096:
+            return {"error": "invalid_header_fields"}
+        pos = header_size
+        sections = []
+        for _ in range(section_count):
+            if pos + 8 > file_size:
+                return {"error": "truncated_section_header"}
+            tag = blob[pos:pos+4].decode("ascii", "replace")
+            size = be32(blob, pos+4)
+            if size < 8 or pos + size > file_size:
+                return {"error": "invalid_section_size"}
+            sections.append((tag, pos, size))
+            pos += size
+        fonts = []
+        for tag, off, size in sections:
+            if tag != "fnl1":
+                continue
+            if size < 12:
+                return {"error": "short_fnl1"}
+            count = struct.unpack_from(">H", blob, off+8)[0]
+            table_end = off + 12 + count*4
+            if count > 4096 or table_end > off+size:
+                return {"error": "invalid_fnl1_count"}
+            for i in range(count):
+                rel = be32(blob, off+12+i*4)
+                # NW4R resource-list offsets are relative to the start of fnl1.
+                string_at = off + rel
+                if string_at < table_end or string_at >= off+size:
+                    fonts.append(None)
+                    continue
+                end = blob.find(b"\0", string_at, off+size)
+                fonts.append(blob[string_at:end].decode("ascii", "replace") if end >= 0 else None)
+        txt_font_ids = []
+        for tag, off, size in sections:
+            if tag == "txt1" and size >= 0x54:
+                txt_font_ids.append(struct.unpack_from(">H", blob, off+0x52)[0])
+        used = sorted({i for i in txt_font_ids if i < len(fonts)})
+        return {
+            "version": version,
+            "section_tags": [tag for tag, _, _ in sections],
+            "font_names": fonts,
+            "txt1_font_indices": txt_font_ids,
+            "referenced_font_names": [fonts[i] for i in used],
+            "unresolved_txt1_font_indices": sorted({i for i in txt_font_ids if i >= len(fonts)}),
+        }
+    except (ValueError, struct.error):
+        return {"error": "malformed_layout"}
+
 def identify(blob,path):
     h=blob[:32]; ext=Path(path).suffix.lower()
     magic=next((x.decode("ascii","replace") for x in TEXT+FONTS+LAYOUTS+IMAGES if h.startswith(x)),None)
@@ -144,6 +204,12 @@ def scan_archive(path,blob,r,depth=0):
             REBUILD_MSBT_COUNT += 1
         row.update({"kind":kind,"magic":magic,"header_hex":blob[:16].hex()})
         if kind == "layout_candidate":
+            parsed_layout = parse_brlyt_font_bindings(blob)
+            if parsed_layout is not None:
+                row["brlyt_font_bindings"] = parsed_layout
+                for font_name in parsed_layout.get("referenced_font_names", []):
+                    if font_name:
+                        FONT_REFERENCES.append({"source_file": full, "font_reference": font_name, "source": "fnl1_txt1_binding"})
             for reference in extract_font_references(blob):
                 FONT_REFERENCES.append({"source_file": full, "font_reference": reference})
         # RFNT payloads inside U8 archives are extracted only to the ephemeral runner.
@@ -176,6 +242,24 @@ def scan_archive(path,blob,r,depth=0):
         if kind.endswith("_candidate"): r[kind.replace("_candidate","_candidates")].append(row)
         if blob.startswith(U8) or blob.startswith(YAZ0): scan_archive(full,blob,r,depth+1)
 def self_test():
+    # Minimal NW4R big-endian RLYT: fnl1 font string + txt1 font index 0.
+    layout = bytearray(0x10)
+    layout[:4] = b"RLYT"
+    layout[4:8] = b"\xfe\xff\x00\x08"
+    fnl = bytearray(b"fnl1" + struct.pack(">IHHI", 24, 1, 0, 16) + b"test.brfnt\0")
+    txt = bytearray(0x54)
+    txt[:4] = b"txt1"
+    struct.pack_into(">I", txt, 4, len(txt))
+    struct.pack_into(">H", txt, 0x52, 0)
+    layout.extend(fnl)
+    layout.extend(txt)
+    struct.pack_into(">I", layout, 8, len(layout))
+    struct.pack_into(">H", layout, 0x0C, 0x10)
+    struct.pack_into(">H", layout, 0x0E, 2)
+    parsed = parse_brlyt_font_bindings(bytes(layout))
+    assert parsed["font_names"] == ["test.brfnt"], parsed
+    assert parsed["referenced_font_names"] == ["test.brfnt"], parsed
+    print("SKYWARD_BRLYT_FONT_BINDING_SELF_TEST=PASS")
     sample = (
         b"FNT1\0US/Font/en_US/normal_00.brfnt\0"
         + "Font/normal_00_en.brfnt".encode("utf-16-le")
