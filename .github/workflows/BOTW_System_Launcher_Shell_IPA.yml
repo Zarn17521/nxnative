@@ -62,12 +62,12 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          APP="$RUNNER_TEMP/nxnative-launcher-derived/Build/Products/Release-iphoneos/NxNativeSystemLauncher.app"
-          OUT="$RUNNER_TEMP/NxNative-SystemLauncher-Shell.ipa"
+          APP="$RUNNER_TEMP/nxnative-launcher-derived/Build/Products/Release-iphoneos/BOTWSystemLauncher.app"
+          OUT="$RUNNER_TEMP/BOTW-SystemLauncher-Shell.ipa"
           test -d "$APP"
           ! find "$APP" \( -iname 'romfs.img' -o -iname '*.nsp' -o -iname 'prod.keys' \) | grep -q .
           mkdir -p "$RUNNER_TEMP/ipa/Payload"
-          cp -R "$APP" "$RUNNER_TEMP/ipa/Payload/NxNative.app"
+          cp -R "$APP" "$RUNNER_TEMP/ipa/Payload/ZeldaBreathOfTheWild.app"
           cd "$RUNNER_TEMP/ipa"
           /usr/bin/zip -qry "$OUT" Payload
           unzip -tq "$OUT"
@@ -78,7 +78,7 @@ jobs:
       - name: Upload shell-only IPA
         uses: actions/upload-artifact@v4
         with:
-          name: NxNative-SystemLauncher-Shell-IPA
+          name: BOTW-SystemLauncher-Shell-IPA
           path: \${{ runner.temp }}/NxNative-SystemLauncher-Shell.ipa
           if-no-files-found: error
           compression-level: 0
