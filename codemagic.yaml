@@ -39,15 +39,9 @@ workflows:
           set -euo pipefail
           brew install xcodegen zstd glslang
           python3 -m pip install --upgrade pip
-          python3 -m pip install \
-            lz4 \
-            "capstone>=5,<6" \
-            fonttools \
-            nsz \
-            zbic \
-            gdown \
-            "backports.zstd; python_version < '3.14'"
+          python3 -m pip install             lz4             "capstone>=5,<6"             fonttools             nsz             zbic             "gdown>=5.2.0"             "backports.zstd; python_version < '3.14'"
           python3 -c 'import sys; assert sys.version_info >= (3, 12), sys.version'
+          gdown --version
 
       - name: Verify BOTW 1.9.0 profile
         script: |
@@ -64,9 +58,9 @@ workflows:
         script: |
           set -euo pipefail
           mkdir -p "$CM_BUILD_DIR/game-input" "$CM_BUILD_DIR/game-keys"
-          gdown --fuzzy "$BOTW_BASE_URL" --output "$CM_BUILD_DIR/game-input/base.nsp"
-          gdown --fuzzy "$BOTW_UPDATE_URL" --output "$CM_BUILD_DIR/game-input/update.nsp"
-          gdown --fuzzy "$BOTW_KEYS_URL" --output "$CM_BUILD_DIR/game-keys/prod.keys"
+          gdown "$BOTW_BASE_URL" --output "$CM_BUILD_DIR/game-input/base.nsp"
+          gdown "$BOTW_UPDATE_URL" --output "$CM_BUILD_DIR/game-input/update.nsp"
+          gdown "$BOTW_KEYS_URL" --output "$CM_BUILD_DIR/game-keys/prod.keys"
           test -s "$CM_BUILD_DIR/game-input/base.nsp"
           test -s "$CM_BUILD_DIR/game-input/update.nsp"
           test -s "$CM_BUILD_DIR/game-keys/prod.keys"
@@ -77,16 +71,7 @@ workflows:
         script: |
           set -euo pipefail
           mkdir -p "$CM_BUILD_DIR/build/ios"
-          python3 scripts/build_ipa_from_nsp.py \
-            "$CM_BUILD_DIR/game-input" \
-            --keys "$CM_BUILD_DIR/game-keys/prod.keys" \
-            --title-id "$GAME_TITLE_ID" \
-            --package "$GAME_PACKAGE" \
-            --bundle-id "$BOTW_BUNDLE_ID" \
-            --platform ios \
-            --romfs separate \
-            --keep-extracted \
-            --out "$CM_BUILD_DIR/build/ios/BOTW-Shell.ipa"
+          python3 scripts/build_ipa_from_nsp.py             "$CM_BUILD_DIR/game-input"             --keys "$CM_BUILD_DIR/game-keys/prod.keys"             --title-id "$GAME_TITLE_ID"             --package "$GAME_PACKAGE"             --bundle-id "$BOTW_BUNDLE_ID"             --platform ios             --romfs separate             --keep-extracted             --out "$CM_BUILD_DIR/build/ios/BOTW-Shell.ipa"
 
       - name: Verify Shell IPA contents and Bundle ID
         script: |
