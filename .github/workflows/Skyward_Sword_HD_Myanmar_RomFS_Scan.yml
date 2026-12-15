@@ -576,6 +576,28 @@ jobs:
           python3 dm/tools/skyward_rfnt_atlas_slots.py "$RUNNER_TEMP/private-archive-rfnt/fonts" --out "$RUNNER_TEMP/skyward-archive-rfnt-atlas-slots.json"
           echo "Private I4 atlas occupancy audit complete; only glyph occupancy metadata is retained."
 
+      - name: Run BRFNT offline PUA-to-atlas diagnostic probe
+        id: rfnt_offline_probe
+        shell: bash
+        run: |
+          set -euo pipefail
+          source "$RUNNER_TEMP/venv/bin/activate"
+          python3 -m py_compile dm/tools/skyward_rfnt_offline_probe.py
+          python3 dm/tools/skyward_rfnt_offline_probe.py \
+            --font-set-dir "$RUNNER_TEMP/private-myanmar-font-set" \
+            --output-dir "$RUNNER_TEMP/rfnt-offline-probe"
+
+      - name: Upload BRFNT offline probe report and previews
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Skyward-Sword-HD-RFNT-Offline-Probe
+          path: |
+            ${{ runner.temp }}/rfnt-offline-probe/rfnt_offline_probe_report.json
+            ${{ runner.temp }}/rfnt-offline-probe/previews/*.png
+          if-no-files-found: warn
+          retention-days: 14
+
       - name: Estimate Myanmar grapheme-cluster glyph demand
         shell: bash
         run: |
