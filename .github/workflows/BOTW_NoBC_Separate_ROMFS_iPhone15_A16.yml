@@ -145,7 +145,7 @@ jobs:
 
           keys_b64 = os.environ["PROD_KEYS_B64"].strip()
           keys_path = Path(os.environ["RUNNER_TEMP"]) / "botw-keys" / "prod.keys"
-          compact = re.sub(r"\\s+", "", keys_b64)
+          compact = re.sub(r"\s+", "", keys_b64)
           if compact.startswith("data:") and "," in compact:
               compact = compact.split(",", 1)[1]
           try:
