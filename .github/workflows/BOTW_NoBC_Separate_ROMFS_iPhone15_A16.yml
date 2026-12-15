@@ -1,4 +1,4 @@
-name: BOTW No-BC iPhone 15 A16 - Separate IPA + ROMFS
+name: BOTW No-BC iPhone 15 A16 - Shell IPA only
 
 on:
   workflow_dispatch:
@@ -214,16 +214,19 @@ jobs:
         run: |
           set -euo pipefail
           source "$RUNNER_TEMP/nx-venv/bin/activate"
+          mkdir -p "$RUNNER_TEMP/build/ios"
           python3 scripts/build_ipa_from_nsp.py \
             "$RUNNER_TEMP/botw-input" \
-            -k "$RUNNER_TEMP/botw-keys/prod.keys" \
+            --keys "$RUNNER_TEMP/botw-keys/prod.keys" \
             --title-id "$GAME" \
             --package v1114112 \
+            --bundle-id org.nxnative.01007ef00011e000 \
             --platform ios \
             --gpu none \
-            --keep-extracted \
             --romfs separate \
-            --env-file "$RUNNER_TEMP/botw-env.txt"
+            --keep-extracted \
+            --env-file "$RUNNER_TEMP/botw-env.txt" \
+            --out "$RUNNER_TEMP/build/ios/BOTW-Shell.ipa"
 
       - name: Free BOTW input space and check disk before verification
         shell: bash
@@ -237,51 +240,11 @@ jobs:
           df -h /
           df -Pk "$RUNNER_TEMP"
 
-      - name: Stage separate BOTW RomFS image
-        shell: bash
-        run: |
-          set -euo pipefail
-          mkdir -p "$RUNNER_TEMP/botw-romfs"
-          # macOS hosted runners use Bash 3.2; avoid mapfile (Bash 4+ only).
-          image_count=0
-          image_path=""
-          while IFS= read -r candidate; do
-            image_count=$((image_count + 1))
-            image_path="$candidate"
-          done < <(find "$RUNNER_TEMP/botw-input" -type f -iname 'RomFS.img' -print)
-          if [ "$image_count" -ne 1 ]; then
-            printf 'Expected exactly one extracted BOTW RomFS.img, found %s\n' "$image_count" >&2
-            find "$RUNNER_TEMP/botw-input" -type f -iname 'RomFS.img' -print >&2
-            exit 1
-          fi
-          cp "$image_path" "$RUNNER_TEMP/botw-romfs/RomFS.img"
-          test -s "$RUNNER_TEMP/botw-romfs/RomFS.img"
-          {
-            echo "Game: The Legend of Zelda: Breath of the Wild"
-            echo "Title ID: $GAME"
-            echo "Package: v1114112 (1.9.0)"
-            echo "Mode: No-BC / separate ROMFS"
-            echo "Runtime destination: App container Documents/romfs.img"
-            echo "Use only with the matching IPA from this workflow run."
-            shasum -a 256 "$RUNNER_TEMP/botw-romfs/RomFS.img"
-            stat -f 'Bytes: %z' "$RUNNER_TEMP/botw-romfs/RomFS.img"
-          } > "$RUNNER_TEMP/botw-romfs/ROMFS-MANIFEST.txt"
-          ls -lh "$RUNNER_TEMP/botw-romfs"
-
-      - name: Upload BOTW IPA artifact (ROMFS excluded)
+      - name: Upload BOTW Shell IPA artifact only
         uses: actions/upload-artifact@v4
         with:
-          name: BOTW-NoBC-iPhone15-A16-Separate-IPA
-          path: ${{ runner.temp }}/botw-input/ZeldaBreathOfTheWild.ipa
-          if-no-files-found: error
-          compression-level: 0
-          retention-days: 14
-
-      - name: Upload BOTW ROMFS artifact (separate)
-        uses: actions/upload-artifact@v4
-        with:
-          name: BOTW-NoBC-iPhone15-A16-Separate-ROMFS
-          path: ${{ runner.temp }}/botw-romfs/*
+          name: BOTW-Shell-iPhone15-A16
+          path: ${{ runner.temp }}/build/ios/BOTW-Shell.ipa
           if-no-files-found: error
           compression-level: 0
           retention-days: 14
@@ -290,24 +253,28 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          IPA="$RUNNER_TEMP/botw-input/ZeldaBreathOfTheWild.ipa"
+          IPA="$RUNNER_TEMP/build/ios/BOTW-Shell.ipa"
           test -s "$IPA"
 
-          # Verify the large game image is not embedded in the IPA, while the
-          # separate-build identity marker is present for runtime matching.
+          # Verify the original NxNative Shell IPA has the expected Bundle ID and no bundled game data.
           python3 - "$IPA" <<'PY'
+          import plistlib
           import sys
           import zipfile
 
           ipa = sys.argv[1]
           with zipfile.ZipFile(ipa) as archive:
               names = archive.namelist()
+              apps = [n for n in names if n.startswith("Payload/") and n.endswith(".app/Info.plist")]
+              if len(apps) != 1:
+                  raise SystemExit(f"Expected one app Info.plist, found {len(apps)}")
+              info = plistlib.loads(archive.read(apps[0]))
+              bundle_id = info.get("CFBundleIdentifier")
+              if bundle_id != "org.nxnative.01007ef00011e000":
+                  raise SystemExit(f"Bundle ID mismatch: {bundle_id!r}")
               romfs_files = [n for n in names if n.lower().endswith("/romfs.img")]
               if romfs_files:
                   raise SystemExit(f"ROMFS unexpectedly bundled in IPA: {romfs_files[:5]}")
-              identity_files = [n for n in names if n.lower().endswith("/romfs.id")]
-              if not identity_files:
-                  raise SystemExit("Separate ROMFS identity marker romfs.id is missing.")
               candidates = [
                   name for name in archive.namelist()
                   if name.startswith("Payload/") and name.endswith("/dm/env.txt")
@@ -332,7 +299,7 @@ jobs:
           print(f"Verified embedded settings: {env_path}")
           print("No-BC ASTC: all (required No-BC setting)")
           print("Launcher-controlled settings remain unset in env.txt.")
-          print("Separate IPA verified: ROMFS image excluded; romfs.id present.")
+          print("Shell IPA verified: ROMFS image excluded.")
           PY
 
           echo "========== DISK AFTER IPA VERIFICATION =========="
