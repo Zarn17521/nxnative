@@ -19,7 +19,7 @@ FONT_NAME_TOKENS = ('al_00.brfnt', 'al_01.brfnt', 'Type1.brfna')
 FONT_REF_RE = re.compile(r"(?<![A-Za-z0-9_./-])((?:[A-Za-z]{2}/)?Font/[A-Za-z0-9_./-]{1,180}\.(?:brfnt|brfna|bffnt|bcfnt))", re.IGNORECASE)
 U8=b"\x55\xaa\x38\x2d"; YAZ0=b"Yaz0"
 TEXT=(b"MESGbmg1",b"BMG1",b"MsgStdBn",b"MsgFlwBn",b"MSBT",b"MSBF")
-FONTS=(b"RFNT",b"FFNT",b"CFNT",b"BFNT",b"FNT0")
+FONTS=(b"RFNT",b"RFNA",b"FFNT",b"CFNT",b"BFNT",b"FNT0")
 LAYOUTS=(b"RLYT",b"FLYT",b"BFLYT",b"BRLYT",b"FLAN",b"BFLAN",b"BRLAN")
 IMAGES=(b"TEX1",b"TPL\x00",b"BFLIM",b"FLIM",b"BRRES")
 MAX_OUTPUT=128*1024*1024; MAX_DEPTH=8
