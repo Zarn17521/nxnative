@@ -35,29 +35,49 @@ def parse_spec(value: str) -> tuple[str, int]:
 
 def build_font_set(font_dir: Path, mapping_path: Path, noto_font: Path,
                    output_dir: Path, specs: list[str], reference_size: int = 42,
-                   supersample: int = 4) -> dict:
+                   supersample: int = 4,
+                   archive_font_manifest: Path | None = None,
+                   archive_font_dir: Path | None = None,
+                   archive_font_size: int = 22) -> dict:
     mapping = json.loads(mapping_path.read_text(encoding="utf-8"))
     entries = mapping.get("entries")
     if not isinstance(entries, list) or not entries:
         raise ValueError("private PUA mapping has no entries")
     parsed_specs = [parse_spec(value) for value in specs]
-    if len({path for path, _ in parsed_specs}) != len(parsed_specs):
-        raise ValueError("duplicate target RFNT path")
+    targets = [(path, size, font_dir / path) for path, size in parsed_specs]
+    if archive_font_manifest is not None:
+        if archive_font_dir is None:
+            raise ValueError("--archive-font-dir is required with --archive-font-manifest")
+        for line_no, line in enumerate(archive_font_manifest.read_text(encoding="utf-8").splitlines(), 1):
+            if not line.strip():
+                continue
+            row = json.loads(line)
+            source_file = row.get("source_file")
+            file_name = row.get("file")
+            if (not isinstance(source_file, str) or "::" not in source_file
+                    or not isinstance(file_name, str) or Path(file_name).name != file_name
+                    or not file_name.endswith(".brfnt")):
+                raise ValueError(f"invalid nested RFNT manifest row {line_no}")
+            targets.append((source_file, archive_font_size, archive_font_dir / file_name))
+    target_names = [path for path, _, _ in targets]
+    if len(set(target_names)) != len(target_names):
+        raise ValueError("duplicate target RFNT source_file")
+    if not 16 <= archive_font_size <= 42:
+        raise ValueError("archive font size must be between 16 and 42 px")
     output_dir.mkdir(parents=True, exist_ok=True)
 
     rows = []
     manifest = []
-    for index, (romfs_path, font_size) in enumerate(parsed_specs):
-        source = font_dir / romfs_path
+    for index, (romfs_path, font_size, source) in enumerate(targets):
         if not source.is_file():
-            raise FileNotFoundError(f"private source RFNT missing: {romfs_path}")
+            raise FileNotFoundError(f"private source RFNT missing: {source} (source_file={romfs_path})")
         source_bytes = source.read_bytes()
         if not source_bytes.startswith(b"RFNT"):
             raise ValueError(f"source is not RFNT: {romfs_path}")
 
         stem = f"font-{index:02d}"
         sheets_dir = output_dir / "sheets" / stem
-        rebuilt_path = output_dir / "rebuilt" / romfs_path
+        rebuilt_path = output_dir / "rebuilt" / f"font-{index:02d}.brfnt"
         metrics_path = output_dir / "metrics" / f"{stem}.json"
         sheet_report_path = output_dir / "reports" / f"{stem}-atlas.json"
         before = inspect_font(source_bytes, romfs_path)
@@ -157,10 +177,17 @@ def main() -> int:
                     help="RomFS font path and raster size, e.g. US/Font/en_US/normal_00.brfnt=22")
     ap.add_argument("--reference-size", type=int, default=42)
     ap.add_argument("--supersample", type=int, default=4)
+    ap.add_argument("--archive-font-manifest", type=Path,
+                    help="Private JSONL manifest of RFNT files extracted from U8 archives")
+    ap.add_argument("--archive-font-dir", type=Path,
+                    help="Directory containing hash-named private archive RFNT files")
+    ap.add_argument("--archive-font-size", type=int, default=22)
     args = ap.parse_args()
     report = build_font_set(args.font_dir, args.mapping, args.noto_font,
                             args.output_dir, args.font_spec,
-                            args.reference_size, args.supersample)
+                            args.reference_size, args.supersample,
+                            args.archive_font_manifest, args.archive_font_dir,
+                            args.archive_font_size)
     args.report.parent.mkdir(parents=True, exist_ok=True)
     args.report.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n",
                            encoding="utf-8")
