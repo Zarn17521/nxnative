@@ -589,7 +589,7 @@ jobs:
                   "private_ipa_output_only": True
               }
               (root / "skyward-myanmar-ipa-build-report.json").write_text(
-                  json.dumps(result, ensure_ascii=False, indent=2) + "\\n", encoding="utf-8")
+                  json.dumps(result, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
               print(json.dumps(result, ensure_ascii=False))
               raise SystemExit(0)
           if blocked:
@@ -604,7 +604,7 @@ jobs:
                   "private_ipa_output_only": True
               }
               (root / "skyward-myanmar-ipa-build-report.json").write_text(
-                  json.dumps(result, ensure_ascii=False, indent=2) + "\\n", encoding="utf-8")
+                  json.dumps(result, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
               print(json.dumps(result, ensure_ascii=False))
               print("FONT_REFERENCE_GATE=BLOCKED_DIAGNOSTIC_ONLY")
           else:
