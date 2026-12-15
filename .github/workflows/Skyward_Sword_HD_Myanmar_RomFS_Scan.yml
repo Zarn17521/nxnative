@@ -13,11 +13,17 @@ on:
         required: false
         type: boolean
         default: false
+      probe_only:
+        description: "Stop after the private-runner RFNT offline probe; never build or sign an IPA"
+        required: false
+        type: boolean
+        default: false
   push:
     branches:
       - codex/skyward-sword-hd-myanmar-unicode
     paths:
       - dm/tools/skyward_rfnt_myanmar_coverage.py
+      - dm/tools/skyward_rfnt_offline_probe.py
       - dm/tools/skyward_rfnt_pointer_audit.py
       - dm/tools/skyward_rfnt_atlas_slots.py
       - dm/tools/skyward_rfnt_expansion_feasibility.py
@@ -633,7 +639,7 @@ jobs:
 
       - name: Build and verify private Myanmar IPA
         id: build_ipa
-        if: ${{ inputs.build_ipa == true || inputs.build_diagnostic_ipa == true }}
+        if: ${{ inputs.probe_only != true && (inputs.build_ipa == true || inputs.build_diagnostic_ipa == true) }}
         shell: bash
         env:
           DIAGNOSTIC_IPA: ${{ github.event_name == 'workflow_dispatch' && inputs.build_diagnostic_ipa && 'true' || 'false' }}
