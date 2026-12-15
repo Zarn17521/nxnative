@@ -152,9 +152,11 @@ def parse_brlyt_font_bindings(blob):
                 return {"error": "invalid_fnl1_count"}
             for i in range(count):
                 rel = be32(blob, off+12+i*4)
-                # NW4R resource-list offsets are relative to the start of fnl1.
-                string_at = off + rel
-                if string_at < table_end or string_at >= off+size:
+                # NW4R fnl1 offsets are relative to the start of the
+                # offset table (section offset 0x0C), not the section header.
+                # See the retail-validated BRLYT resource-list layout.
+                string_at = off + 12 + rel
+                if rel < count * 4 or string_at < table_end or string_at >= off+size:
                     fonts.append(None)
                     continue
                 end = blob.find(b"\0", string_at, off+size)
@@ -266,7 +268,8 @@ def self_test():
     layout = bytearray(0x10)
     layout[:4] = b"RLYT"
     layout[4:8] = b"\xfe\xff\x00\x0a"
-    fnl = bytearray(b"fnl1" + struct.pack(">IHHI", 27, 1, 0, 16) + b"test.brfnt\0")
+    # Offset 4 is relative to the start of the offset table at section+0x0C.
+    fnl = bytearray(b"fnl1" + struct.pack(">IHHI", 27, 1, 0, 4) + b"test.brfnt\0")
     txt = bytearray(0x54)
     txt[:4] = b"txt1"
     struct.pack_into(">I", txt, 4, len(txt))
