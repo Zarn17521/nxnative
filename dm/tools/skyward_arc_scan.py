@@ -13,9 +13,10 @@ EXTRACT_MSBTS_DIR = None
 EXTRACTED_MSBTS = []
 EXTRACT_FONT_DIR = None
 EXTRACTED_FONTS = []
+EXTRACTED_RFNAs = []
 FONT_REFERENCES = []
 FONT_NAME_OCCURRENCES = []
-FONT_NAME_TOKENS = ('al_00.brfnt', 'al_01.brfnt', 'Type1.brfna')
+FONT_NAME_TOKENS = ('al_00.brfnt', 'al_01.brfnt', 'Type1.brfna', 'WiiBitmapFontType1.brfna', 'WiiBitmapFontType1_CHN.brfna')
 FONT_REF_RE = re.compile(r"(?<![A-Za-z0-9_./-])((?:[A-Za-z]{2}/)?Font/[A-Za-z0-9_./-]{1,180}\.(?:brfnt|brfna|bffnt|bcfnt))", re.IGNORECASE)
 U8=b"\x55\xaa\x38\x2d"; YAZ0=b"Yaz0"
 TEXT=(b"MESGbmg1",b"BMG1",b"MsgStdBn",b"MsgFlwBn",b"MSBT",b"MSBF")
@@ -236,13 +237,20 @@ def scan_archive(path,blob,r,depth=0):
                 FONT_REFERENCES.append({"source_file": full, "font_reference": reference})
         # RFNT payloads inside U8 archives are extracted only to the ephemeral runner.
         # The output artifact contains metadata only; no font binary or atlas pixels.
-        if magic == "RFNT" and EXTRACT_FONT_DIR is not None:
-            safe_name = hashlib.sha256(full.encode("utf-8")).hexdigest()[:24] + ".brfnt"
-            font_payload_dir = EXTRACT_FONT_DIR / "fonts"
+        if magic in ("RFNT", "RFNA") and EXTRACT_FONT_DIR is not None:
+            # Keep RFNA/BRFNA separate from the RFNT atlas pipeline.
+            suffix = ".brfnt" if magic == "RFNT" else ".brfna"
+            safe_name = hashlib.sha256(full.encode("utf-8")).hexdigest()[:24] + suffix
+            format_dir = "fonts" if magic == "RFNT" else "brfna"
+            font_payload_dir = EXTRACT_FONT_DIR / format_dir
             dest = font_payload_dir / safe_name
             dest.parent.mkdir(parents=True, exist_ok=True)
             dest.write_bytes(blob)
-            EXTRACTED_FONTS.append({"source_file": full, "file": safe_name, "bytes": len(blob)})
+            row = {"source_file": full, "file": safe_name, "bytes": len(blob), "format": magic}
+            if magic == "RFNT":
+                EXTRACTED_FONTS.append(row)
+            else:
+                EXTRACTED_RFNAs.append(row)
         if magic == "MsgStdBn":
             try:
                 row["msbt_probe"] = skyward_msbt_probe.probe(blob)
@@ -296,6 +304,10 @@ def self_test():
     hits = find_font_name_occurrences(b"xxal_00.brfnt" + "al_01.brfnt".encode("utf-16-le"))
     assert any(x["font_reference"] == "al_00.brfnt" and x["encoding"] == "ascii" for x in hits), hits
     assert any(x["font_reference"] == "al_01.brfnt" and x["encoding"] == "utf-16-le" for x in hits), hits
+    brfna_blob = b"WiiBitmapFontType1.brfna\\0" + "WiiBitmapFontType1_CHN.brfna".encode("utf-16-le")
+    brfna_hits = find_font_name_occurrences(brfna_blob)
+    assert any(x["font_reference"] == "WiiBitmapFontType1.brfna" for x in brfna_hits), brfna_hits
+    assert any(x["font_reference"] == "WiiBitmapFontType1_CHN.brfna" for x in brfna_hits), brfna_hits
     print("SKYWARD_FONT_NAME_OCCURRENCE_SELF_TEST=PASS")
 
 
@@ -368,5 +380,7 @@ def main():
     if EXTRACT_FONT_DIR is not None:
         manifest = EXTRACT_FONT_DIR / "manifest.jsonl"
         manifest.write_text("".join(json.dumps(x, ensure_ascii=False) + "\n" for x in EXTRACTED_FONTS), encoding="utf-8")
-    print(json.dumps({"outer_arc_count":r["outer_arc_count"],"archives_parsed":r["archives_parsed"],"archive_members":r["archive_members"],"extracted_us_strings":EXTRACTED_COUNT,"private_msbt_binaries":len(EXTRACTED_MSBTS),"private_rfnt_binaries":len(EXTRACTED_FONTS),"private_rebuild_source_matches":REBUILD_MSBT_COUNT,**r["summary"]}))
+        brfna_manifest = EXTRACT_FONT_DIR / "brfna-manifest.jsonl"
+        brfna_manifest.write_text("".join(json.dumps(x, ensure_ascii=False) + "\\n" for x in EXTRACTED_RFNAs), encoding="utf-8")
+    print(json.dumps({"outer_arc_count":r["outer_arc_count"],"archives_parsed":r["archives_parsed"],"archive_members":r["archive_members"],"extracted_us_strings":EXTRACTED_COUNT,"private_msbt_binaries":len(EXTRACTED_MSBTS),"private_rfnt_binaries":len(EXTRACTED_FONTS),"private_rfna_binaries":len(EXTRACTED_RFNAs),"private_rebuild_source_matches":REBUILD_MSBT_COUNT,**r["summary"]}))
 if __name__=="__main__": main()
