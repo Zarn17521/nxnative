@@ -62,9 +62,9 @@ workflows:
           set -euo pipefail
           python3 -m pip install gdown
           mkdir -p "$CM_BUILD_DIR/game-input" "$CM_BUILD_DIR/game-keys"
-          gdown --fuzzy "$LINK_AWAKENING_BASE_URL" --output "$CM_BUILD_DIR/game-input/base.nsp"
-          gdown --fuzzy "$LINK_AWAKENING_UPDATE_URL" --output "$CM_BUILD_DIR/game-input/update.nsp"
-          gdown --fuzzy "$LINK_AWAKENING_KEYS_URL" --output "$CM_BUILD_DIR/game-keys/prod.keys"
+          gdown "$LINK_AWAKENING_BASE_URL" --output "$CM_BUILD_DIR/game-input/base.nsp"
+          gdown "$LINK_AWAKENING_UPDATE_URL" --output "$CM_BUILD_DIR/game-input/update.nsp"
+          gdown "$LINK_AWAKENING_KEYS_URL" --output "$CM_BUILD_DIR/game-keys/prod.keys"
           for file in "$CM_BUILD_DIR/game-input/base.nsp" "$CM_BUILD_DIR/game-input/update.nsp" "$CM_BUILD_DIR/game-keys/prod.keys"; do
             test -s "$file" || { echo "Missing or empty Google Drive download: $file"; exit 1; }
             file "$file"
