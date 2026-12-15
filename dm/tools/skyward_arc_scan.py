@@ -14,6 +14,8 @@ EXTRACTED_MSBTS = []
 EXTRACT_FONT_DIR = None
 EXTRACTED_FONTS = []
 FONT_REFERENCES = []
+FONT_NAME_OCCURRENCES = []
+FONT_NAME_TOKENS = ('al_00.brfnt', 'al_01.brfnt', 'Type1.brfna')
 FONT_REF_RE = re.compile(r"(?<![A-Za-z0-9_./-])((?:[A-Za-z]{2}/)?Font/[A-Za-z0-9_./-]{1,180}\.(?:brfnt|brfna|bffnt|bcfnt))", re.IGNORECASE)
 U8=b"\x55\xaa\x38\x2d"; YAZ0=b"Yaz0"
 TEXT=(b"MESGbmg1",b"BMG1",b"MsgStdBn",b"MsgFlwBn",b"MSBT",b"MSBF")
@@ -173,6 +175,21 @@ def parse_brlyt_font_bindings(blob):
     except (ValueError, struct.error):
         return {"error": "malformed_layout"}
 
+def find_font_name_occurrences(blob):
+    """Find known layout font identifiers anywhere in nested archive members."""
+    found = []
+    for name in FONT_NAME_TOKENS:
+        for encoding, needle in (("ascii", name.encode("ascii")),
+                                 ("utf-16-le", name.encode("utf-16-le")),
+                                 ("utf-16-be", name.encode("utf-16-be"))):
+            start = 0
+            while True:
+                offset = blob.find(needle, start)
+                if offset < 0:
+                    break
+                found.append({"font_reference": name, "offset": offset, "encoding": encoding})
+                start = offset + 1
+    return found
 def identify(blob,path):
     h=blob[:32]; ext=Path(path).suffix.lower()
     magic=next((x.decode("ascii","replace") for x in TEXT+FONTS+LAYOUTS+IMAGES if h.startswith(x)),None)
@@ -194,7 +211,10 @@ def scan_archive(path,blob,r,depth=0):
         full=path+"::"+e["path"]
         row={"archive":path,"member_path":e["path"],"size":e["size"],"offset":e["offset"],"error":e["error"]}
         if e["data"] is None: r["errors"].append({"path":full,"error":e["error"]}); r["members"].append(row); continue
-        blob=e["data"]; kind,magic=identify(blob,e["path"])
+        blob=e["data"]
+        for occurrence in find_font_name_occurrences(blob):
+            FONT_NAME_OCCURRENCES.append({"source_file": full, **occurrence})
+        kind,magic=identify(blob,e["path"])
         global REBUILD_MSBT_COUNT
         if REBUILD_MSBT_PATH is not None and full == REBUILD_MSBT_PATH:
             if REBUILD_MSBT_COUNT:
@@ -270,6 +290,10 @@ def self_test():
     assert "Font/normal_00_en.brfnt" in refs, refs
     assert not any(value.startswith("0US/") or value.startswith("tFont/") for value in refs), refs
     print("SKYWARD_LAYOUT_FONT_REFERENCE_SELF_TEST=PASS")
+    hits = find_font_name_occurrences(b"xxal_00.brfnt" + "al_01.brfnt".encode("utf-16-le"))
+    assert any(x["font_reference"] == "al_00.brfnt" and x["encoding"] == "ascii" for x in hits), hits
+    assert any(x["font_reference"] == "al_01.brfnt" and x["encoding"] == "utf-16-le" for x in hits), hits
+    print("SKYWARD_FONT_NAME_OCCURRENCE_SELF_TEST=PASS")
 
 
 def main():
@@ -324,6 +348,7 @@ def main():
                     r["errors"].append({"path":rel,"error":str(e)})
     visit("",0)
     r["font_references"] = FONT_REFERENCES
+    r["font_name_occurrences"] = FONT_NAME_OCCURRENCES
     r["summary"]={"font_reference_count":len(FONT_REFERENCES),"text_candidate_count":len(r["text_candidates"]),"font_candidate_count":len(r["font_candidates"]),
       "layout_candidate_count":len(r["layout_candidates"]),"image_candidate_count":len(r["image_candidates"]),
       "unparsed_archive_count":len(r["unparsed_archives"]),"error_count":len(r["errors"]),"msbt_file_count":len(r["msbt_files"]),"msbt_probe_error_count":len(r["msbt_probe_errors"])}
