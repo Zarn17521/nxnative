@@ -225,7 +225,7 @@ jobs:
           magic = {
               b"MsgStdBn": "MSBT", b"MsgFlwBn": "MSBF", b"SARC": "SARC",
               b"Yaz0": "Yaz0", b"FLYT": "FLYT", b"FLIM": "FLIM",
-              b"FFNT": "FFNT", b"RFNT": "RFNT", b"FRES": "FRES",
+              b"FFNT": "FFNT", b"RFNT": "RFNT", b"RFNA": "RFNA", b"FRES": "FRES",
               b"BFNT": "BFNT", b"CFNT": "CFNT", b"CTPK": "CTPK",
           }
           text_ext = {".msbt", ".msbf", ".bmg", ".bfmsg", ".msg", ".txt", ".xml", ".json", ".csv"}
@@ -241,7 +241,7 @@ jobs:
                   with romfs.open(str(img) + "/" + rel, "rb") as f:
                       head = f.read(32)
                   sig = next((label for key, label in magic.items() if head.startswith(key)), None)
-                  if suffix in font_ext or (sig and sig in {"FFNT","RFNT","BFNT","CFNT"}): kind = "font_candidate"
+                  if suffix in font_ext or (sig and sig in {"FFNT","RFNT","RFNA","BFNT","CFNT"}): kind = "font_candidate"
                   elif suffix in text_ext or sig in {"MSBT","MSBF"}: kind = "text_candidate"
                   elif suffix in {".pack",".arc",".sarc",".szs",".szp",".bin",".dat",".bfres"} or sig in {"SARC","Yaz0"}: kind = "archive_candidate"
                   else: kind = "other"
