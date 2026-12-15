@@ -10,9 +10,9 @@ targets:
       - SystemLauncherApp.swift
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: org.nxnative.systemlauncher
-        PRODUCT_NAME: NxNativeSystemLauncher
-        INFOPLIST_KEY_CFBundleDisplayName: NxNative
+        PRODUCT_BUNDLE_IDENTIFIER: org.nxnative.01007ef00011e000
+        PRODUCT_NAME: BOTWSystemLauncher
+        INFOPLIST_KEY_CFBundleDisplayName: Zelda BOTW
         INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.games
         INFOPLIST_KEY_UIFileSharingEnabled: YES
         INFOPLIST_KEY_LSSupportsOpeningDocumentsInPlace: YES
