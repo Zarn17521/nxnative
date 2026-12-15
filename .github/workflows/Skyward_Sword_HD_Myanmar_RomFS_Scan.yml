@@ -423,7 +423,10 @@ jobs:
             --report "$RUNNER_TEMP/skyward-myanmar-real-font-set.json" \
             --font-spec "US/Font/en_US/normal_00.brfnt=22" \
             --font-spec "Font/normal_00_en.brfnt=22" \
-            --font-spec "US/Font/en_US/special_00.brfnt=24"
+            --font-spec "US/Font/en_US/special_00.brfnt=24" \
+            --archive-font-manifest "$RUNNER_TEMP/private-archive-rfnt/manifest.jsonl" \
+            --archive-font-dir "$RUNNER_TEMP/private-archive-rfnt/fonts" \
+            --archive-font-size 22
           echo "REAL_RFNT_PRIVATE_COPY_MUTATION_READBACK=PASS"
           python3 dm/tools/skyward_myanmar_rebuild_msbt.py \
             --input "$RUNNER_TEMP/private-msbt/111-FortuneTeller.msbt" \
@@ -566,7 +569,7 @@ jobs:
         if: ${{ success() && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && (inputs.build_ipa || inputs.build_diagnostic_ipa))) }}
         shell: bash
         env:
-          DIAGNOSTIC_IPA: ${{ (github.event_name == 'push' || inputs.build_diagnostic_ipa) && 'true' || 'false' }}
+          DIAGNOSTIC_IPA: ${{ github.event_name == 'workflow_dispatch' && inputs.build_diagnostic_ipa && 'true' || 'false' }}
         run: |
           set -euo pipefail
           echo "built=false" >> "$GITHUB_OUTPUT"
