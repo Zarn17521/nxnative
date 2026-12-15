@@ -88,23 +88,31 @@ def main() -> int:
         ap.error("font_dir and --out are required unless --self-test is used")
     rows = []
     errors = []
+    skipped = []
     for path in sorted(p for p in args.font_dir.rglob("*") if p.is_file()):
+        rel = path.relative_to(args.font_dir).as_posix()
         try:
-            rows.append(inspect_bytes(path.read_bytes(), path.relative_to(args.font_dir).as_posix()))
+            data = path.read_bytes()
+            if data[:4] != b"RFNT":
+                skipped.append({"path": rel, "reason": "non-RFNT container; standalone RFNT inspection not applicable"})
+                continue
+            rows.append(inspect_bytes(data, rel))
         except (OSError, ValueError) as exc:
-            errors.append({"path": path.relative_to(args.font_dir).as_posix(), "error": str(exc)})
+            errors.append({"path": rel, "error": str(exc)})
     report = {
         "schema_version": 1,
         "format": "Nintendo RFNT/BRFNT structural metadata",
         "font_count": len(rows),
         "error_count": len(errors),
+        "skipped_non_rfnt_count": len(skipped),
+        "skipped_non_rfnt": skipped,
         "fonts": rows,
         "errors": errors,
         "note": "No font binary, glyph atlas, or copyrighted asset contents are included.",
     }
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    print(json.dumps({"font_count": len(rows), "error_count": len(errors), "report": str(args.out)}))
+    print(json.dumps({"font_count": len(rows), "error_count": len(errors), "skipped_non_rfnt_count": len(skipped), "errors": errors, "report": str(args.out)}))
     return 1 if errors else 0
 
 
