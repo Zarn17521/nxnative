@@ -8,6 +8,11 @@ on:
         required: false
         type: boolean
         default: false
+      build_diagnostic_ipa:
+        description: "Build a clearly labeled diagnostic IPA even when font-reference mapping is unresolved"
+        required: false
+        type: boolean
+        default: false
   push:
     branches:
       - codex/skyward-sword-hd-myanmar-unicode
@@ -558,11 +563,14 @@ jobs:
 
       - name: Build and verify private Myanmar IPA
         id: build_ipa
-        if: ${{ success() && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.build_ipa)) }}
+        if: ${{ success() && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && (inputs.build_ipa || inputs.build_diagnostic_ipa))) }}
         shell: bash
+        env:
+          DIAGNOSTIC_IPA: ${{ (github.event_name == 'push' || inputs.build_diagnostic_ipa) && 'true' || 'false' }}
         run: |
           set -euo pipefail
           echo "built=false" >> "$GITHUB_OUTPUT"
+          echo "diagnostic=false" >> "$GITHUB_OUTPUT"
           python3 - <<'PY'
           import json, os
           from pathlib import Path
@@ -570,11 +578,12 @@ jobs:
           report = json.loads((root / "skyward-rfnt-reference-audit.json").read_text(encoding="utf-8"))
           counts = report.get("counts", {})
           blocked = counts.get("UNMATCHED", 0) or counts.get("AMBIGUOUS", 0)
-          if blocked:
+          diagnostic = os.environ.get("DIAGNOSTIC_IPA") == "true"
+          if blocked and not diagnostic:
               result = {
                   "schema_version": 1,
                   "status": "SKIPPED",
-                  "reason": "Active layout font references are unresolved or ambiguous; IPA build is blocked.",
+                  "reason": "Active layout font references are unresolved or ambiguous; release IPA build is blocked.",
                   "font_reference_counts": counts,
                   "reference_count": report.get("reference_count"),
                   "private_ipa_output_only": True
@@ -583,11 +592,30 @@ jobs:
                   json.dumps(result, ensure_ascii=False, indent=2) + "\\n", encoding="utf-8")
               print(json.dumps(result, ensure_ascii=False))
               raise SystemExit(0)
-          print("FONT_REFERENCE_GATE=PASS")
+          if blocked:
+              result = {
+                  "schema_version": 1,
+                  "status": "DIAGNOSTIC_ONLY",
+                  "reason": "Diagnostic IPA packaging is allowed for on-device visual testing; unresolved font references still block release.",
+                  "font_reference_gate": "BLOCKED",
+                  "font_reference_counts": counts,
+                  "reference_count": report.get("reference_count"),
+                  "diagnostic_only": True,
+                  "private_ipa_output_only": True
+              }
+              (root / "skyward-myanmar-ipa-build-report.json").write_text(
+                  json.dumps(result, ensure_ascii=False, indent=2) + "\\n", encoding="utf-8")
+              print(json.dumps(result, ensure_ascii=False))
+              print("FONT_REFERENCE_GATE=BLOCKED_DIAGNOSTIC_ONLY")
+          else:
+              print("FONT_REFERENCE_GATE=PASS")
           PY
           if grep -q '"status": "SKIPPED"' "$RUNNER_TEMP/skyward-myanmar-ipa-build-report.json" 2>/dev/null; then
-            echo "Font reference gate blocked IPA build; metadata reports will still be uploaded."
+            echo "Release font-reference gate blocked IPA build; metadata reports will still be uploaded."
             exit 0
+          fi
+          if [ "$DIAGNOSTIC_IPA" = "true" ]; then
+            echo "diagnostic=true" >> "$GITHUB_OUTPUT"
           fi
           source "$RUNNER_TEMP/venv/bin/activate"
           mkdir -p "$RUNNER_TEMP/private-ipa"
@@ -654,9 +682,13 @@ jobs:
                       matching.append(name)
               if not matching:
                   raise SystemExit("IPA does not contain the exact localized RomFS.img bytes (SHA-256 mismatch or missing entry)")
+          gate_report = json.loads((root / "skyward-myanmar-ipa-build-report.json").read_text(encoding="utf-8"))
+          diagnostic_only = gate_report.get("status") == "DIAGNOSTIC_ONLY"
           report = {
               "schema_version": 1,
-              "status": "PASS",
+              "status": "DIAGNOSTIC_ONLY" if diagnostic_only else "PASS",
+              "diagnostic_only": diagnostic_only,
+              "font_reference_gate": gate_report.get("font_reference_gate", "PASS"),
               "title_id": os.environ["GAME"],
               "ipa_bytes": ipa.stat().st_size,
               "localized_romfs_bytes": localized.stat().st_size,
@@ -675,8 +707,8 @@ jobs:
           echo "PRIVATE_MYANMAR_IPA_BUILD_AND_VERIFY=PASS"
           echo "built=true" >> "$GITHUB_OUTPUT"
 
-      - name: Upload verified Myanmar IPA
-        if: ${{ success() && steps.build_ipa.outputs.built == 'true' }}
+      - name: Upload verified release Myanmar IPA
+        if: ${{ success() && steps.build_ipa.outputs.built == 'true' && steps.build_ipa.outputs.diagnostic != 'true' }}
         uses: actions/upload-artifact@v4
         with:
           name: The-Legend-of-Zelda-Skyward-Sword-HD-MM-Sub-IPA
@@ -684,8 +716,17 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+      - name: Upload diagnostic Myanmar IPA
+        if: ${{ success() && steps.build_ipa.outputs.built == 'true' && steps.build_ipa.outputs.diagnostic == 'true' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: The-Legend-of-Zelda-Skyward-Sword-HD-MM-Sub-Diagnostic-IPA
+          path: ${{ runner.temp }}/private-ipa/TheLegendOfZeldaSkywardSwordHd.ipa
+          if-no-files-found: error
+          retention-days: 7
+
       - name: Record IPA build as intentionally skipped
-        if: ${{ github.event_name != 'push' && (github.event_name != 'workflow_dispatch' || !inputs.build_ipa) }}
+        if: ${{ github.event_name != 'push' && (github.event_name != 'workflow_dispatch' || (!inputs.build_ipa && !inputs.build_diagnostic_ipa)) }}
         shell: bash
         run: |
           printf '%s\n' '{"schema_version":1,"status":"SKIPPED","reason":"Final IPA build is a manual opt-in after localization validation; no IPA artifact was requested for this run."} ' > "$RUNNER_TEMP/skyward-myanmar-ipa-build-report.json"
