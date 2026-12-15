@@ -11,7 +11,6 @@ workflows:
         GAME_PACKAGE: "v1114112"
         BOTW_BASE_URL: "https://drive.google.com/file/d/1jlBwbc-ZYdPv7JJe8iexqIZRwbJwW0ec/view?usp=drivesdk"
         BOTW_UPDATE_URL: "https://drive.google.com/file/d/19LlQ0tiUMj7nmTISDDgA-sDCTMx-nSRF/view?usp=drivesdk"
-        BOTW_KEYS_URL: "https://drive.google.com/file/d/1GS873X74-d__0JdCdIC3Nt0Lf1t1yeQr/view?usp=drivesdk"
         BOTW_BUNDLE_ID: "org.nxnative.01007ef00011e000"
 
     scripts:
@@ -63,6 +62,7 @@ workflows:
       - name: Download BOTW Base, Update and prod.keys
         script: |
           set -euo pipefail
+          : "${BOTW_KEYS_URL:?Set BOTW_KEYS_URL as a secure Codemagic environment variable}"
           mkdir -p "$CM_BUILD_DIR/game-input" "$CM_BUILD_DIR/game-keys"
           gdown --fuzzy "$BOTW_BASE_URL" --output "$CM_BUILD_DIR/game-input/base.nsp"
           gdown --fuzzy "$BOTW_UPDATE_URL" --output "$CM_BUILD_DIR/game-input/update.nsp"
