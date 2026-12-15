@@ -78,7 +78,7 @@ def rasterize(mapping_path: Path, font_path: Path, atlas_dir: Path,
             x_draw = max(0, -left)
             y_top = baseline * supersample + top
             y_bottom = baseline * supersample + bottom
-            if (x_draw + right - left > cell_width * supersample
+            if (x_draw + right > cell_width * supersample
                     or y_top < 0 or y_bottom > cell_height * supersample):
                 fits = False
                 break
@@ -116,7 +116,7 @@ def rasterize(mapping_path: Path, font_path: Path, atlas_dir: Path,
             x_draw = max(0, -left)
             y_top = baseline * supersample + top
             y_bottom = baseline * supersample + bottom
-            if x_draw + ink_width > cell_width * supersample or y_top < 0 or y_bottom > cell_height * supersample:
+            if x_draw + right > cell_width * supersample or y_top < 0 or y_bottom > cell_height * supersample:
                 clipped += 1
             cell_hi = Image.new("L", (cell_width * supersample, cell_height * supersample), 0)
             draw = ImageDraw.Draw(cell_hi)
