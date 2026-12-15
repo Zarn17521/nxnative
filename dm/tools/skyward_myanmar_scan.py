@@ -23,6 +23,7 @@ MAGIC = {
     b"FLIM": "Nintendo image",
     b"FFNT": "Nintendo binary font",
     b"RFNT": "Nintendo binary font (alternate signature)",
+    b"RFNA": "Nintendo archive bitmap font (BRFNA)",
     b"FRES": "Nintendo resource container",
     b"BFNT": "Nintendo font (possible wrapper)",
     b"CFNT": "Nintendo character font",
