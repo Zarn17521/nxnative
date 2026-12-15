@@ -110,7 +110,18 @@ def inspect(data: bytes, path: str, glyph_demand: int) -> dict:
     }
 
 
+def classify_container(data: bytes) -> str:
+    if data[:4] == b"RFNT":
+        return "RFNT"
+    if data[:4] == b"RFNA":
+        return "RFNA"
+    return "OTHER"
+
+
 def self_test() -> None:
+    assert classify_container(b"RFNT" + bytes(20)) == "RFNT"
+    assert classify_container(b"RFNA" + bytes(20)) == "RFNA"
+    assert classify_container(b"NOPE" + bytes(20)) == "OTHER"
     # Append-only PUA allocation does not consume empty slots in the old atlas.
     def sheets(demand: int, per_sheet: int) -> int:
         if per_sheet <= 0:
@@ -137,11 +148,18 @@ def main() -> int:
     if args.glyph_demand < 1:
         ap.error("--glyph-demand must be positive")
 
-    fonts, errors = [], []
+    fonts, errors, skipped_non_rfnt = [], [], []
     for path in sorted(p for p in args.font_dir.rglob("*") if p.is_file()):
         try:
-            fonts.append(inspect(path.read_bytes(), path.relative_to(args.font_dir).as_posix(),
-                                 args.glyph_demand))
+            data = path.read_bytes()
+            rel = path.relative_to(args.font_dir).as_posix()
+            kind = classify_container(data)
+            if kind != "RFNT":
+                skipped_non_rfnt.append({"path": rel, "signature": data[:4].decode("ascii", "replace"),
+                                         "container_type": kind,
+                                         "reason": "not an RFNT font; excluded from RFNT expansion feasibility"})
+                continue
+            fonts.append(inspect(data, rel, args.glyph_demand))
         except (OSError, ValueError, struct.error, KeyError) as exc:
             errors.append({"path": path.relative_to(args.font_dir).as_posix(),
                            "error": str(exc)})
@@ -151,6 +169,8 @@ def main() -> int:
         "glyph_demand_assumption": args.glyph_demand,
         "font_count": len(fonts),
         "error_count": len(errors),
+        "skipped_non_rfnt_count": len(skipped_non_rfnt),
+        "skipped_non_rfnt": skipped_non_rfnt,
         "metadata_candidate_count": sum(x["metadata_structure_candidate"] for x in fonts),
         "not_safe_count": sum(not x["metadata_structure_candidate"] for x in fonts),
         "fonts": fonts,
@@ -163,6 +183,7 @@ def main() -> int:
     summary = {
         "font_count": report["font_count"],
         "error_count": report["error_count"],
+        "skipped_non_rfnt_count": report["skipped_non_rfnt_count"],
         "metadata_candidate_count": report["metadata_candidate_count"],
         "not_safe_count": report["not_safe_count"],
         "fonts": [{
