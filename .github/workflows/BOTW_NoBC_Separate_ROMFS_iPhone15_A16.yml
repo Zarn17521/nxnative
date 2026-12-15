@@ -188,15 +188,6 @@ jobs:
             --env-file "$RUNNER_TEMP/botw-env.txt" \
             --out "$RUNNER_TEMP/build/ios/BOTW-Shell.ipa"
 
-      - name: Upload BOTW Shell IPA artifact only
-        uses: actions/upload-artifact@v4
-        with:
-          name: BOTW-Shell-iPhone15-A16
-          path: ${{ runner.temp }}/build/ios/BOTW-Shell.ipa
-          if-no-files-found: error
-          compression-level: 0
-          retention-days: 14
-
       - name: Verify IPA and embedded settings
         shell: bash
         run: |
@@ -252,3 +243,12 @@ jobs:
 
           echo "========== DISK AFTER IPA VERIFICATION =========="
           df -h /
+
+      - name: Upload BOTW Shell IPA artifact only
+        uses: actions/upload-artifact@v4
+        with:
+          name: BOTW-Shell-iPhone15-A16
+          path: ${{ runner.temp }}/build/ios/BOTW-Shell.ipa
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
