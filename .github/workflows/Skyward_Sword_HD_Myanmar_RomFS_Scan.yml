@@ -43,7 +43,7 @@ on:
 
 concurrency:
   group: skyward-myanmar-romfs-scan-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 permissions:
   contents: read
