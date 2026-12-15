@@ -351,7 +351,8 @@ def main():
     r["font_name_occurrences"] = FONT_NAME_OCCURRENCES
     r["summary"]={"font_reference_count":len(FONT_REFERENCES),"text_candidate_count":len(r["text_candidates"]),"font_candidate_count":len(r["font_candidates"]),
       "layout_candidate_count":len(r["layout_candidates"]),"image_candidate_count":len(r["image_candidates"]),
-      "unparsed_archive_count":len(r["unparsed_archives"]),"error_count":len(r["errors"]),"msbt_file_count":len(r["msbt_files"]),"msbt_probe_error_count":len(r["msbt_probe_errors"]),\n      "font_name_occurrence_count":len(FONT_NAME_OCCURRENCES)}
+      "unparsed_archive_count":len(r["unparsed_archives"]),"error_count":len(r["errors"]),"msbt_file_count":len(r["msbt_files"]),"msbt_probe_error_count":len(r["msbt_probe_errors"]),
+      "font_name_occurrence_count":len(FONT_NAME_OCCURRENCES)}
     Path(a.output).write_text(json.dumps(r,ensure_ascii=False,indent=2)+"\n",encoding="utf-8")
     if EXTRACT_HANDLE is not None:
         EXTRACT_HANDLE.close()
