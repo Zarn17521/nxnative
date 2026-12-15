@@ -314,17 +314,25 @@ def main() -> int:
     if args.font_dir is None or args.out is None:
         ap.error("font_dir and --out are required unless --self-test is used")
 
-    fonts, errors = [], []
+    fonts, errors, skipped = [], [], []
     for path in sorted(p for p in args.font_dir.rglob("*") if p.is_file()):
+        rel = path.relative_to(args.font_dir).as_posix()
         try:
-            fonts.append(inspect_font(path.read_bytes(), path.relative_to(args.font_dir).as_posix()))
+            data = path.read_bytes()
+            if data[:4] != b"RFNT":
+                skipped.append({"path": rel, "signature": data[:4].decode("ascii", "replace"),
+                                "reason": "not an RFNT font; excluded from RFNT CMAP coverage"})
+                continue
+            fonts.append(inspect_font(data, rel))
         except (OSError, ValueError, struct.error) as exc:
-            errors.append({"path": path.relative_to(args.font_dir).as_posix(), "error": str(exc)})
+            errors.append({"path": rel, "error": str(exc)})
     report = {
         "schema_version": 1,
         "format": "Nintendo RFNT/BRFNT Myanmar CMAP coverage",
         "font_count": len(fonts),
         "error_count": len(errors),
+        "skipped_non_rfnt_count": len(skipped),
+        "skipped_non_rfnt": skipped,
         "fonts_with_myanmar_mappings": sum(bool(x["myanmar_codepoint_count"]) for x in fonts),
         "total_myanmar_codepoint_mappings": sum(x["myanmar_codepoint_count"] for x in fonts),
         "fonts": fonts,
@@ -336,6 +344,7 @@ def main() -> int:
     summary = {
         "font_count": len(fonts),
         "error_count": len(errors),
+        "skipped_non_rfnt_count": len(skipped),
         "fonts_with_myanmar_mappings": report["fonts_with_myanmar_mappings"],
         "total_myanmar_codepoint_mappings": report["total_myanmar_codepoint_mappings"],
         "report": str(args.out),
