@@ -1,27 +1,30 @@
 workflows:
-  link-awakening-no-bc-ios:
-    name: Link's Awakening No-BC iOS IPA
+  botw-shell-no-bc-ios:
+    name: BOTW Shell IPA (No-BC branch)
     max_build_duration: 120
     instance_type: mac_mini_m2
 
     environment:
       xcode: 27.2
       vars:
-        GAME_TITLE_ID: "01006BB00C6F0000"
-        GAME_PACKAGE: "v131072"
-        NO_BC_ASTC: "all"
-        LINK_AWAKENING_BASE_URL: "https://drive.google.com/file/d/1zcfB6WMEFekvo5Pcg7P5pm4C67JpPF21/view?usp=drivesdk"
-        LINK_AWAKENING_UPDATE_URL: "https://drive.google.com/file/d/1OLV406hV410H3ExjMDH2gBJLCAvaPLB2/view?usp=drivesdk"
-        LINK_AWAKENING_KEYS_URL: "https://drive.google.com/file/d/1GS873X74-d__0JdCdIC3Nt0Lf1t1yeQr/view?usp=drivesdk"
+        GAME_TITLE_ID: "01007EF00011E000"
+        GAME_PACKAGE: "v1114112"
+        BOTW_BASE_URL: "https://drive.google.com/file/d/1jlBwbc-ZYdPv7JJe8iexqIZRwbJwW0ec/view?usp=drivesdk"
+        BOTW_UPDATE_URL: "https://drive.google.com/file/d/19LlQ0tiUMj7nmTISDDgA-sDCTMx-nSRF/view?usp=drivesdk"
+        BOTW_KEYS_URL: "https://drive.google.com/file/d/1GS873X74-d__0JdCdIC3Nt0Lf1t1yeQr/view?usp=drivesdk"
+        BOTW_BUNDLE_ID: "org.nxnative.01007ef00011e000"
 
     scripts:
-      - name: Select no-bc branch
+      - name: Select and verify no-bc branch
         script: |
           set -euo pipefail
           git fetch origin no-bc
           git checkout -B no-bc origin/no-bc
           test "$(git branch --show-current)" = "no-bc"
-          echo "Building nxnative branch: no-bc"
+          test -f dm/ios/Sources/Launcher.swift
+          test -f dm/ios/project.yml
+          test -f dm/games/01007EF00011E000/game.tsv
+          echo "Building original NxNative iOS launcher from branch no-bc."
           git log -1 --oneline
 
       - name: Check Xcode and install Metal Toolchain
@@ -42,70 +45,73 @@ workflows:
             fonttools \
             nsz \
             zbic \
-            google-api-python-client \
-            google-auth \
+            gdown \
             "backports.zstd; python_version < '3.14'"
+          python3 -c 'import sys; assert sys.version_info >= (3, 12), sys.version'
 
-      - name: Verify Link's Awakening No-BC profile
+      - name: Verify BOTW 1.9.0 profile
         script: |
           set -euo pipefail
           PROFILE="dm/games/$GAME_TITLE_ID"
           test -f "$PROFILE/game.tsv"
           test -f "$PROFILE/patches.py"
-          grep -q '^title_id[[:space:]]*01006BB00C6F0000$' "$PROFILE/game.tsv"
-          grep -q '^package[[:space:]]*v131072$' "$PROFILE/game.tsv"
-          grep -q '^ipa[[:space:]]*ZeldaLinksAwakening.ipa$' "$PROFILE/game.tsv"
-          echo "Verified Link's Awakening 1.1.0 (v131072) game profile."
+          grep -q '^title_id[[:space:]]*01007EF00011E000$' "$PROFILE/game.tsv"
+          grep -q '^package[[:space:]]*v1114112$' "$PROFILE/game.tsv"
+          grep -q '^ipa[[:space:]]*ZeldaBreathOfTheWild.ipa$' "$PROFILE/game.tsv"
+          echo "Verified BOTW 1.9.0 profile."
 
-      - name: Download base game, update and prod.keys from Google Drive
+      - name: Download BOTW Base, Update and prod.keys
         script: |
           set -euo pipefail
-          python3 -m pip install gdown
           mkdir -p "$CM_BUILD_DIR/game-input" "$CM_BUILD_DIR/game-keys"
-          gdown "$LINK_AWAKENING_BASE_URL" --output "$CM_BUILD_DIR/game-input/base.nsp"
-          gdown "$LINK_AWAKENING_UPDATE_URL" --output "$CM_BUILD_DIR/game-input/update.nsp"
-          gdown "$LINK_AWAKENING_KEYS_URL" --output "$CM_BUILD_DIR/game-keys/prod.keys"
-          for file in "$CM_BUILD_DIR/game-input/base.nsp" "$CM_BUILD_DIR/game-input/update.nsp" "$CM_BUILD_DIR/game-keys/prod.keys"; do
-            test -s "$file" || { echo "Missing or empty Google Drive download: $file"; exit 1; }
-            file "$file"
-            ls -lh "$file"
-          done
+          gdown --fuzzy "$BOTW_BASE_URL" --output "$CM_BUILD_DIR/game-input/base.nsp"
+          gdown --fuzzy "$BOTW_UPDATE_URL" --output "$CM_BUILD_DIR/game-input/update.nsp"
+          gdown --fuzzy "$BOTW_KEYS_URL" --output "$CM_BUILD_DIR/game-keys/prod.keys"
+          test -s "$CM_BUILD_DIR/game-input/base.nsp"
+          test -s "$CM_BUILD_DIR/game-input/update.nsp"
+          test -s "$CM_BUILD_DIR/game-keys/prod.keys"
+          file "$CM_BUILD_DIR/game-input/base.nsp" "$CM_BUILD_DIR/game-input/update.nsp"
+          ls -lh "$CM_BUILD_DIR/game-input/base.nsp" "$CM_BUILD_DIR/game-input/update.nsp"
 
-      - name: Configure No-BC ASTC 4x4 only
-        script: |
-          set -euo pipefail
-          printf 'DM_NO_BC_ASTC=%s\n' "$NO_BC_ASTC" > "$CM_BUILD_DIR/no-bc-env.txt"
-          cat "$CM_BUILD_DIR/no-bc-env.txt"
-
-      - name: Build unsigned iOS IPA from original source
+      - name: Build BOTW Shell IPA without bundled Game Data
         script: |
           set -euo pipefail
           mkdir -p "$CM_BUILD_DIR/build/ios"
           python3 scripts/build_ipa_from_nsp.py \
             "$CM_BUILD_DIR/game-input" \
-            -k "$CM_BUILD_DIR/game-keys/prod.keys" \
+            --keys "$CM_BUILD_DIR/game-keys/prod.keys" \
             --title-id "$GAME_TITLE_ID" \
             --package "$GAME_PACKAGE" \
+            --bundle-id "$BOTW_BUNDLE_ID" \
             --platform ios \
+            --romfs separate \
             --keep-extracted \
-            --env-file "$CM_BUILD_DIR/no-bc-env.txt" \
-            -o "$CM_BUILD_DIR/build/ios/ZeldaLinksAwakening.ipa"
+            --out "$CM_BUILD_DIR/build/ios/BOTW-Shell.ipa"
 
-      - name: Verify IPA and package ZIP artifact
+      - name: Verify Shell IPA contents and Bundle ID
         script: |
           set -euo pipefail
-          IPA="$CM_BUILD_DIR/build/ios/ZeldaLinksAwakening.ipa"
-          ZIP="$CM_BUILD_DIR/build/ios/ZeldaLinksAwakening-NoBC-IPA.zip"
+          IPA="$CM_BUILD_DIR/build/ios/BOTW-Shell.ipa"
           test -s "$IPA"
+          python3 - "$IPA" "$BOTW_BUNDLE_ID" <<'PY'
+          import plistlib, sys, zipfile
+          ipa, expected = sys.argv[1:]
+          with zipfile.ZipFile(ipa) as z:
+              names = z.namelist()
+              apps = [n for n in names if n.startswith("Payload/") and n.endswith(".app/Info.plist")]
+              if len(apps) != 1:
+                  raise SystemExit(f"Expected one app Info.plist, found {len(apps)}")
+              info = plistlib.loads(z.read(apps[0]))
+              actual = info.get("CFBundleIdentifier")
+              if actual != expected:
+                  raise SystemExit(f"Bundle ID mismatch: {actual!r} != {expected!r}")
+              romfs = [n for n in names if n.lower().endswith("/romfs.img") or n.lower() == "romfs.img"]
+              if romfs:
+                  raise SystemExit("Game data unexpectedly bundled in Shell IPA: " + ", ".join(romfs[:10]))
+              print(f"PASS: Bundle ID {actual}")
+              print("PASS: no RomFS image bundled; Shell IPA only")
+          PY
           ls -lh "$IPA"
-          cd "$CM_BUILD_DIR/build/ios"
-          rm -f "$(basename "$ZIP")"
-          zip -0 -q -X "$(basename "$ZIP")" "$(basename "$IPA")"
-          test -s "$ZIP"
-          unzip -tq "$ZIP"
-          echo "ZIP artifact ready:"
-          ls -lh "$ZIP"
-          unzip -l "$ZIP"
 
     artifacts:
-      - build/ios/ZeldaLinksAwakening-NoBC-IPA.zip
+      - build/ios/BOTW-Shell.ipa
