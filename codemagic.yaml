@@ -1,0 +1,163 @@
+workflows:
+  link-awakening-no-bc-ios:
+    name: Link's Awakening No-BC iOS IPA
+    max_build_duration: 120
+    instance_type: mac_mini_m2
+
+    environment:
+      xcode: 27.2
+      groups:
+        - nxnative-link-awakening
+      vars:
+        GAME_TITLE_ID: "01006BB00C6F0000"
+        GAME_PACKAGE: "v131072"
+        NO_BC_ASTC: "all"
+
+    scripts:
+      - name: Select no-bc branch
+        script: |
+          set -euo pipefail
+          git fetch origin no-bc
+          git checkout -B no-bc origin/no-bc
+          test "$(git branch --show-current)" = "no-bc"
+          echo "Building nxnative branch: no-bc"
+          git log -1 --oneline
+
+      - name: Check Xcode and install Metal Toolchain
+        script: |
+          set -euo pipefail
+          xcodebuild -version
+          xcodebuild -downloadComponent MetalToolchain
+          xcode-select -p
+
+      - name: Install build dependencies
+        script: |
+          set -euo pipefail
+          brew install xcodegen zstd glslang
+          python3 -m pip install --upgrade pip
+          python3 -m pip install \
+            lz4 \
+            "capstone>=5,<6" \
+            fonttools \
+            nsz \
+            zbic \
+            google-api-python-client \
+            google-auth \
+            "backports.zstd; python_version < '3.14'"
+
+      - name: Verify Link's Awakening No-BC profile
+        script: |
+          set -euo pipefail
+          PROFILE="dm/games/$GAME_TITLE_ID"
+          test -f "$PROFILE/game.tsv"
+          test -f "$PROFILE/patches.py"
+          grep -q '^title_id[[:space:]]*01006BB00C6F0000$' "$PROFILE/game.tsv"
+          grep -q '^package[[:space:]]*v131072$' "$PROFILE/game.tsv"
+          grep -q '^ipa[[:space:]]*ZeldaLinksAwakening.ipa$' "$PROFILE/game.tsv"
+          echo "Verified Link's Awakening 1.1.0 (v131072) game profile."
+
+      - name: Download base game, update and prod.keys from Google Drive
+        script: |
+          set -euo pipefail
+          : "${LINK_AWAKENING_BASE_URL:?Add LINK_AWAKENING_BASE_URL to the nxnative-link-awakening environment group}"
+          : "${LINK_AWAKENING_UPDATE_URL:?Add LINK_AWAKENING_UPDATE_URL to the nxnative-link-awakening environment group}"
+          : "${LINK_AWAKENING_KEYS_URL:?Add LINK_AWAKENING_KEYS_URL to the nxnative-link-awakening environment group}"
+          : "${GDRIVE_SERVICE_ACCOUNT_JSON:?Add GDRIVE_SERVICE_ACCOUNT_JSON to the nxnative-link-awakening environment group}"
+
+          mkdir -p "$CM_BUILD_DIR/game-input" "$CM_BUILD_DIR/game-keys"
+          export GOOGLE_APPLICATION_CREDENTIALS="$CM_BUILD_DIR/gdrive-service-account.json"
+          printf '%s' "$GDRIVE_SERVICE_ACCOUNT_JSON" > "$GOOGLE_APPLICATION_CREDENTIALS"
+          chmod 600 "$GOOGLE_APPLICATION_CREDENTIALS"
+
+          python3 - <<'PY'
+          import os, re
+          from pathlib import Path
+          from urllib.parse import urlparse, parse_qs
+          from google.oauth2 import service_account
+          from googleapiclient.discovery import build
+          from googleapiclient.http import MediaIoBaseDownload
+
+          scopes = ["https://www.googleapis.com/auth/drive.readonly"]
+          credentials = service_account.Credentials.from_service_account_file(
+              os.environ["GOOGLE_APPLICATION_CREDENTIALS"], scopes=scopes
+          )
+          drive = build("drive", "v3", credentials=credentials, cache_discovery=False)
+
+          def get_id(value):
+              value = value.strip()
+              parsed = urlparse(value)
+              ids = parse_qs(parsed.query).get("id", [])
+              if ids:
+                  return ids[0]
+              match = re.search(r"/file/d/([A-Za-z0-9_-]+)", value)
+              if match:
+                  return match.group(1)
+              if re.fullmatch(r"[A-Za-z0-9_-]{10,}", value):
+                  return value
+              raise ValueError("Could not parse a Google Drive file ID from configured URL")
+
+          def download(url, target):
+              file_id = get_id(url)
+              meta = drive.files().get(
+                  fileId=file_id, fields="id,name,size,capabilities(canDownload)",
+                  supportsAllDrives=True
+              ).execute()
+              if meta.get("capabilities", {}).get("canDownload") is False:
+                  raise RuntimeError(f"Google Drive denies download for {meta.get('name', file_id)}")
+              target = Path(target)
+              request = drive.files().get_media(fileId=file_id, supportsAllDrives=True)
+              with target.open("wb") as output:
+                  transfer = MediaIoBaseDownload(output, request, chunksize=64 * 1024 * 1024)
+                  done = False
+                  while not done:
+                      status, done = transfer.next_chunk(num_retries=5)
+                      if status:
+                          print(f"{target.name}: {int(status.progress() * 100)}%")
+              if not target.is_file() or target.stat().st_size == 0:
+                  raise RuntimeError(f"Downloaded file is empty: {target}")
+              print(f"Downloaded {meta.get('name', target.name)} ({target.stat().st_size} bytes)")
+
+          root = Path(os.environ["CM_BUILD_DIR"])
+          download(os.environ["LINK_AWAKENING_BASE_URL"], root / "game-input" / "base.nsp")
+          download(os.environ["LINK_AWAKENING_UPDATE_URL"], root / "game-input" / "update.nsp")
+          download(os.environ["LINK_AWAKENING_KEYS_URL"], root / "game-keys" / "prod.keys")
+          PY
+
+      - name: Configure No-BC ASTC 4x4 only
+        script: |
+          set -euo pipefail
+          printf 'DM_NO_BC_ASTC=%s\n' "$NO_BC_ASTC" > "$CM_BUILD_DIR/no-bc-env.txt"
+          cat "$CM_BUILD_DIR/no-bc-env.txt"
+
+      - name: Build unsigned iOS IPA from original source
+        script: |
+          set -euo pipefail
+          mkdir -p "$CM_BUILD_DIR/build/ios"
+          python3 scripts/build_ipa_from_nsp.py \
+            "$CM_BUILD_DIR/game-input" \
+            -k "$CM_BUILD_DIR/game-keys/prod.keys" \
+            --title-id "$GAME_TITLE_ID" \
+            --package "$GAME_PACKAGE" \
+            --platform ios \
+            --keep-extracted \
+            --env-file "$CM_BUILD_DIR/no-bc-env.txt" \
+            -o "$CM_BUILD_DIR/build/ios/ZeldaLinksAwakening.ipa"
+
+      - name: Verify IPA and package ZIP artifact
+        script: |
+          set -euo pipefail
+          IPA="$CM_BUILD_DIR/build/ios/ZeldaLinksAwakening.ipa"
+          ZIP="$CM_BUILD_DIR/build/ios/ZeldaLinksAwakening-NoBC-IPA.zip"
+          test -s "$IPA"
+          ls -lh "$IPA"
+          cd "$CM_BUILD_DIR/build/ios"
+          rm -f "$(basename "$ZIP")"
+          zip -0 -q -X "$(basename "$ZIP")" "$(basename "$IPA")"
+          test -s "$ZIP"
+          unzip -tq "$ZIP"
+          echo "ZIP artifact ready:"
+          ls -lh "$ZIP"
+          unzip -l "$ZIP"
+
+    artifacts:
+      - build/ios/ZeldaLinksAwakening-NoBC-IPA.zip
