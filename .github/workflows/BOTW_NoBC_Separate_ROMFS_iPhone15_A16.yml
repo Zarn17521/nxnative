@@ -27,7 +27,7 @@ jobs:
           submodules: recursive
           persist-credentials: false
 
-      - name: Verify No-BC BOTW profile
+      - name: Verify No-BC profile and prepare Xcode 27.2
         shell: bash
         run: |
           set -euo pipefail
@@ -37,17 +37,10 @@ jobs:
           grep -q '^package[[:space:]]*v1114112$' "dm/games/$GAME/game.tsv"
           grep -q 'cd57b23fa4bbad65803d9788c01821ee' "dm/games/$GAME/patches.py"
           grep -q '^ipa[[:space:]]*ZeldaBreathOfTheWild.ipa$' "dm/games/$GAME/game.tsv"
-          # Guard the actual No-BC implementation: BC1/2/3 must transcode to ASTC 4x4.
           grep -q 'BC1, BC2 and BC3 are stored as ASTC 4x4' dm/gfx/nvn/nvn_mtl.m
           grep -q 'MTLPixelFormatASTC_4x4_LDR' dm/gfx/nvn/nvn_mtl.m
           test -f dm/gfx/tex/bc2astc_core.h
           test -f dm/gfx/tex/bc2astc_body.inc
-          echo "No-BC BOTW 1.9.0 profile verified; ASTC 4x4 transcoder sources present."
-
-      - name: Check required secrets
-        shell: bash
-        run: |
-          set -euo pipefail
           test -n "$BASE_URL"
           test -n "$UPDATE_URL"
           test -n "$GDRIVE_SERVICE_ACCOUNT_JSON"
@@ -55,22 +48,18 @@ jobs:
             echo "Missing required GitHub Secret: PROD_KEYS_B64" >&2
             exit 1
           }
-
-      - name: Select Xcode 27.2
-        shell: bash
-        run: |
-          set -euo pipefail
           sudo xcode-select -s "$DEVELOPER_DIR"
           xcodebuild -version
-
-      - name: Install Metal Toolchain
-        shell: bash
-        run: xcodebuild -downloadComponent MetalToolchain
-
+          xcodebuild -downloadComponent MetalToolchain
+          echo "No-BC BOTW 1.9.0 profile and ASTC 4x4 sources verified."
       - name: Install build dependencies
         shell: bash
         run: |
           set -euo pipefail
+          for dir in "$HOME/Library/Developer/Xcode/DerivedData" "$HOME/Library/Caches/Homebrew" "$HOME/Library/Logs/Homebrew"; do
+            if [ -d "$dir" ]; then find "$dir" -mindepth 1 -maxdepth 1 -exec rm -rf {} +; fi
+          done
+          brew cleanup -s || true
           brew install xcodegen zstd glslang
           python3 -m venv "$RUNNER_TEMP/nx-venv"
           source "$RUNNER_TEMP/nx-venv/bin/activate"
@@ -173,41 +162,12 @@ jobs:
           print(f"prod.keys loaded from GitHub Secret ({keys_path.stat().st_size} bytes).")
           PY
 
-      - name: Configure No-BC iPhone 15 A16 settings
-        shell: bash
-        run: |
-          set -euo pipefail
           cat > "$RUNNER_TEMP/botw-env.txt" <<'EOF'
-          # No-BC: transcode eligible BC1/BC2/BC3 4x4 blocks to ASTC 4x4.
-          # BC4/BC5/BC6H/BC7 and unsupported texture paths retain the decoder fallback.
+          # No-BC: eligible BC1/BC2/BC3 4x4 textures are transcoded to ASTC 4x4.
           DM_NO_BC_ASTC=all
           EOF
           grep -qx 'DM_NO_BC_ASTC=all' "$RUNNER_TEMP/botw-env.txt"
-          cat "$RUNNER_TEMP/botw-env.txt"
-          echo "ASTC mode: 4x4 for eligible BC1/BC2/BC3 textures."
-          echo "HDR is not forced; choose it in the launcher settings."
-
-      - name: Free Runner Disk Space
-        shell: bash
-        run: |
-          set -euo pipefail
-          echo "========== DISK BEFORE CLEANUP =========="
-          df -h /
-
-          # Remove rebuildable Xcode and Homebrew caches only.
-          for dir in \
-            "$HOME/Library/Developer/Xcode/DerivedData" \
-            "$HOME/Library/Caches/Homebrew" \
-            "$HOME/Library/Logs/Homebrew" \
-            "$HOME/Library/Developer/Xcode/iOS Device Logs"; do
-            if [ -d "$dir" ]; then
-              find "$dir" -mindepth 1 -maxdepth 1 -exec rm -rf {} +
-            fi
-          done
-          brew cleanup -s || true
-
-          echo "========== DISK AFTER CLEANUP =========="
-          df -h /
+          echo "No-BC ASTC 4x4 configured."
 
       - name: Build BOTW IPA from No-BC branch
         shell: bash
@@ -227,18 +187,6 @@ jobs:
             --keep-extracted \
             --env-file "$RUNNER_TEMP/botw-env.txt" \
             --out "$RUNNER_TEMP/build/ios/BOTW-Shell.ipa"
-
-      - name: Free BOTW input space and check disk before verification
-        shell: bash
-        run: |
-          set -euo pipefail
-          # The IPA is already built, so source archives and build-only tools are no longer needed.
-          rm -f "$RUNNER_TEMP/botw-input/base.nsp" "$RUNNER_TEMP/botw-input/update.nsp"
-          rm -rf "$RUNNER_TEMP/botw-keys" "$RUNNER_TEMP/nx-venv"
-
-          echo "========== DISK BEFORE IPA VERIFICATION =========="
-          df -h /
-          df -Pk "$RUNNER_TEMP"
 
       - name: Upload BOTW Shell IPA artifact only
         uses: actions/upload-artifact@v4
