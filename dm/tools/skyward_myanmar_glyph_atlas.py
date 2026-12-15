@@ -62,32 +62,58 @@ def rasterize(mapping_path: Path, font_path: Path, atlas_dir: Path,
     sheets_needed = (len(entries) + cells_per_sheet - 1) // cells_per_sheet
     selected_font_size = None
     font = None
-    for candidate_size in range(font_size, 15, -1):
+    last_fit_diagnostics = None
+    # Some compact game fonts use cells much smaller than the primary subtitle
+    # font. Search a conservative readable range and retain the exact limiting
+    # cluster dimensions in the private CI log when no common size fits.
+    for candidate_size in range(font_size, 7, -1):
         candidate_font = ImageFont.truetype(
             str(font_path), candidate_size * supersample,
             layout_engine=ImageFont.Layout.RAQM,
         )
         fits = True
-        for entry in entries:
+        max_width = max_height = 0
+        worst = None
+        for entry_index, entry in enumerate(entries):
             cluster = entry.get("cluster")
             if not isinstance(cluster, str) or not cluster:
                 raise ValueError("invalid PUA cluster entry")
             left, top, right, bottom = candidate_font.getbbox(
                 cluster, anchor="ls", direction="ltr", language="my"
             )
+            width, height = max(0, right - left), max(0, bottom - top)
+            max_width, max_height = max(max_width, width), max(max_height, height)
             x_draw = max(0, -left)
             y_top = baseline * supersample + top
             y_bottom = baseline * supersample + bottom
             if (x_draw + right > cell_width * supersample
                     or y_top < 0 or y_bottom > cell_height * supersample):
                 fits = False
-                break
+                if worst is None or width * height > worst["area"]:
+                    worst = {
+                        "entry_index": entry_index,
+                        "width_px": round(width / supersample, 2),
+                        "height_px": round(height / supersample, 2),
+                        "cell_width_px": cell_width,
+                        "cell_height_px": cell_height,
+                        "baseline_px": baseline,
+                        "area": width * height,
+                    }
+        last_fit_diagnostics = {
+            "candidate_size_px": candidate_size,
+            "max_cluster_width_px": round(max_width / supersample, 2),
+            "max_cluster_height_px": round(max_height / supersample, 2),
+            "worst_cluster": worst,
+        }
         if fits:
             selected_font_size = candidate_size
             font = candidate_font
             break
     if font is None:
-        raise ValueError("no Myanmar font size fits every glyph in the target TGLP cell")
+        raise ValueError(
+            "no Myanmar font size >=8 px fits every glyph in target TGLP cell; "
+            + json.dumps(last_fit_diagnostics, ensure_ascii=False)
+        )
     atlas_dir.mkdir(parents=True, exist_ok=True)
     metric_rows = []
     empty = clipped = metric_range_errors = 0
