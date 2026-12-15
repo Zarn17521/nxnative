@@ -16,7 +16,6 @@ jobs:
       GAME: "01007EF00011E000"
       BASE_URL: ${{ secrets.BOTW_BASE_URL }}
       UPDATE_URL: ${{ secrets.BOTW_UPDATE_URL }}
-      KEYS_URL: ${{ secrets.BOTW_KEYS_URL }}
       GDRIVE_SERVICE_ACCOUNT_JSON: ${{ secrets.GDRIVE_SERVICE_ACCOUNT_JSON }}
       PROD_KEYS_B64: ${{ secrets.PROD_KEYS_B64 }}
 
@@ -47,10 +46,10 @@ jobs:
           test -n "$BASE_URL"
           test -n "$UPDATE_URL"
           test -n "$GDRIVE_SERVICE_ACCOUNT_JSON"
-          if [[ -z "$KEYS_URL" && -z "$PROD_KEYS_B64" ]]; then
-            echo "Set BOTW_KEYS_URL or PROD_KEYS_B64." >&2
+          test -n "$PROD_KEYS_B64" || {
+            echo "Missing required GitHub Secret: PROD_KEYS_B64" >&2
             exit 1
-          fi
+          }
 
       - name: Select Xcode 27.2
         shell: bash
@@ -81,7 +80,7 @@ jobs:
             google-auth \
             "backports.zstd; python_version < '3.14'"
 
-      - name: Download BOTW base, update and prod.keys using Drive service account
+      - name: Download BOTW base and update via Google Drive service account; load prod.keys from GitHub Secret
         shell: bash
         run: |
           set -euo pipefail
@@ -150,51 +149,23 @@ jobs:
           download(os.environ["BASE_URL"], out / "base.nsp")
           download(os.environ["UPDATE_URL"], out / "update.nsp")
 
-          keys_b64 = os.environ.get("PROD_KEYS_B64", "").strip()
-          keys_url = os.environ.get("KEYS_URL", "").strip()
+          keys_b64 = os.environ["PROD_KEYS_B64"].strip()
           keys_path = Path(os.environ["RUNNER_TEMP"]) / "botw-keys" / "prod.keys"
-
-          # Prefer BOTW_KEYS_URL (downloaded through the Drive service account).
-          # PROD_KEYS_B64 is only a fallback because its current secret may not be base64.
-          if keys_url:
-              try:
-                  download(keys_url, keys_path)
-                  print("prod.keys downloaded from BOTW_KEYS_URL.")
-              except Exception as drive_error:
-                  print(f"BOTW_KEYS_URL download failed ({type(drive_error).__name__}); trying PROD_KEYS_B64 fallback.")
-                  if not keys_b64:
-                      raise
-                  compact = re.sub(r"\\s+", "", keys_b64)
-                  if compact.startswith("data:") and "," in compact:
-                      compact = compact.split(",", 1)[1]
-                  try:
-                      decoded = base64.b64decode(compact, validate=True)
-                  except Exception as exc:
-                      raise RuntimeError(
-                          "BOTW_KEYS_URL download failed and PROD_KEYS_B64 is not valid base64. "
-                          "Fix BOTW_KEYS_URL sharing or replace PROD_KEYS_B64 with base64 of the raw prod.keys file."
-                      ) from exc
-                  if not decoded:
-                      raise RuntimeError("PROD_KEYS_B64 decoded to an empty file")
-                  keys_path.write_bytes(decoded)
-                  print("prod.keys loaded from PROD_KEYS_B64 fallback.")
-          elif keys_b64:
-              compact = re.sub(r"\\s+", "", keys_b64)
-              if compact.startswith("data:") and "," in compact:
-                  compact = compact.split(",", 1)[1]
-              try:
-                  decoded = base64.b64decode(compact, validate=True)
-              except Exception as exc:
-                  raise RuntimeError(
-                      "PROD_KEYS_B64 is not valid base64. Set BOTW_KEYS_URL or replace PROD_KEYS_B64 "
-                      "with base64 of the raw prod.keys file."
-                  ) from exc
-              if not decoded:
-                  raise RuntimeError("PROD_KEYS_B64 decoded to an empty file")
-              keys_path.write_bytes(decoded)
-              print("prod.keys loaded from PROD_KEYS_B64.")
-          else:
-              sys.exit("No prod.keys source configured.")
+          compact = re.sub(r"\\s+", "", keys_b64)
+          if compact.startswith("data:") and "," in compact:
+              compact = compact.split(",", 1)[1]
+          try:
+              decoded = base64.b64decode(compact, validate=True)
+          except Exception as exc:
+              raise RuntimeError(
+                  "PROD_KEYS_B64 must contain valid base64 of the raw prod.keys file."
+              ) from exc
+          if not decoded:
+              raise RuntimeError("PROD_KEYS_B64 decoded to an empty file")
+          keys_path.write_bytes(decoded)
+          if keys_path.stat().st_size < 1024:
+              raise RuntimeError("Decoded prod.keys is unexpectedly small; check PROD_KEYS_B64.")
+          print(f"prod.keys loaded from GitHub Secret ({keys_path.stat().st_size} bytes).")
           PY
 
       - name: Configure No-BC iPhone 15 A16 settings
