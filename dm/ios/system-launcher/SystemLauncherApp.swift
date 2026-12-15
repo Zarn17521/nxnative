@@ -164,7 +164,7 @@ private struct SystemLauncherView: View {
             } else {
                 VStack(alignment: .leading, spacing: 10) {
                     Text("SELECTED FILES").font(.system(size: 10, weight: .bold)).tracking(1.5).foregroundStyle(.cyan)
-                    ForEach(Array(imported.enumerated()), id: \.offset) { _, file in status(file, "Selected", "doc") }
+                    ForEach(Array(imported.enumerated()), id: \.offset) { item in status(item.element, "Selected", "doc") }
                 }.padding(14).background(panel, in: RoundedRectangle(cornerRadius: 16))
             }
         }
