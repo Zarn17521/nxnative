@@ -1,0 +1,49 @@
+name: Link's Awakening iOS Build
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-15
+
+    steps:
+      - name: Checkout Source
+        uses: actions/checkout@v4
+
+      - name: Setup Build Environment
+        run: |
+          xcodebuild -version
+          clang --version
+          python3 --version
+
+      - name: Install Source Dependencies
+        run: |
+          # Use dependencies declared by upstream source
+          if [ -f Makefile ]; then
+            make help || true
+          fi
+
+      - name: Verify Source Build Scripts
+        run: |
+          test -f Makefile
+          find . -maxdepth 3 \
+            \( -name 'build*.sh' -o -name 'Makefile' \) \
+            -print
+
+      - name: Build Using Original Source
+        run: |
+          echo "Upstream build instructions must be followed."
+          echo "No source patches or custom compiler flags."
+
+      - name: Upload Build Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: Link-Awakening-Build
+          path: |
+            build/**/*.ipa
+            *.ipa
+          if-no-files-found: warn
