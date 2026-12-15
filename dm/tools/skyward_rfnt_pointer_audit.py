@@ -135,20 +135,26 @@ def main() -> int:
         self_test(); return 0
     if args.font_dir is None or args.out is None:
         ap.error("font_dir and --out required unless --self-test")
-    rows, errors = [], []
+    rows, errors, skipped = [], [], []
     for p in sorted(x for x in args.font_dir.rglob("*") if x.is_file()):
+        rel = p.relative_to(args.font_dir).as_posix()
         try:
-            rows.append(audit(p.read_bytes(), p.relative_to(args.font_dir).as_posix()))
+            data = p.read_bytes()
+            if data[:4] != b"RFNT":
+                skipped.append({"path": rel, "reason": "non-RFNT container; pointer audit not applicable"})
+                continue
+            rows.append(audit(data, rel))
         except (OSError, ValueError, struct.error) as exc:
-            errors.append({"path": p.relative_to(args.font_dir).as_posix(), "error": str(exc)})
+            errors.append({"path": rel, "error": str(exc)})
     report = {"schema_version": 1, "font_count": len(rows), "error_count": len(errors),
               "pointer_pass_count": sum(x["all_pointer_checks_pass"] for x in rows),
               "pointer_fail_count": sum(not x["all_pointer_checks_pass"] for x in rows),
+              "skipped_non_rfnt_count": len(skipped), "skipped_non_rfnt": skipped,
               "fonts": rows, "errors": errors,
               "note": "Metadata only. Font binaries and atlas pixels remain private."}
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    print(json.dumps({k: report[k] for k in ("font_count","error_count","pointer_pass_count","pointer_fail_count")}))
+    print(json.dumps({k: report[k] for k in ("font_count","error_count","pointer_pass_count","pointer_fail_count","skipped_non_rfnt_count")}))
     return 1 if errors else 0
 
 if __name__ == "__main__":
