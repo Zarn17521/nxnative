@@ -209,8 +209,19 @@ def inspect_font(data: bytes, path: str = "") -> dict:
                     "has_width_metrics": has_width(glyph),
                 })
 
+    pua_mappings = [
+        {
+            "codepoint": f"U+{codepoint:04X}",
+            "glyph_index": glyph,
+            "has_width_metrics": has_width(glyph),
+        }
+        for codepoint, glyph in sorted(mappings.items())
+        if 0xE000 <= codepoint <= 0xF8FF
+    ]
+
     return {
         "path": path,
+        "pua_mappings": pua_mappings,
         "size": len(data),
         "version": f"{version >> 8}.{version & 0xff:02x}",
         "encoding_code": encoding,
