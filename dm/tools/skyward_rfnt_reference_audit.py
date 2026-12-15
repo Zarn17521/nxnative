@@ -26,6 +26,10 @@ def audit(layout_report: dict, direct_report: dict, nested_manifest: Path) -> di
             candidates.append(row.get("path", ""))
     candidates.extend(nested)
     candidates = sorted(set(x for x in candidates if isinstance(x, str) and x))
+
+    def basename(path: str) -> str:
+        return norm(path).split("::")[-1].rsplit("/", 1)[-1]
+
     refs = layout_report.get("font_references", [])
     results = []
     for ref in refs:
@@ -33,43 +37,94 @@ def audit(layout_report: dict, direct_report: dict, nested_manifest: Path) -> di
         source = ref.get("source_file", "")
         target = norm(reference)
         exact = [x for x in candidates if norm(x) == target or norm(x).endswith("/" + target)]
-        if not exact:
-            base = target.rsplit("/", 1)[-1]
-            exact = [x for x in candidates
-                     if norm(x).split("::")[-1].rsplit("/", 1)[-1] == base]
+        resolution = "EXACT_PATH"
+        if not exact and "::" in source:
+            # BRLYT resources in an archive can resolve to a sibling font in
+            # that same archive. Never match a same-named font in another locale.
+            archive = source.split("::", 1)[0]
+            local = [x for x in candidates
+                     if "::" in x and x.split("::", 1)[0] == archive
+                     and basename(x) == target.rsplit("/", 1)[-1]]
+            if local:
+                exact, resolution = local, "SAME_ARCHIVE"
+        if not exact and "/" not in target and target.endswith(".brfnt"):
+            # Skyward Sword HD is scanned from the US English RomFS. Prefer
+            # that locale's font over same-basename assets in other locales.
+            us_locale = f"us/font/en_us/{target}"
+            exact = [x for x in candidates if norm(x) == us_locale]
+            if exact:
+                resolution = "US_ENGLISH_LOCALE"
+            else:
+                global_font = f"font/{target}"
+                exact = [x for x in candidates if norm(x) == global_font]
+                if exact:
+                    resolution = "GLOBAL_ENGLISH_FONT"
+        if not exact and target.endswith(".brfna"):
+            # BRFNA is a distinct Nintendo bitmap-font container, not RFNT.
+            # Report it separately instead of incorrectly treating it as a
+            # missing RFNT or silently aliasing a differently named asset.
+            brfna_candidates = [x for x in candidates if x.lower().endswith(".brfna")]
+            results.append({
+                "layout_source": source,
+                "font_reference": reference,
+                "match_count": 0,
+                "matched_sources": [],
+                "candidate_brfna_assets": brfna_candidates,
+                "status": "SEPARATE_FORMAT",
+                "resolution": "BRFNA_REQUIRES_INDEPENDENT_NAME_AND_FORMAT_AUDIT",
+            })
+            continue
+        if not exact and "/" not in target:
+            # Keep a unique basename fallback for common archive-loaded fonts
+            # such as MenuOptions.arc::font/normal_01.brfnt.
+            by_name = [x for x in candidates if basename(x) == target]
+            if len(by_name) == 1:
+                exact, resolution = by_name, "UNIQUE_BASENAME"
+            elif len(by_name) > 1:
+                exact, resolution = by_name, "AMBIGUOUS_BASENAME"
         results.append({
             "layout_source": source,
             "font_reference": reference,
             "match_count": len(exact),
             "matched_sources": exact[:20],
             "status": "MATCH" if len(exact) == 1 else ("AMBIGUOUS" if exact else "UNMATCHED"),
+            "resolution": resolution if exact else "NO_SUPPORTED_CANDIDATE",
         })
     counts = {key: sum(row["status"] == key for row in results)
-              for key in ("MATCH", "AMBIGUOUS", "UNMATCHED")}
+              for key in ("MATCH", "AMBIGUOUS", "UNMATCHED", "SEPARATE_FORMAT")}
     return {
-        "schema_version": 1,
+        "schema_version": 2,
         "reference_count": len(results),
         "candidate_font_count": len(candidates),
         "counts": counts,
         "references": results,
-        "note": "Paths and match counts only; no font bytes, glyph data, or text strings are included.",
+        "note": "US English locale-aware RFNT matching. BRFNA references are reported separately and are not treated as RFNT replacements.",
     }
-
 
 def self_test():
     layout = {"font_references": [
-        {"source_file": "layout.bflyt", "font_reference": "US/Font/en_US/main.brfnt"},
-        {"source_file": "other.bflyt", "font_reference": "missing.brfnt"},
+        {"source_file": "Layout/DoButton.arc::blyt/a.brlyt", "font_reference": "normal_00.brfnt"},
+        {"source_file": "Layout/MenuOptions.arc::blyt/b.brlyt", "font_reference": "normal_00.brfnt"},
+        {"source_file": "SKB/sofkeybd.arc::blyt/k.brlyt", "font_reference": "WiiBitmapFontType1.brfna"},
+        {"source_file": "Layout/EndRoll.arc::blyt/e.brlyt", "font_reference": "normal_01_en.brfnt"},
     ]}
-    direct = {"files": [{"path": "US/Font/en_US/main.brfnt", "kind": "font_candidate"}]}
+    direct = {"files": [
+        {"path": "US/Font/en_US/normal_00.brfnt", "kind": "font_candidate"},
+        {"path": "Font/normal_00_en.brfnt", "kind": "font_candidate"},
+        {"path": "SKB/wbf1.brfna", "kind": "font_candidate"},
+    ]}
     import tempfile
     with tempfile.TemporaryDirectory() as tmp:
         manifest = Path(tmp) / "manifest.jsonl"
-        manifest.write_text("", encoding="utf-8")
+        manifest.write_text(json.dumps({"source_file": "Layout/MenuOptions.arc::font/normal_00.brfnt"}) + "\n",
+                            encoding="utf-8")
         result = audit(layout, direct, manifest)
-    assert result["counts"] == {"MATCH": 1, "AMBIGUOUS": 0, "UNMATCHED": 1}
+    statuses = [row["status"] for row in result["references"]]
+    assert statuses == ["MATCH", "MATCH", "SEPARATE_FORMAT", "UNMATCHED"], (statuses, result)
+    assert result["references"][0]["resolution"] == "US_ENGLISH_LOCALE"
+    assert result["references"][1]["resolution"] == "SAME_ARCHIVE"
+    assert result["counts"]["SEPARATE_FORMAT"] == 1
     print("RFNT_REFERENCE_AUDIT_SELF_TEST=PASS")
-
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
