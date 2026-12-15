@@ -458,6 +458,7 @@ jobs:
           import romfs
           from skyward_rfnt_myanmar_coverage import inspect_font
           from skyward_rfnt_pointer_audit import audit
+          from skyward_u8_rebuild import unwrap, parse_u8
           root = Path(os.environ["RUNNER_TEMP"])
           image_path = root / "private-localized" / "RomFS.img"
           image = romfs.Image(image_path)
@@ -479,17 +480,30 @@ jobs:
               )
           if apply_report.get("translated_msbt_count", 0) < 1:
               raise SystemExit("no translated MSBT files were applied")
-          targets = [
-              "Font/normal_00_en.brfnt",
-              "US/Font/en_US/normal_00.brfnt",
-              "US/Font/en_US/special_00.brfnt",
-          ]
+
+          def read_font_from_romfs(source_file):
+              if "::" not in source_file:
+                  with romfs.open(str(image_path) + "/" + source_file, "rb") as stream:
+                      return stream.read()
+              archive_path, member_path = source_file.split("::", 1)
+              with romfs.open(str(image_path) + "/" + archive_path, "rb") as stream:
+                  archive_blob = stream.read()
+              archive_raw, _ = unwrap(archive_blob)
+              members = parse_u8(archive_raw)
+              if member_path not in members:
+                  raise SystemExit(f"nested RFNT missing after RomFS rebuild: {source_file}")
+              return members[member_path]
+
           fonts = []
-          for guest_path in targets:
-              with romfs.open(str(image_path) + "/" + guest_path, "rb") as stream:
-                  data = stream.read()
-              meta = inspect_font(data, guest_path)
-              pointers = audit(data, guest_path)
+          for font_row in font_rows:
+              source_file = font_row.get("romfs_path")
+              if not isinstance(source_file, str) or not source_file:
+                  raise SystemExit("font set row is missing romfs_path")
+              data = read_font_from_romfs(source_file)
+              if not data.startswith(b"RFNT"):
+                  raise SystemExit(f"rebuilt font is not RFNT after RomFS read-back: {source_file}")
+              meta = inspect_font(data, source_file)
+              pointers = audit(data, source_file)
               pua_sections = [
                   row for row in meta.get("cmap_sections", [])
                   if row.get("code_begin") == "U+E000"
@@ -497,20 +511,25 @@ jobs:
               ]
               pua_count = sum(row.get("entry_count", 0) for row in pua_sections)
               if pua_count != font_set["pua_cluster_count"]:
-                  raise SystemExit(f"PUA CMAP read-back mismatch: {guest_path}")
-              if not pointers.get("all_pointer_checks_pass") or meta.get("invalid_glyph_index_count") != 0:
-                  raise SystemExit(f"RFNT pointer/glyph audit failed: {guest_path}")
+                  raise SystemExit(f"PUA CMAP read-back mismatch: {source_file}")
+              if (not pointers.get("all_pointer_checks_pass")
+                      or meta.get("invalid_glyph_index_count") != 0
+                      or not all(value is True for value in meta["glyph_atlas"]["validation"].values())):
+                  raise SystemExit(f"RFNT pointer/glyph/atlas audit failed: {source_file}")
               fonts.append({
-                  "path": guest_path,
+                  "path": source_file,
                   "bytes": len(data),
                   "sheet_count": meta["glyph_atlas"]["sheet_count"],
                   "glyph_capacity": meta["glyph_atlas"]["glyph_capacity"],
                   "pua_mapping_count": pua_count,
                   "pointer_checks_pass": pointers["all_pointer_checks_pass"],
                   "invalid_glyph_index_count": meta["invalid_glyph_index_count"],
+                  "readback_scope": "nested_archive" if "::" in source_file else "direct_romfs",
               })
+          if len(fonts) != font_count:
+              raise SystemExit(f"final RFNT read-back count mismatch: expected={font_count}, got={len(fonts)}")
           report = {
-              "schema_version": 1,
+              "schema_version": 2,
               "status": "PASS",
               "romfs_bytes": image_path.stat().st_size,
               "romfs_entry_count": image.count,
@@ -519,7 +538,7 @@ jobs:
               "pua_cluster_count": font_set["pua_cluster_count"],
               "fonts": fonts,
               "private_output_only": True,
-              "note": "Localized RomFS remains private. Structural read-back does not prove in-game PUA rendering."
+              "note": "All direct and nested localized RFNTs were read back from the rebuilt RomFS. Structural read-back does not prove in-game PUA rendering."
           }
           (root / "skyward-myanmar-final-romfs-validation.json").write_text(
               json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
