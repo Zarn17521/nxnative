@@ -1,0 +1,30 @@
+name: NxNativeSystemLauncher
+options:
+  deploymentTarget:
+    iOS: "17.0"
+targets:
+  NxNativeSystemLauncher:
+    type: application
+    platform: iOS
+    sources:
+      - SystemLauncherApp.swift
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: org.nxnative.systemlauncher
+        PRODUCT_NAME: NxNativeSystemLauncher
+        INFOPLIST_KEY_CFBundleDisplayName: NxNative
+        INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.games
+        INFOPLIST_KEY_UIFileSharingEnabled: YES
+        INFOPLIST_KEY_LSSupportsOpeningDocumentsInPlace: YES
+        GENERATE_INFOPLIST_FILE: YES
+        IPHONEOS_DEPLOYMENT_TARGET: "17.0"
+        SWIFT_VERSION: "5.0"
+        TARGETED_DEVICE_FAMILY: "1,2"
+        CODE_SIGNING_ALLOWED: NO
+schemes:
+  NxNativeSystemLauncher:
+    build:
+      targets:
+        NxNativeSystemLauncher: all
+    run:
+      config: Release
