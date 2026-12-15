@@ -1,0 +1,178 @@
+#!/usr/bin/env python3
+"""Offline private-runner probe of rebuilt BRFNT PUA -> CWDH -> TGLP -> GX I4."""
+from __future__ import annotations
+import argparse, json, struct, sys
+from pathlib import Path
+from PIL import Image
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+from skyward_rfnt_myanmar_coverage import inspect_font
+from skyward_rfnt_synthetic_writer_probe import decode_i4_tiles
+
+PROBES = (("First", 0xE000), ("Middle", 0xE11C), ("Last", 0xE239))
+EXPECTED_FONTS = 6
+
+
+def sections(data):
+    if len(data) < 16 or data[:4] != b"RFNT":
+        raise ValueError("invalid RFNT header")
+    endian = ">" if data[4:6] == b"\xfe\xff" else "<" if data[4:6] == b"\xff\xfe" else None
+    if endian is None:
+        raise ValueError("invalid RFNT BOM")
+    _, _, _, total, header_size, count = struct.unpack_from(endian + "4sHHIHH", data)
+    if total != len(data) or not 16 <= header_size <= len(data):
+        raise ValueError("RFNT bounds mismatch")
+    result, pos = [], header_size
+    for i in range(count):
+        if pos + 8 > len(data):
+            raise ValueError("truncated section header")
+        tag, size = struct.unpack_from(endian + "4sI", data, pos)
+        if size < 8 or pos + size > len(data):
+            raise ValueError("invalid section size")
+        result.append((tag.decode("ascii", "replace"), pos, size))
+        pos += size
+    if pos != len(data):
+        raise ValueError("section table/file size mismatch")
+    return endian, result
+
+
+def cwdh_metric(data, glyph):
+    endian, rows = sections(data)
+    found = []
+    for tag, pos, size in rows:
+        if tag != "CWDH":
+            continue
+        if size < 16:
+            raise ValueError("truncated CWDH")
+        first, last = struct.unpack_from(endian + "HH", data, pos + 8)
+        if last < first or 16 + (last - first + 1) * 3 > size:
+            raise ValueError("CWDH range exceeds section")
+        if first <= glyph <= last:
+            left, gw, advance = struct.unpack_from(endian + "bBB", data, pos + 16 + (glyph-first)*3)
+            found.append({"left": left, "glyph_width": gw, "char_width": advance})
+    if len(found) != 1:
+        raise ValueError(f"glyph {glyph}: expected one CWDH metric, got {len(found)}")
+    return found[0]
+
+
+def decode_sheet(blob, width, height):
+    if width <= 0 or height <= 0 or width % 8 or height % 8:
+        raise ValueError("I4 sheet dimensions must be multiples of 8")
+    across = width // 8
+    tiles = decode_i4_tiles(blob, across * (height // 8))
+    pixels = [[0] * width for _ in range(height)]
+    for i, tile in enumerate(tiles):
+        ox, oy = (i % across) * 8, (i // across) * 8
+        for y in range(8):
+            for x in range(8):
+                pixels[oy+y][ox+x] = tile[y][x]
+    return pixels
+
+
+def probe(path, romfs_path, preview_dir):
+    data = path.read_bytes()
+    meta = inspect_font(data, romfs_path)
+    a = meta["glyph_atlas"]
+    if a["sheet_format_code"] != 0 or a["sheet_format_name"] != "I4":
+        raise ValueError("font atlas is not GX I4")
+    if not all(v is True for v in a["validation"].values()):
+        raise ValueError(f"TGLP geometry invalid: {a['validation']}")
+    start, size, count = a["sheet_data_offset"], a["sheet_size_bytes"], a["sheet_count"]
+    if start + size * count > len(data):
+        raise ValueError("TGLP sheet data outside RFNT")
+    pua = {int(r["codepoint"][2:], 16): r["glyph_index"] for r in meta["pua_mappings"]}
+    base = pua.get(0xE000)
+    cw, ch = a["cell_width"], a["cell_height"]
+    cpr, cpc = a["cells_per_row"], a["cells_per_column"]
+    per_sheet = cpr * cpc
+    if per_sheet <= 0:
+        raise ValueError("invalid TGLP cell capacity")
+    sheets = [decode_sheet(data[start+i*size:start+(i+1)*size], a["sheet_width"], a["sheet_height"])
+              for i in range(count)]
+    results = []
+    for label, cp in PROBES:
+        glyph = pua.get(cp)
+        expected = base + cp - 0xE000 if base is not None else None
+        cmap_ok = glyph is not None and glyph == expected
+        metric, metric_ok, cell, pixel_info = None, False, None, None
+        bounds_ok = ink_ok = False
+        if glyph is not None:
+            metric = cwdh_metric(data, glyph)
+            metric_ok = metric["glyph_width"] > 0 and metric["char_width"] > 0
+            si, local = divmod(glyph, per_sheet)
+            row, col = divmod(local, cpr)
+            x0, y0 = col*cw, row*ch
+            x1, y1 = x0+cw, y0+ch
+            bounds_ok = (si < len(sheets) and row < cpc and col < cpr and
+                         x1 <= a["sheet_width"] and y1 <= a["sheet_height"])
+            cell = {"sheet_index": si, "row": row, "col": col,
+                    "rect": [x0, y0, cw, ch], "in_bounds": bounds_ok}
+            if bounds_ok:
+                vals = [sheets[si][y][x] for y in range(y0, y1) for x in range(x0, x1)]
+                nz, maximum = sum(v > 0 for v in vals), max(vals, default=0)
+                ink_ok = nz > 0
+                name = f"{path.stem}_U+{cp:04X}_{label.lower()}.png"
+                image = Image.new("L", (cw, ch))
+                image.putdata([v*17 for v in vals])
+                image.save(preview_dir / name)
+                pixel_info = {"non_zero_pixels": nz, "max_intensity": maximum,
+                              "has_ink": ink_ok, "preview_png": name}
+        passed = cmap_ok and metric_ok and bounds_ok and ink_ok
+        results.append({"label": label, "codepoint": f"U+{cp:04X}",
+                        "expected_glyph_index": expected, "resolved_glyph_index": glyph,
+                        "cmap_match": cmap_ok, "cwdh": metric, "cwdh_valid": metric_ok,
+                        "tglp": cell, "i4_pixel_check": pixel_info,
+                        "status": "PASS" if passed else "FAIL"})
+    return {"font_file": path.name, "romfs_path": romfs_path, "pua_base_index": base,
+            "probes": results,
+            "status": "PASS" if all(x["status"] == "PASS" for x in results) else "FAIL"}
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("--font-set-dir", type=Path, required=True)
+    ap.add_argument("--output-dir", type=Path, required=True)
+    args = ap.parse_args()
+    previews = args.output_dir / "previews"
+    previews.mkdir(parents=True, exist_ok=True)
+    fonts, errors, passed = [], [], True
+    try:
+        manifest = json.loads((args.font_set_dir / "font-replacements.json").read_text(encoding="utf-8"))
+        entries = manifest.get("fonts", [])
+        if not isinstance(entries, list) or len(entries) != EXPECTED_FONTS:
+            raise ValueError(f"expected {EXPECTED_FONTS} fonts, got {len(entries) if isinstance(entries, list) else 'invalid'}")
+        for entry in entries:
+            rp, source = entry.get("replacement_path"), entry.get("source_file")
+            if not isinstance(rp, str) or not isinstance(source, str):
+                raise ValueError("manifest entry missing replacement_path/source_file")
+            path = Path(rp)
+            if not path.is_absolute():
+                path = args.font_set_dir / path
+            try:
+                item = probe(path, source, previews)
+            except Exception as exc:
+                item = {"font_file": path.name, "romfs_path": source, "status": "FAIL",
+                        "error": f"{type(exc).__name__}: {exc}"}
+                errors.append({"font": str(path), "error": item["error"]})
+            fonts.append(item)
+            passed = passed and item["status"] == "PASS"
+    except Exception as exc:
+        errors.append({"error": f"{type(exc).__name__}: {exc}"})
+        passed = False
+    report = {"schema_version": 1, "probe_range": "U+E000..U+E239",
+              "expected_font_count": EXPECTED_FONTS, "font_count": len(fonts),
+              "probe_count": sum(len(x.get("probes", [])) for x in fonts),
+              "overall_status": "PASS" if passed and len(fonts) == EXPECTED_FONTS else "FAIL",
+              "fonts": fonts, "errors": errors, "private_font_bytes_exported": False,
+              "note": "Offline structure and atlas pixel checks only; runtime font selection/rendering remains unverified."}
+    target = args.output_dir / "rfnt_offline_probe_report.json"
+    target.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    print(json.dumps({"overall_status": report["overall_status"], "font_count": len(fonts),
+                      "probe_count": report["probe_count"], "error_count": len(errors),
+                      "report": str(target)}, ensure_ascii=False))
+    return 0 if report["overall_status"] == "PASS" else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
