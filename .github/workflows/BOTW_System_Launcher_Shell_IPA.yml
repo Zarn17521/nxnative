@@ -1,0 +1,85 @@
+name: BOTW System Launcher - Shell Only IPA
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  shell-ipa:
+    name: Build No-Game-Data System Launcher IPA
+    runs-on: xcode-27
+    timeout-minutes: 45
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+    steps:
+      - name: Checkout No-BC source
+        uses: actions/checkout@v4
+        with:
+          ref: no-bc
+          persist-credentials: false
+
+      - name: Verify shell-only inputs
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -s dm/ios/system-launcher/SystemLauncherApp.swift
+          test -s dm/ios/system-launcher/project.yml
+          ! grep -q 'build_ipa_from_nsp.py' .github/workflows/BOTW_System_Launcher_Shell_IPA.yml
+          echo "System Launcher source found. No game-data download/build steps are present."
+
+      - name: Select Xcode and install XcodeGen
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo xcode-select -s "$DEVELOPER_DIR"
+          xcodebuild -version
+          brew install xcodegen
+
+      - name: Generate iOS project
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd dm/ios/system-launcher
+          xcodegen generate
+
+      - name: Build unsigned iOS app
+        shell: bash
+        run: |
+          set -euo pipefail
+          xcodebuild \
+            -project dm/ios/system-launcher/NxNativeSystemLauncher.xcodeproj \
+            -scheme NxNativeSystemLauncher \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath "$RUNNER_TEMP/nxnative-launcher-derived" \
+            CODE_SIGNING_ALLOWED=NO \
+            build
+
+      - name: Package shell-only IPA
+        shell: bash
+        run: |
+          set -euo pipefail
+          APP="$RUNNER_TEMP/nxnative-launcher-derived/Build/Products/Release-iphoneos/NxNativeSystemLauncher.app"
+          OUT="$RUNNER_TEMP/NxNative-SystemLauncher-Shell.ipa"
+          test -d "$APP"
+          ! find "$APP" \( -iname 'romfs.img' -o -iname '*.nsp' -o -iname 'prod.keys' \) | grep -q .
+          mkdir -p "$RUNNER_TEMP/ipa/Payload"
+          cp -R "$APP" "$RUNNER_TEMP/ipa/Payload/NxNative.app"
+          cd "$RUNNER_TEMP/ipa"
+          /usr/bin/zip -qry "$OUT" Payload
+          unzip -tq "$OUT"
+          echo "Shell-only IPA:"
+          ls -lh "$OUT"
+          echo "No BOTW NSP, prod.keys, shaders, ExeFS or RomFS was downloaded or bundled."
+
+      - name: Upload shell-only IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: NxNative-SystemLauncher-Shell-IPA
+          path: \${{ runner.temp }}/NxNative-SystemLauncher-Shell.ipa
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
