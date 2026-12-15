@@ -512,6 +512,19 @@ jobs:
               pua_count = sum(row.get("entry_count", 0) for row in pua_sections)
               if pua_count != font_set["pua_cluster_count"]:
                   raise SystemExit(f"PUA CMAP read-back mismatch: {source_file}")
+              pua_mappings = meta.get("pua_mappings", [])
+              expected_pua = [f"U+{0xE000 + i:04X}" for i in range(font_set["pua_cluster_count"])]
+              actual_pua = [row.get("codepoint") for row in pua_mappings]
+              glyph_indices = [row.get("glyph_index") for row in pua_mappings]
+              if actual_pua != expected_pua:
+                  raise SystemExit(f"PUA codepoint read-back is incomplete or unordered: {source_file}")
+              if (not glyph_indices
+                      or any(not isinstance(value, int) for value in glyph_indices)
+                      or glyph_indices != list(range(glyph_indices[0], glyph_indices[0] + len(glyph_indices)))
+                      or glyph_indices[-1] >= meta["glyph_atlas"]["glyph_capacity"]):
+                  raise SystemExit(f"PUA glyph-index mapping is not contiguous/in-bounds: {source_file}")
+              if not all(row.get("has_width_metrics") is True for row in pua_mappings):
+                  raise SystemExit(f"PUA glyph width metrics are missing: {source_file}")
               if (not pointers.get("all_pointer_checks_pass")
                       or meta.get("invalid_glyph_index_count") != 0
                       or not all(value is True for value in meta["glyph_atlas"]["validation"].values())):
@@ -522,6 +535,9 @@ jobs:
                   "sheet_count": meta["glyph_atlas"]["sheet_count"],
                   "glyph_capacity": meta["glyph_atlas"]["glyph_capacity"],
                   "pua_mapping_count": pua_count,
+              "pua_glyph_base": glyph_indices[0],
+              "pua_width_metric_count": sum(row.get("has_width_metrics") is True for row in pua_mappings),
+              "pua_glyph_indices_contiguous": True,
                   "pointer_checks_pass": pointers["all_pointer_checks_pass"],
                   "invalid_glyph_index_count": meta["invalid_glyph_index_count"],
                   "readback_scope": "nested_archive" if "::" in source_file else "direct_romfs",
