@@ -36,7 +36,11 @@ def audit(layout_report: dict, direct_report: dict, nested_manifest: Path) -> di
         reference = ref.get("font_reference", "")
         source = ref.get("source_file", "")
         target = norm(reference)
-        exact = [x for x in candidates if norm(x) == target or norm(x).endswith("/" + target)]
+        # A bare BRLYT font name is not a path: do not match it against every
+        # locale by suffix. Only path-qualified references get global exact-path
+        # matching; bare names use archive/locale-aware resolution below.
+        exact = ([x for x in candidates if norm(x) == target or norm(x).endswith("/" + target)]
+                 if "/" in target else [])
         resolution = "EXACT_PATH"
         if not exact and "::" in source:
             # BRLYT resources in an archive can resolve to a sibling font in
