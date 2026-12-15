@@ -57,6 +57,27 @@ def inspect_bytes(data: bytes, path: str = "") -> dict:
     }
 
 
+
+def inspect_rfna_header(data: bytes, path: str = "") -> dict:
+    """Conservative RFNA inventory; do not assume RFNT section semantics."""
+    if len(data) < 4 or data[:4] != b"RFNA":
+        raise ValueError("not an RFNA container")
+    row = {
+        "path": path,
+        "size": len(data),
+        "magic": "RFNA",
+        "header_preview_hex": data[: min(64, len(data))].hex(),
+        "header_preview_bytes": min(64, len(data)),
+        "interpretation": "opaque RFNA header only; no RFNT layout assumptions",
+    }
+    if len(data) >= 16:
+        row["candidate_u16_be"] = [struct.unpack_from(">H", data, off)[0] for off in (4, 6, 8, 10, 12, 14)]
+        row["candidate_u32_be"] = [struct.unpack_from(">I", data, off)[0] for off in (4, 8, 12)]
+        row["candidate_u16_le"] = [struct.unpack_from("<H", data, off)[0] for off in (4, 6, 8, 10, 12, 14)]
+        row["candidate_u32_le"] = [struct.unpack_from("<I", data, off)[0] for off in (4, 8, 12)]
+    return row
+
+
 def self_test() -> None:
     payloads = [(b"FINF", b"12345678"), (b"TGLP", b"abcdefgh"), (b"CWDH", b"xyz!")]
     body = b"".join(SECTION.pack(tag, 8 + len(payload)) + payload for tag, payload in payloads)
@@ -65,6 +86,8 @@ def self_test() -> None:
     result = inspect_bytes(sample, "sample.brfnt")
     assert [x["tag"] for x in result["sections"]] == ["FINF", "TGLP", "CWDH"]
     assert result["section_count"] == 3
+    rfna = inspect_rfna_header(b"RFNA" + bytes(range(4, 32)), "sample.brfna")
+    assert rfna["magic"] == "RFNA" and rfna["size"] == 32
     for bad in (sample[:-1], sample[:4] + b"BAD!" + sample[8:]):
         try:
             inspect_bytes(bad)
@@ -87,14 +110,18 @@ def main() -> int:
     if args.font_dir is None or args.out is None:
         ap.error("font_dir and --out are required unless --self-test is used")
     rows = []
+    rfna_rows = []
     errors = []
     skipped = []
     for path in sorted(p for p in args.font_dir.rglob("*") if p.is_file()):
         rel = path.relative_to(args.font_dir).as_posix()
         try:
             data = path.read_bytes()
+            if data[:4] == b"RFNA":
+                rfna_rows.append(inspect_rfna_header(data, rel))
+                continue
             if data[:4] != b"RFNT":
-                skipped.append({"path": rel, "reason": "non-RFNT container; standalone RFNT inspection not applicable"})
+                skipped.append({"path": rel, "reason": "unrecognized signature; RFNT/RFNA inspection not applicable"})
                 continue
             rows.append(inspect_bytes(data, rel))
         except (OSError, ValueError) as exc:
@@ -103,6 +130,8 @@ def main() -> int:
         "schema_version": 1,
         "format": "Nintendo RFNT/BRFNT structural metadata",
         "font_count": len(rows),
+        "rfna_count": len(rfna_rows),
+        "rfna_headers": rfna_rows,
         "error_count": len(errors),
         "skipped_non_rfnt_count": len(skipped),
         "skipped_non_rfnt": skipped,
@@ -112,7 +141,7 @@ def main() -> int:
     }
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    print(json.dumps({"font_count": len(rows), "error_count": len(errors), "skipped_non_rfnt_count": len(skipped), "errors": errors, "report": str(args.out)}))
+    print(json.dumps({"font_count": len(rows), "rfna_count": len(rfna_rows), "error_count": len(errors), "skipped_non_rfnt_count": len(skipped), "errors": errors, "report": str(args.out)}))
     return 1 if errors else 0
 
 
