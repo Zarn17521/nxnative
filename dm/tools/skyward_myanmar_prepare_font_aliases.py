@@ -80,7 +80,7 @@ def main() -> int:
 
     args.output_manifest.parent.mkdir(parents=True, exist_ok=True)
     args.output_manifest.write_text(
-        "".join(json.dumps(row, ensure_ascii=False) + "\\n" for row in output_rows),
+        "".join(json.dumps(row, ensure_ascii=False) + "\n" for row in output_rows),
         encoding="utf-8",
     )
     report = {
@@ -93,7 +93,7 @@ def main() -> int:
         "private_outputs_only": True,
     }
     args.report.parent.mkdir(parents=True, exist_ok=True)
-    args.report.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\\n", encoding="utf-8")
+    args.report.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     print(json.dumps({"status": "PASS", "alias_count": len(report_rows), "diagnostic_only": True}))
     return 0
 
