@@ -10,8 +10,10 @@ sys.path.insert(0, str(HERE))
 from skyward_rfnt_myanmar_coverage import inspect_font
 from skyward_rfnt_synthetic_writer_probe import decode_i4_tiles
 
-PROBES = (("First", 0xE000), ("Middle", 0xE11C), ("Last", 0xE239))
+PUA_START, PUA_END = 0xE000, 0xE239
+EXPECTED_PUA_COUNT = PUA_END - PUA_START + 1
 EXPECTED_FONTS = 6
+PREVIEW_CODEPOINTS = {PUA_START, 0xE11C, PUA_END}
 
 
 def sections(data):
@@ -91,15 +93,22 @@ def probe(path, romfs_path, preview_dir):
     sheets = [decode_sheet(data[start+i*size:start+(i+1)*size], a["sheet_width"], a["sheet_height"])
               for i in range(count)]
     results = []
-    for label, cp in PROBES:
+    failures = []
+    seen_glyphs = set()
+    for cp in range(PUA_START, PUA_END + 1):
         glyph = pua.get(cp)
-        expected = base + cp - 0xE000 if base is not None else None
+        expected = base + cp - PUA_START if base is not None else None
         cmap_ok = glyph is not None and glyph == expected
-        metric, metric_ok, cell, pixel_info = None, False, None, None
+        metric, metric_ok, cell = None, False, None
         bounds_ok = ink_ok = False
+        pixel_info = None
         if glyph is not None:
-            metric = cwdh_metric(data, glyph)
-            metric_ok = metric["glyph_width"] > 0 and metric["char_width"] > 0
+            seen_glyphs.add(glyph)
+            try:
+                metric = cwdh_metric(data, glyph)
+                metric_ok = metric["glyph_width"] > 0 and metric["char_width"] > 0
+            except Exception as exc:
+                metric = {"error": f"{type(exc).__name__}: {exc}"}
             si, local = divmod(glyph, per_sheet)
             row, col = divmod(local, cpr)
             x0, y0 = col*cw, row*ch
@@ -112,21 +121,37 @@ def probe(path, romfs_path, preview_dir):
                 vals = [sheets[si][y][x] for y in range(y0, y1) for x in range(x0, x1)]
                 nz, maximum = sum(v > 0 for v in vals), max(vals, default=0)
                 ink_ok = nz > 0
-                name = f"{path.stem}_U+{cp:04X}_{label.lower()}.png"
-                image = Image.new("L", (cw, ch))
-                image.putdata([v*17 for v in vals])
-                image.save(preview_dir / name)
-                pixel_info = {"non_zero_pixels": nz, "max_intensity": maximum,
-                              "has_ink": ink_ok, "preview_png": name}
+                if cp in PREVIEW_CODEPOINTS:
+                    name = f"{path.stem}_U+{cp:04X}.png"
+                    image = Image.new("L", (cw, ch))
+                    image.putdata([v*17 for v in vals])
+                    image.save(preview_dir / name)
+                    pixel_info = {"non_zero_pixels": nz, "max_intensity": maximum,
+                                  "has_ink": ink_ok, "preview_png": name}
         passed = cmap_ok and metric_ok and bounds_ok and ink_ok
-        results.append({"label": label, "codepoint": f"U+{cp:04X}",
-                        "expected_glyph_index": expected, "resolved_glyph_index": glyph,
-                        "cmap_match": cmap_ok, "cwdh": metric, "cwdh_valid": metric_ok,
-                        "tglp": cell, "i4_pixel_check": pixel_info,
-                        "status": "PASS" if passed else "FAIL"})
+        if not passed:
+            failures.append({"codepoint": f"U+{cp:04X}", "glyph_index": glyph,
+                             "cmap_match": cmap_ok, "cwdh_valid": metric_ok,
+                             "tglp_in_bounds": bounds_ok, "has_ink": ink_ok})
+        results.append({"codepoint": f"U+{cp:04X}", "glyph_index": glyph,
+                        "cmap_match": cmap_ok, "cwdh_valid": metric_ok,
+                        "tglp_in_bounds": bounds_ok, "has_ink": ink_ok,
+                        "preview": pixel_info})
+    summary = {
+        "expected_pua_count": EXPECTED_PUA_COUNT,
+        "mapped_pua_count": sum(1 for cp in range(PUA_START, PUA_END + 1) if cp in pua),
+        "unique_glyph_indices": len(seen_glyphs),
+        "duplicate_glyph_indices": len(seen_glyphs) != EXPECTED_PUA_COUNT,
+        "cmap_pass_count": sum(x["cmap_match"] for x in results),
+        "cwdh_pass_count": sum(x["cwdh_valid"] for x in results),
+        "tglp_bounds_pass_count": sum(x["tglp_in_bounds"] for x in results),
+        "nonempty_pixel_pass_count": sum(x["has_ink"] for x in results),
+        "failure_count": len(failures),
+    }
     return {"font_file": path.name, "romfs_path": romfs_path, "pua_base_index": base,
-            "probes": results,
-            "status": "PASS" if all(x["status"] == "PASS" for x in results) else "FAIL"}
+            "summary": summary, "failures": failures, "probes": results,
+            "status": "PASS" if not failures and len(results) == EXPECTED_PUA_COUNT and
+                      len(seen_glyphs) == EXPECTED_PUA_COUNT else "FAIL"}
 
 
 def main():
@@ -162,10 +187,11 @@ def main():
         passed = False
     report = {"schema_version": 1, "probe_range": "U+E000..U+E239",
               "expected_font_count": EXPECTED_FONTS, "font_count": len(fonts),
+              "expected_checks_per_font": EXPECTED_PUA_COUNT,
               "probe_count": sum(len(x.get("probes", [])) for x in fonts),
               "overall_status": "PASS" if passed and len(fonts) == EXPECTED_FONTS else "FAIL",
               "fonts": fonts, "errors": errors, "private_font_bytes_exported": False,
-              "note": "Offline structure and atlas pixel checks only; runtime font selection/rendering remains unverified."}
+              "note": "Exhaustive offline checks for every PUA glyph: CMAP sequence, unique glyph index, CWDH metrics, TGLP bounds, and non-zero I4 pixels. Runtime font selection/rendering remains unverified."}
     target = args.output_dir / "rfnt_offline_probe_report.json"
     target.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     print(json.dumps({"overall_status": report["overall_status"], "font_count": len(fonts),
