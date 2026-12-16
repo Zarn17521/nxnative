@@ -446,3 +446,128 @@ workflows:
 
     artifacts:
       - skyward-ipa-romfs-report.json
+
+workflows:
+  skyward-ipa-romfs-extract-validate:
+    name: Skyward Sword HD - IPA RomFS Extract & Validate (No IPA Build)
+    max_build_duration: 120
+    instance_type: mac_mini_m2
+
+    environment:
+      xcode: 27.2
+      vars:
+        SKYWARD_IPA_URL: "https://drive.google.com/file/d/1G81dUmlxONg-UeaQ_Q_12mEOPCs7ihRG/view?usp=drivesdk"
+        PYTHONUNBUFFERED: "1"
+
+    scripts:
+      - name: Verify tools and input
+        script: |
+          set -euo pipefail
+          command -v python3
+          command -v unzip
+          test -n "${SKYWARD_IPA_URL:-}"
+          python3 -m pip install --user --disable-pip-version-check gdown
+          echo "IPA_ROMFS_INPUT=PASS"
+
+      - name: Download and extract romfs.img from IPA
+        script: |
+          set -euo pipefail
+          mkdir -p "$CM_BUILD_DIR/.private"
+          IPA="$CM_BUILD_DIR/.private/skyward-source.ipa"
+          FILE_ID="$(python3 - "$SKYWARD_IPA_URL" <<'PY'
+          import re, sys
+          from urllib.parse import urlparse, parse_qs
+          value=sys.argv[1]
+          parsed=urlparse(value)
+          file_id=parse_qs(parsed.query).get("id", [None])[0]
+          if not file_id:
+              match=re.search(r"/file/d/([A-Za-z0-9_-]+)", parsed.path)
+              file_id=match.group(1) if match else None
+          if not file_id:
+              raise SystemExit("Could not extract Google Drive file ID from SKYWARD_IPA_URL")
+          print(file_id)
+          PY
+          )"
+          test -n "$FILE_ID"
+          python3 -m gdown "$FILE_ID" -O "$IPA"
+          test -s "$IPA"
+          python3 - "$IPA" "$CM_BUILD_DIR/.private/extracted/RomFS.img" <<'PY'
+          import os, sys, zipfile
+          from pathlib import Path
+          ipa, destination = sys.argv[1:]
+          with zipfile.ZipFile(ipa) as archive:
+              bad = archive.testzip()
+              if bad:
+                  raise SystemExit("IPA ZIP integrity failure: " + bad)
+              matches = [n for n in archive.namelist()
+                         if n == "Payload/DmIOS.app/romfs.img"]
+              if len(matches) != 1:
+                  raise SystemExit("Expected exactly one Payload/DmIOS.app/romfs.img")
+              Path(destination).parent.mkdir(parents=True, exist_ok=True)
+              with archive.open(matches[0]) as src, open(destination, "wb") as dst:
+                  while True:
+                      chunk = src.read(8 << 20)
+                      if not chunk: break
+                      dst.write(chunk)
+          if os.path.getsize(destination) <= 32:
+              raise SystemExit("Extracted RomFS image is empty or truncated")
+          print("IPA_ZIP_INTEGRITY=PASS")
+          print("ROMFS_IMAGE_EXTRACTED=PASS")
+          print("ROMFS_IMAGE_BYTES=" + str(os.path.getsize(destination)))
+          PY
+
+      - name: Validate RomFS image and original message-window assets
+        script: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json, os, sys
+          from pathlib import Path
+          sys.path.insert(0, "dm/tools")
+          import romfs
+          from skyward_u8_rebuild import unwrap, parse_u8
+
+          image_path = Path(os.environ["CM_BUILD_DIR"]) / ".private/extracted/RomFS.img"
+          image = romfs.Image(str(image_path))
+          root_children = sorted(name for name, _ in image.children(0))
+          archive_path = str(image_path) + "/Layout/System2D.arc"
+          with romfs.open(archive_path, "rb") as stream:
+              archive_blob = stream.read()
+          archive_raw, was_yaz0 = unwrap(archive_blob)
+          members = parse_u8(archive_raw)
+          targets = {
+              "blyt/messageWindow_00.brlyt",
+              "blyt/messageWindow_01.brlyt",
+              "anim/messageWindow_00_in.brlan",
+              "anim/messageWindow_00_loop.brlan",
+              "anim/messageWindow_00_out.brlan",
+              "anim/messageWindow_00_position.brlan",
+              "anim/messageWindow_01_color.brlan",
+              "anim/messageWindow_01_in.brlan",
+              "anim/messageWindow_01_loop.brlan",
+              "anim/messageWindow_01_out.brlan",
+              "anim/messageWindow_01_position.brlan",
+          }
+          missing = sorted(targets - set(members))
+          report = {
+              "romfs_image_valid": True,
+              "romfs_format": "DMROMFS1",
+              "romfs_entry_count": image.count,
+              "romfs_root_entry_count": len(root_children),
+              "system2d_archive_found": True,
+              "system2d_archive_yaz0_wrapped": was_yaz0,
+              "system2d_member_count": len(members),
+              "message_window_expected_asset_count": len(targets),
+              "message_window_assets_found": len(targets) - len(missing),
+              "message_window_assets_missing": missing,
+              "validation": "PASS" if not missing else "FAIL"
+          }
+          out = Path(os.environ["CM_BUILD_DIR"]) / "skyward-ipa-romfs-validation.json"
+          out.write_text(json.dumps(report, indent=2) + "\n")
+          print(json.dumps(report, indent=2))
+          if missing:
+              raise SystemExit("RomFS validation failed: required System2D message-window assets are missing")
+          print("SKYWARD_IPA_ROMFS_VALIDATION=PASS")
+          PY
+
+    artifacts:
+      - skyward-ipa-romfs-validation.json
