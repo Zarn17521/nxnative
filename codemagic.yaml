@@ -32,6 +32,8 @@ workflows:
           python3 dm/tools/skyward_message_window_probe.py --self-test
           python3 dm/tools/skyward_u8_rebuild.py --self-test
           python3 dm/tools/skyward_message_window_builder_selftest.py
+          python3 -m py_compile dm/tools/skyward_message_window_apply.py
+          python3 dm/tools/skyward_message_window_apply.py --self-test
           echo "CODEMAGIC_PHASE3_BUILDER_REGRESSION=PASS"
           echo "CODEMAGIC_IPA_ONLY_INPUTS=PASS"
 
@@ -287,12 +289,302 @@ workflows:
           PY
           echo "SKYWARD_IPA_BRLYT_BRLAN_PROBE=PASS"
 
+      - name: Install private Myanmar font and archive dependencies
+        script: |
+          set -euo pipefail
+          if ! brew list --versions python@3.13 >/dev/null 2>&1; then
+            brew install python@3.13
+          fi
+          PYTHON_BIN="$(brew --prefix python@3.13)/bin/python3.13"
+          mkdir -p "$CM_BUILD_DIR/.private"
+          "$PYTHON_BIN" -m venv "$CM_BUILD_DIR/.private/venv"
+          source "$CM_BUILD_DIR/.private/venv/bin/activate"
+          python -m pip install --upgrade pip
+          python -m pip install regex lz4 fonttools capstone nsz zbic
+          mkdir -p "$CM_BUILD_DIR/.private/micromamba"
+          curl --fail --location --retry 3 \
+            "https://micro.mamba.pm/api/micromamba/osx-arm64/latest" \
+            | tar -xj -C "$CM_BUILD_DIR/.private/micromamba" bin/micromamba
+          "$CM_BUILD_DIR/.private/micromamba/bin/micromamba" create --yes \
+            --prefix "$CM_BUILD_DIR/.private/raqm" \
+            --channel conda-forge --strict-channel-priority libraqm pkg-config
+          export PKG_CONFIG_PATH="$CM_BUILD_DIR/.private/raqm/lib/pkgconfig"
+          export DYLD_LIBRARY_PATH="$CM_BUILD_DIR/.private/raqm/lib:\${DYLD_LIBRARY_PATH:-}"
+          python -m pip install --no-binary=Pillow pillow
+          python - <<'PY'
+          from PIL import features
+          if not features.check_feature("raqm") or not features.check_module("freetype2"):
+              raise SystemExit("Pillow RAQM and FreeType are required for Myanmar shaping")
+          print("MYANMAR_PILLOW_RAQM=PASS")
+          PY
+
+      - name: Extract US English MSBT strings and nested archive fonts from IPA RomFS
+        script: |
+          set -euo pipefail
+          source "$CM_BUILD_DIR/.private/venv/bin/activate"
+          python3 -m py_compile dm/tools/skyward_arc_scan.py dm/tools/skyward_msbt_probe.py dm/tools/skyward_msbt_extract.py dm/tools/skyward_myanmar_rebuild_batch.py
+          python3 dm/tools/skyward_msbt_probe.py --self-test
+          python3 dm/tools/skyward_msbt_extract.py --self-test
+          python3 dm/tools/skyward_arc_scan.py --self-test
+          python3 dm/tools/skyward_arc_scan.py \
+            --romfs-image "$CM_BUILD_DIR/.private/extracted/RomFS.img" \
+            --output "$CM_BUILD_DIR/.private/skyward-myanmar-deep-scan.json" \
+            --extract-locale US/Object/en_US \
+            --extract-output "$CM_BUILD_DIR/.private/skyward-us-english-extracted.jsonl" \
+            --extract-msbt-dir "$CM_BUILD_DIR/.private/private-msbt-source" \
+            --extract-font-dir "$CM_BUILD_DIR/.private/private-archive-rfnt" \
+            --rebuild-msbt-path "US/Object/en_US/1-Town.arc::1-Town/111-FortuneTeller.msbt" \
+            --rebuild-msbt-output "$CM_BUILD_DIR/.private/private-msbt/111-FortuneTeller.msbt"
+          test -s "$CM_BUILD_DIR/.private/skyward-us-english-extracted.jsonl"
+          python3 - <<'PY'
+          import json, os
+          from pathlib import Path
+          root = Path(os.environ["CM_BUILD_DIR"]) / ".private"
+          report = json.loads((root / "skyward-myanmar-deep-scan.json").read_text(encoding="utf-8"))
+          summary = report.get("summary", {})
+          rows = (root / "skyward-us-english-extracted.jsonl").read_text(encoding="utf-8").splitlines()
+          print(json.dumps({"summary": summary, "extracted_us_records": len(rows)}, ensure_ascii=False))
+          if summary.get("error_count", 0) or summary.get("unparsed_archive_count", 0) or summary.get("msbt_probe_error_count", 0):
+              raise SystemExit("US archive/MSBT extraction has parsing errors")
+          if not rows:
+              raise SystemExit("No US English MSBT records extracted from supplied IPA")
+          PY
+
+      - name: Extract direct US RFNT files from IPA RomFS
+        script: |
+          set -euo pipefail
+          source "$CM_BUILD_DIR/.private/venv/bin/activate"
+          python3 -m py_compile dm/tools/skyward_rfnt_inspect.py dm/tools/skyward_rfnt_pointer_audit.py dm/tools/skyward_rfnt_myanmar_coverage.py
+          python3 dm/tools/skyward_rfnt_inspect.py --self-test
+          python3 dm/tools/skyward_rfnt_pointer_audit.py --self-test
+          python3 - <<'PY'
+          import os, sys
+          from pathlib import Path
+          sys.path.insert(0, "dm/tools")
+          import romfs
+          image_path = Path(os.environ["CM_BUILD_DIR"]) / ".private/extracted/RomFS.img"
+          image = romfs.Image(image_path)
+          output = Path(os.environ["CM_BUILD_DIR"]) / ".private/private-rfnt"
+          output.mkdir(parents=True, exist_ok=True)
+          count = 0
+          def visit(parent, index):
+              global count
+              for name, child in image.children(index):
+                  rel = f"{parent}/{name}" if parent else name
+                  entry = image.entry(child)
+                  if not entry[4]:
+                      visit(rel, child)
+                      continue
+                  if Path(name).suffix.lower() not in {".brfnt", ".brfna", ".rfnt"}:
+                      continue
+                  dest = output / rel
+                  dest.parent.mkdir(parents=True, exist_ok=True)
+                  with romfs.open(str(image_path) + "/" + rel, "rb") as src, dest.open("wb") as dst:
+                      while True:
+                          chunk = src.read(1024 * 1024)
+                          if not chunk:
+                              break
+                          dst.write(chunk)
+                  count += 1
+          visit("", 0)
+          if count == 0:
+              raise SystemExit("No direct RFNT/BRFNT files found in supplied IPA")
+          print("DIRECT_RFNT_FILES_EXTRACTED=" + str(count))
+          PY
+          python3 dm/tools/skyward_rfnt_inspect.py "$CM_BUILD_DIR/.private/private-rfnt" --out "$CM_BUILD_DIR/skyward-rfnt-structure.json"
+          python3 dm/tools/skyward_rfnt_pointer_audit.py "$CM_BUILD_DIR/.private/private-rfnt" --out "$CM_BUILD_DIR/skyward-rfnt-pointer-audit.json"
+
+      - name: Download Noto Sans Myanmar privately
+        script: |
+          set -euo pipefail
+          mkdir -p "$CM_BUILD_DIR/.private/noto-myanmar"
+          curl --fail --location --retry 3 \
+            "https://github.com/notofonts/myanmar/releases/download/NotoSansMyanmar-v2.107/NotoSansMyanmar-v2.107.zip" \
+            --output "$CM_BUILD_DIR/.private/noto-myanmar.zip"
+          unzip -q "$CM_BUILD_DIR/.private/noto-myanmar.zip" -d "$CM_BUILD_DIR/.private/noto-myanmar"
+          FONT_FILE="$(find "$CM_BUILD_DIR/.private/noto-myanmar" -type f \( -iname '*.ttf' -o -iname '*.otf' \) | sort | grep -i 'regular' | head -n 1 || true)"
+          if [ -z "$FONT_FILE" ]; then
+            FONT_FILE="$(find "$CM_BUILD_DIR/.private/noto-myanmar" -type f \( -iname '*.ttf' -o -iname '*.otf' \) | sort | head -n 1)"
+          fi
+          test -n "$FONT_FILE"
+          test -s "$FONT_FILE"
+          printf '%s\n' "$FONT_FILE" > "$CM_BUILD_DIR/.private/noto-font-path.txt"
+          echo "NOTO_SANS_MYANMAR_PRIVATE_FONT=PASS"
+
+      - name: Build Myanmar MSBT, PUA map and real RFNT font set
+        script: |
+          set -euo pipefail
+          source "$CM_BUILD_DIR/.private/venv/bin/activate"
+          export DYLD_LIBRARY_PATH="$CM_BUILD_DIR/.private/raqm/lib:\${DYLD_LIBRARY_PATH:-}"
+          python3 -m py_compile \
+            dm/tools/skyward_myanmar_build_draft.py \
+            dm/tools/skyward_myanmar_pua_map.py \
+            dm/tools/skyward_myanmar_pua_audit.py \
+            dm/tools/skyward_myanmar_build_font_set.py \
+            dm/tools/skyward_myanmar_rebuild_msbt.py \
+            dm/tools/skyward_myanmar_rebuild_batch.py \
+            dm/tools/skyward_myanmar_apply_romfs.py
+          python3 dm/tools/skyward_myanmar_pua_map.py --self-test
+          python3 dm/tools/skyward_myanmar_pua_audit.py --self-test
+          python3 dm/tools/skyward_myanmar_apply_romfs.py --self-test
+          python3 dm/tools/skyward_u8_rebuild.py --self-test
+          python3 dm/tools/skyward_myanmar_build_draft.py \
+            --source "$CM_BUILD_DIR/.private/skyward-us-english-extracted.jsonl" \
+            --catalog docs/skyward-sword-hd-myanmar-unicode \
+            --output "$CM_BUILD_DIR/.private/skyward-us-myanmar-draft.jsonl" \
+            --report "$CM_BUILD_DIR/skyward-myanmar-draft-validation.json"
+          python3 dm/tools/skyward_myanmar_pua_map.py \
+            --catalog docs/skyward-sword-hd-myanmar-unicode \
+            --mapping-out "$CM_BUILD_DIR/.private/private-myanmar-pua-map.json" \
+            --report "$CM_BUILD_DIR/skyward-myanmar-pua-map-report.json" \
+            --translations-in "$CM_BUILD_DIR/.private/skyward-us-myanmar-draft.jsonl" \
+            --translations-out "$CM_BUILD_DIR/.private/skyward-us-myanmar-pua-draft.jsonl"
+          python3 dm/tools/skyward_myanmar_pua_audit.py \
+            --mapping "$CM_BUILD_DIR/.private/private-myanmar-pua-map.json" \
+            --translations "$CM_BUILD_DIR/.private/skyward-us-myanmar-pua-draft.jsonl" \
+            --report "$CM_BUILD_DIR/skyward-myanmar-pua-audit.json"
+          FONT_FILE="$(cat "$CM_BUILD_DIR/.private/noto-font-path.txt")"
+          python3 dm/tools/skyward_myanmar_build_font_set.py \
+            --font-dir "$CM_BUILD_DIR/.private/private-rfnt" \
+            --mapping "$CM_BUILD_DIR/.private/private-myanmar-pua-map.json" \
+            --noto-font "$FONT_FILE" \
+            --output-dir "$CM_BUILD_DIR/.private/private-myanmar-font-set" \
+            --report "$CM_BUILD_DIR/skyward-myanmar-real-font-set.json" \
+            --font-spec "US/Font/en_US/normal_00.brfnt=22" \
+            --font-spec "Font/normal_00_en.brfnt=22" \
+            --font-spec "US/Font/en_US/special_00.brfnt=24" \
+            --archive-font-manifest "$CM_BUILD_DIR/.private/private-archive-rfnt/manifest.jsonl" \
+            --archive-font-dir "$CM_BUILD_DIR/.private/private-archive-rfnt/fonts" \
+            --archive-font-size 22
+          python3 dm/tools/skyward_myanmar_rebuild_msbt.py \
+            --input "$CM_BUILD_DIR/.private/private-msbt/111-FortuneTeller.msbt" \
+            --source-file "US/Object/en_US/1-Town.arc::1-Town/111-FortuneTeller.msbt" \
+            --translations "$CM_BUILD_DIR/.private/skyward-us-myanmar-pua-draft.jsonl" \
+            --output "$CM_BUILD_DIR/.private/private-msbt/111-FortuneTeller.myanmar.msbt"
+          python3 dm/tools/skyward_myanmar_rebuild_batch.py \
+            --source "$CM_BUILD_DIR/.private/skyward-us-english-extracted.jsonl" \
+            --translations "$CM_BUILD_DIR/.private/skyward-us-myanmar-pua-draft.jsonl" \
+            --manifest "$CM_BUILD_DIR/.private/private-msbt-source/manifest.jsonl" \
+            --input-dir "$CM_BUILD_DIR/.private/private-msbt-source" \
+            --output-dir "$CM_BUILD_DIR/.private/private-msbt-rebuilt" \
+            --report "$CM_BUILD_DIR/skyward-msbt-batch-rebuild-report.json"
+          python3 dm/tools/skyward_myanmar_apply_romfs.py \
+            --source-romfs "$CM_BUILD_DIR/.private/extracted/RomFS.img" \
+            --output-romfs "$CM_BUILD_DIR/.private/private-localized/RomFS.img" \
+            --translations "$CM_BUILD_DIR/.private/skyward-us-myanmar-pua-draft.jsonl" \
+            --font-replacements "$CM_BUILD_DIR/.private/private-myanmar-font-set/font-replacements.json" \
+            --report "$CM_BUILD_DIR/skyward-myanmar-localized-romfs-report.json"
+          test -s "$CM_BUILD_DIR/.private/private-localized/RomFS.img"
+          echo "PHASE3_PRIVATE_MYANMAR_ROMFS_BUILD=PASS"
+
+      - name: Apply Phase 4 custom message-window geometry and preserve BRLAN animation
+        script: |
+          set -euo pipefail
+          source "$CM_BUILD_DIR/.private/venv/bin/activate"
+          python3 dm/tools/skyward_message_window_apply.py \
+            --source-romfs "$CM_BUILD_DIR/.private/private-localized/RomFS.img" \
+            --output-romfs "$CM_BUILD_DIR/.private/private-phase4/RomFS.img" \
+            --manifest dm/tools/skyward_message_window_layout_manifest.json \
+            --report "$CM_BUILD_DIR/skyward-message-window-phase4-report.json"
+          test -s "$CM_BUILD_DIR/.private/private-phase4/RomFS.img"
+          python3 - "$CM_BUILD_DIR/skyward-message-window-phase4-report.json" <<'PY'
+          import json, sys
+          report = json.load(open(sys.argv[1], encoding="utf-8"))
+          if report.get("status") != "PASS":
+              raise SystemExit("Phase 4 structural integration failed")
+          if report.get("layout_count_patched") != 2:
+              raise SystemExit("Expected both message-window layouts to be patched")
+          if report.get("brlan_count_preserved") != 9 or report.get("brlan_all_byte_identical") is not True:
+              raise SystemExit("Original BRLAN animation assets were not all preserved")
+          print("PHASE4_BRLYT_AND_BRLAN_STRUCTURAL_GATES=PASS")
+          PY
+
+      - name: Create private device-test IPA (not a final release)
+        script: |
+          set -euo pipefail
+          source "$CM_BUILD_DIR/.private/venv/bin/activate"
+          python3 - "$CM_BUILD_DIR/.private/skyward-source.ipa" \
+            "$CM_BUILD_DIR/.private/private-phase4/RomFS.img" \
+            "$CM_BUILD_DIR/.private/skyward-phase3-4-device-test.ipa" \
+            "$CM_BUILD_DIR/skyward-message-window-phase4-report.json" <<'PY'
+          import copy, hashlib, json, sys, zipfile
+          from pathlib import Path
+          source, romfs_path, output, phase4_report = map(Path, sys.argv[1:])
+          report = json.loads(phase4_report.read_text(encoding="utf-8"))
+          if report.get("status") != "PASS" or report.get("runtime_test_required") is not True:
+              raise SystemExit("Phase 4 structural gates are not complete")
+          romfs_entries = []
+          output.parent.mkdir(parents=True, exist_ok=True)
+          with zipfile.ZipFile(source, "r") as zin, zipfile.ZipFile(output, "w", allowZip64=True) as zout:
+              zout.comment = zin.comment
+              for info in zin.infolist():
+                  if info.filename == "Payload/DmIOS.app/romfs.img":
+                      romfs_entries.append(info.filename)
+                      replacement = copy.copy(info)
+                      replacement.file_size = 0
+                      replacement.compress_size = 0
+                      replacement.CRC = 0
+                      with romfs_path.open("rb") as src, zout.open(replacement, "w", force_zip64=True) as dst:
+                          while True:
+                              chunk = src.read(8 * 1024 * 1024)
+                              if not chunk:
+                                  break
+                              dst.write(chunk)
+                  else:
+                      with zin.open(info, "r") as src, zout.open(info, "w", force_zip64=True) as dst:
+                          while True:
+                              chunk = src.read(8 * 1024 * 1024)
+                              if not chunk:
+                                  break
+                              dst.write(chunk)
+          if len(romfs_entries) != 1:
+              raise SystemExit("Expected exactly one original Payload RomFS image")
+          digest = hashlib.sha256()
+          with romfs_path.open("rb") as stream:
+              for chunk in iter(lambda: stream.read(8 * 1024 * 1024), b""):
+                  digest.update(chunk)
+          with zipfile.ZipFile(output) as archive:
+              if archive.testzip():
+                  raise SystemExit("Device-test IPA ZIP integrity check failed")
+              with archive.open("Payload/DmIOS.app/romfs.img") as stream:
+                  embedded = hashlib.sha256()
+                  for chunk in iter(lambda: stream.read(8 * 1024 * 1024), b""):
+                      embedded.update(chunk)
+          if embedded.hexdigest() != digest.hexdigest():
+              raise SystemExit("Device-test IPA does not contain the exact Phase 4 RomFS image")
+          result = {
+              "schema_version": 1,
+              "status": "DEVICE_TEST_READY",
+              "ipa_bytes": output.stat().st_size,
+              "romfs_sha256": digest.hexdigest(),
+              "embedded_romfs_matches": True,
+              "requires_resigning_before_install": True,
+              "runtime_test_required": True,
+              "final_release": False,
+              "note": "Private device-test IPA only. Re-sign with SideStore and test Burmese dialogue, text clipping, message-window open/loop/close animation and gameplay before any final release."
+          }
+          (output.parent / "skyward-myanmar-ipa-build-report.json").write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
+          print(json.dumps(result, indent=2))
+          print("PRIVATE_DEVICE_TEST_IPA=PASS")
+          PY
+
     artifacts:
       - skyward-ipa-input-report.json
       - skyward-ipa-romfs-validation.json
       - skyward-message-window-source-probe.json
       - skyward-message-window-source-zip-validation.json
       - skyward-message-window-source-assets.zip
+      - skyward-myanmar-draft-validation.json
+      - skyward-myanmar-pua-map-report.json
+      - skyward-myanmar-pua-audit.json
+      - skyward-myanmar-real-font-set.json
+      - skyward-msbt-batch-rebuild-report.json
+      - skyward-myanmar-localized-romfs-report.json
+      - skyward-message-window-phase4-report.json
+      - .private/skyward-phase3-4-device-test.ipa
+      - .private/skyward-myanmar-ipa-build-report.json
+      - skyward-rfnt-structure.json
+      - skyward-rfnt-pointer-audit.json
   skyward-diagnostic-source-compile:
     name: Skyward Sword HD - Diagnostic Source Compile (No IPA)
     max_build_duration: 120
