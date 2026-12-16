@@ -15,7 +15,6 @@ workflows:
     triggering:
       events:
         - push
-        - workflow_dispatch
       branch_patterns:
         - pattern: codex/skyward-myanmar-message-window
           include: true
