@@ -87,14 +87,17 @@ typedef struct { const char *name; void *fn; } nvn_impl;
 static int g_log;
 // Opt-in Skyward Sword font-path diagnostics. This is deliberately outside NVN command
 // records: it must not change their layout or the protected donor/runtime ABI.
-static int g_sky_font_trace = -1;
+static _Atomic int g_sky_font_trace = -1;
 static _Atomic unsigned g_sky_font_trace_count;
 static void sky_font_trace(const char *event, uintptr_t ra, const char *detail) {
-    if (g_sky_font_trace < 0) {
+    int enabled = atomic_load(&g_sky_font_trace);
+    if (enabled < 0) {
         const char *e = getenv("DM_SKYWARD_FONT_TRACE");
-        g_sky_font_trace = e && atoi(e) != 0;
+        int requested = e && atoi(e) != 0;
+        atomic_compare_exchange_strong(&g_sky_font_trace, &enabled, requested);
+        enabled = atomic_load(&g_sky_font_trace);
     }
-    if (!g_sky_font_trace) return;
+    if (!enabled) return;
     unsigned n = atomic_fetch_add(&g_sky_font_trace_count, 1);
     if (n >= 400) return;
     module_t *m = module_of((void *)ra);
