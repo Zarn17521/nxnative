@@ -24,7 +24,7 @@ jobs:
       - name: Checkout Phase 4 source
         uses: actions/checkout@v4
         with:
-          ref: \${{ github.ref }}
+          ref: ${{ github.ref_name }}
           submodules: false
           persist-credentials: false
 
