@@ -345,3 +345,89 @@ workflows:
 
     artifacts:
       - skyward-ios-source-compile.log
+
+  skyward-ipa-romfs-inspect:
+    name: Skyward Sword HD - Inspect IPA for RomFS (No IPA Build)
+    max_build_duration: 120
+    instance_type: mac_mini_m2
+
+    environment:
+      xcode: 27.2
+      vars:
+        SKYWARD_IPA_URL: "https://drive.google.com/file/d/1G81dUmlxONg-UeaQ_Q_12mEOPCs7ihRG/view?usp=drivesdk"
+        PYTHONUNBUFFERED: "1"
+
+    triggering:
+      events:
+        - push
+      branch_patterns:
+        - pattern: codex/skyward-myanmar-message-window
+          include: true
+          source: true
+
+    scripts:
+      - name: Verify tools and IPA input
+        script: |
+          set -euo pipefail
+          xcodebuild -version
+          command -v curl
+          command -v unzip
+          test -n "${SKYWARD_IPA_URL:-}"
+          echo "IPA_INSPECTION_INPUT=PASS"
+
+      - name: Download IPA from Google Drive
+        script: |
+          set -euo pipefail
+          mkdir -p "$CM_BUILD_DIR/.private"
+          python3 -m pip install --user --disable-pip-version-check gdown
+          IPA="$CM_BUILD_DIR/.private/skyward-source.ipa"
+          python3 -m gdown --fuzzy "$SKYWARD_IPA_URL" --output "$IPA"
+          test -s "$IPA"
+          python3 - "$IPA" <<'PY'
+          import sys, zipfile
+          p=sys.argv[1]
+          if not zipfile.is_zipfile(p):
+              raise SystemExit("Downloaded file is not a valid IPA/ZIP archive.")
+          with zipfile.ZipFile(p) as z:
+              bad=z.testzip()
+              if bad:
+                  raise SystemExit("IPA ZIP integrity failure: "+bad)
+              names=z.namelist()
+          if not any(n.startswith("Payload/") and n.endswith(".app/") for n in names):
+              raise SystemExit("ZIP archive does not contain a Payload/*.app bundle.")
+          print("IPA_ARCHIVE_VALID=PASS")
+          print("IPA_ENTRY_COUNT="+str(len(names)))
+          PY
+
+      - name: Locate RomFS and game-data candidates inside IPA
+        script: |
+          set -euo pipefail
+          IPA="$CM_BUILD_DIR/.private/skyward-source.ipa"
+          python3 - "$IPA" "$CM_BUILD_DIR/skyward-ipa-romfs-report.json" <<'PY'
+          import json, re, sys, zipfile
+          ipa, report_path=sys.argv[1:]
+          with zipfile.ZipFile(ipa) as z:
+              names=z.namelist()
+          lower=[(n,n.lower()) for n in names]
+          exact=[n for n,l in lower if l.endswith("/romfs.img") or l=="romfs.img"]
+          romfs_dirs=[n for n,l in lower if re.search(r"(^|/)romfs(/|$)",l)]
+          game_candidates=[n for n,l in lower if l.endswith((".nsp",".xci",".nca")) or "01002da013484000" in l]
+          payload=[n for n in names if n.startswith("Payload/") and ".app/" in n]
+          report={
+              "ipa_valid": True,
+              "payload_entry_count": len(payload),
+              "romfs_image_candidates": exact,
+              "romfs_directory_candidates": romfs_dirs[:100],
+              "nested_game_container_candidates": game_candidates[:100],
+              "romfs_found": bool(exact or romfs_dirs or game_candidates),
+              "note": "Names only; no game content or keys are included in this report."
+          }
+          with open(report_path,"w") as f: json.dump(report,f,indent=2)
+          print(json.dumps(report,indent=2))
+          if not report["romfs_found"]:
+              raise SystemExit("No RomFS image, RomFS directory, or nested NSP/XCI/NCA candidate found in IPA.")
+          PY
+          echo "IPA_ROMFS_CANDIDATE_SCAN=PASS"
+
+    artifacts:
+      - skyward-ipa-romfs-report.json
