@@ -337,7 +337,6 @@ workflows:
     artifacts:
       - skyward-ipa-romfs-report.json
 
-workflows:
   skyward-ipa-romfs-extract-validate:
     name: Skyward Sword HD - IPA RomFS Extract & Validate (No IPA Build)
     max_build_duration: 120
