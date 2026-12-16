@@ -167,4 +167,3 @@ workflows:
 
     artifacts:
       - skyward-message-window-source-probe.json
-\n
