@@ -34,13 +34,15 @@ workflows:
           xcodebuild -downloadComponent MetalToolchain
           xcode-select -p
 
-      - name: Install build dependencies
+      - name: Install only required SSHD build dependencies
         script: |
           set -euo pipefail
-          brew install xcodegen zstd glslang
-          python3 -m pip install --upgrade pip
-          python3 -m pip install lz4 "capstone>=5,<6" fonttools nsz zbic "gdown>=5.2.0" "backports.zstd; python_version < '3.14'"
+          # NSP inputs do not need nsz; the build script documents these runtime requirements.
+          brew install xcodegen zstd
           python3 -c 'import sys; assert sys.version_info >= (3, 12), sys.version'
+          python3 -m pip install --upgrade pip
+          python3 -m pip install lz4 "capstone>=5,<6" fonttools zbic "gdown>=5.2.0" "backports.zstd; python_version < '3.14'"
+          python3 -c 'import lz4, capstone, fontTools, zbic, gdown; print("Required Python modules OK")'
           gdown --version
 
       - name: Verify BOTW 1.9.0 profile
