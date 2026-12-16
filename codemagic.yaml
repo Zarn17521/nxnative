@@ -67,37 +67,54 @@ workflows:
               "https://drive.google.com/uc?export=download&id=$file_id" \
               --output "$landing_page"
 
-            confirm_token="$(python3 - "$landing_page" <<'PYTOKEN'
+            # Parse the complete large-file form: confirm plus uuid.
+            read -r confirm_token uuid_token < <(python3 - "$landing_page" <<'PYTOKEN'
           import re, sys
-          data = open(sys.argv[1], "r", encoding="utf-8", errors="ignore").read()
-          patterns = [
-              r'[?&]confirm=([0-9A-Za-z_-]+)',
-              r'name="confirm"\s+value="([^"]+)',
-              r'value="([^"]+)"\s+name="confirm"',
-          ]
-          for pattern in patterns:
-              match = re.search(pattern, data)
-              if match:
-                  print(match.group(1))
-                  break
-          PYTOKEN
-          )"
+          from html.parser import HTMLParser
 
-            # Large-file warning tokens are sometimes delivered as cookies instead of HTML fields.
-            if [ -z "$confirm_token" ] && [ -f "$cookie_jar" ]; then
-              confirm_token="$(awk '$6 ~ /^download_warning/ {print $7; exit}' "$cookie_jar")"
-            fi
+          class FormParser(HTMLParser):
+              def __init__(self):
+                  super().__init__()
+                  self.fields = {}
+                  self.action = ""
+              def handle_starttag(self, tag, attrs):
+                  attrs = dict(attrs)
+                  if tag == "form" and not self.action:
+                      self.action = attrs.get("action", "")
+                  if tag == "input":
+                      name = attrs.get("name", "")
+                      if name in ("confirm", "uuid"):
+                          self.fields[name] = attrs.get("value", "")
+
+          data = open(sys.argv[1], "r", encoding="utf-8", errors="ignore").read()
+          parser = FormParser()
+          parser.feed(data)
+          confirm = parser.fields.get("confirm", "")
+          uuid = parser.fields.get("uuid", "")
+          if not confirm:
+              match = re.search(r'[?&]confirm=([0-9A-Za-z_-]+)', data)
+              confirm = match.group(1) if match else ""
+          if not uuid:
+              match = re.search(r'[?&]uuid=([0-9A-Fa-f-]+)', data)
+              uuid = match.group(1) if match else ""
+          print(confirm, uuid)
+          PYTOKEN
+          )
 
             if [ -n "$confirm_token" ]; then
               echo "Google Drive confirmation token received."
+              download_url="https://drive.usercontent.google.com/download?export=download&id=$file_id&confirm=$confirm_token"
+              if [ -n "$uuid_token" ]; then
+                download_url="$download_url&uuid=$uuid_token"
+                echo "Google Drive confirmation UUID received."
+              fi
               curl --fail --silent --show-error --location \
-                --retry 4 --retry-delay 3 --connect-timeout 30 --max-time 7200 \
+                --retry 4 --retry-delay 3 --connect-timeout 30 --max-time 14400 \
                 --user-agent "Mozilla/5.0" \
                 --cookie "$cookie_jar" --cookie-jar "$cookie_jar" \
-                "https://drive.google.com/uc?export=download&confirm=$confirm_token&id=$file_id" \
-                --output "$destination"
+                "$download_url" --output "$destination"
             else
-              # Small/public files may download on the first request without a confirmation page.
+              # Small files may download directly on the first request.
               cp "$landing_page" "$destination"
             fi
 
