@@ -382,19 +382,19 @@ workflows:
           python3 -m pip install --user --disable-pip-version-check gdown
           IPA="$CM_BUILD_DIR/.private/skyward-source.ipa"
           FILE_ID="$(python3 - "$SKYWARD_IPA_URL" <<'PY'
-import re, sys
-from urllib.parse import urlparse, parse_qs
-value=sys.argv[1]
-parsed=urlparse(value)
-file_id=parse_qs(parsed.query).get("id", [None])[0]
-if not file_id:
-    match=re.search(r"/file/d/([A-Za-z0-9_-]+)", parsed.path)
-    file_id=match.group(1) if match else None
-if not file_id:
-    raise SystemExit("Could not extract Google Drive file ID from SKYWARD_IPA_URL")
-print(file_id)
-PY
-)"
+          import re, sys
+          from urllib.parse import urlparse, parse_qs
+          value=sys.argv[1]
+          parsed=urlparse(value)
+          file_id=parse_qs(parsed.query).get("id", [None])[0]
+          if not file_id:
+              match=re.search(r"/file/d/([A-Za-z0-9_-]+)", parsed.path)
+              file_id=match.group(1) if match else None
+          if not file_id:
+              raise SystemExit("Could not extract Google Drive file ID from SKYWARD_IPA_URL")
+          print(file_id)
+          PY
+          )"
           test -n "$FILE_ID"
           python3 -m gdown "$FILE_ID" -O "$IPA"
           test -s "$IPA"
