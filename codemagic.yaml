@@ -40,7 +40,11 @@ workflows:
           set -euo pipefail
           mkdir -p "$CM_BUILD_DIR/.private"
           IPA="$CM_BUILD_DIR/.private/skyward-source.ipa"
-          FILE_ID="$(python3 - "$SKYWARD_IPA_URL" <<'PY'
+          DOWNLOAD_URL="${SKYWARD_IPA_MIRROR_URL:-$SKYWARD_IPA_URL}"
+          case "$DOWNLOAD_URL" in
+            https://drive.google.com/*|https://docs.google.com/*)
+              python3 -m pip install --user --disable-pip-version-check gdown
+              FILE_ID="$(python3 - "$DOWNLOAD_URL" <<'PY'
           import re, sys
           from urllib.parse import urlparse, parse_qs
           value = sys.argv[1]
@@ -54,8 +58,17 @@ workflows:
           print(file_id)
           PY
           )"
-          test -n "$FILE_ID"
-          python3 -m gdown "$FILE_ID" -O "$IPA"
+              test -n "$FILE_ID"
+              python3 -m gdown "$FILE_ID" -O "$IPA"
+              ;;
+            https://*)
+              curl --fail --location --retry 3 --retry-delay 2 --output "$IPA" "$DOWNLOAD_URL"
+              ;;
+            *)
+              echo "IPA source must be a Google Drive URL or direct HTTPS download URL"
+              exit 2
+              ;;
+          esac
           test -s "$IPA"
           python3 - "$IPA" <<'PY'
           import json, sys, zipfile
