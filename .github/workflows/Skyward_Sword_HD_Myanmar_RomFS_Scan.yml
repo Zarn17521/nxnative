@@ -38,6 +38,7 @@ on:
       - dm/tools/skyward_u8_rebuild.py
       - dm/tools/skyward_myanmar_glyph_demand.py
       - dm/tools/skyward_arc_scan.py
+      - dm/tools/skyward_message_window_probe.py
       - scripts/build_ipa_from_nsp.py
       - dm/tools/skyward_rfnt_reference_audit.py
       - dm/gfx/nvn/hle_nvn.c
@@ -376,6 +377,65 @@ jobs:
           if summary.get("msbt_file_count", 0) == 0 or not rows:
               raise SystemExit("No US MSBT strings were extracted; stop before translation.")
           PY
+
+      - name: Extract and probe original System2D message windows privately
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m py_compile dm/tools/skyward_message_window_probe.py dm/tools/skyward_u8_rebuild.py
+          python3 dm/tools/skyward_message_window_probe.py --self-test
+          python3 - <<'PY'
+          import os, sys
+          from pathlib import Path
+          sys.path.insert(0, "dm/tools")
+          import romfs
+          from skyward_u8_rebuild import unwrap, parse_u8
+          root = Path(os.environ["RUNNER_TEMP"])
+          image = root / "extracted" / "RomFS.img"
+          archive_path = "Layout/System2D.arc"
+          with romfs.open(str(image) + "/" + archive_path, "rb") as stream:
+              archive_blob = stream.read()
+          archive_raw, was_yaz0 = unwrap(archive_blob)
+          members = parse_u8(archive_raw)
+          targets = {
+              "blyt/messageWindow_00.brlyt",
+              "blyt/messageWindow_01.brlyt",
+              "anim/messageWindow_00_in.brlan",
+              "anim/messageWindow_00_loop.brlan",
+              "anim/messageWindow_00_out.brlan",
+              "anim/messageWindow_00_position.brlan",
+              "anim/messageWindow_01_color.brlan",
+              "anim/messageWindow_01_in.brlan",
+              "anim/messageWindow_01_loop.brlan",
+              "anim/messageWindow_01_out.brlan",
+              "anim/messageWindow_01_position.brlan",
+          }
+          missing = sorted(targets - set(members))
+          if missing:
+              raise SystemExit("System2D message-window assets missing: " + ", ".join(missing))
+          out = root / "private-message-window-source"
+          out.mkdir(parents=True, exist_ok=True)
+          for member in sorted(targets):
+              dest = out / member
+              dest.parent.mkdir(parents=True, exist_ok=True)
+              dest.write_bytes(members[member])
+          print("SYSTEM2D_ARC_YAZ0_WRAPPED=" + str(was_yaz0))
+          print("MESSAGE_WINDOW_ASSETS_EXTRACTED=" + str(len(targets)))
+          PY
+          python3 dm/tools/skyward_message_window_probe.py \
+            --layouts "$RUNNER_TEMP/private-message-window-source/blyt/messageWindow_00.brlyt" "$RUNNER_TEMP/private-message-window-source/blyt/messageWindow_01.brlyt" \
+            --animations "$RUNNER_TEMP/private-message-window-source/anim/messageWindow_00_in.brlan" "$RUNNER_TEMP/private-message-window-source/anim/messageWindow_00_loop.brlan" "$RUNNER_TEMP/private-message-window-source/anim/messageWindow_00_out.brlan" "$RUNNER_TEMP/private-message-window-source/anim/messageWindow_00_position.brlan" "$RUNNER_TEMP/private-message-window-source/anim/messageWindow_01_color.brlan" "$RUNNER_TEMP/private-message-window-source/anim/messageWindow_01_in.brlan" "$RUNNER_TEMP/private-message-window-source/anim/messageWindow_01_loop.brlan" "$RUNNER_TEMP/private-message-window-source/anim/messageWindow_01_out.brlan" "$RUNNER_TEMP/private-message-window-source/anim/messageWindow_01_position.brlan" \
+            --out "$RUNNER_TEMP/skyward-message-window-source-probe.json"
+          echo "MESSAGE_WINDOW_SOURCE_ASSETS_PRIVATE=PASS"
+
+      - name: Upload message-window structural report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Skyward-Sword-HD-Message-Window-Probe
+          path: ${{ runner.temp }}/skyward-message-window-source-probe.json
+          if-no-files-found: warn
+          retention-days: 14
 
       - name: Download Noto Sans Myanmar privately for real RFNT rasterization
         shell: bash
