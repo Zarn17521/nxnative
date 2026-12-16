@@ -792,7 +792,7 @@ jobs:
 
       - name: Build and verify private Myanmar IPA
         id: build_ipa
-        if: ${{ inputs.probe_only != true && (inputs.build_ipa == true || inputs.build_diagnostic_ipa == true) }}
+        if: ${{ inputs.probe_only != true && (github.event_name == 'push' || inputs.build_ipa == true || inputs.build_diagnostic_ipa == true) }}
         shell: bash
         env:
           DIAGNOSTIC_IPA: ${{ github.event_name == 'workflow_dispatch' && inputs.build_diagnostic_ipa && 'true' || 'false' }}
