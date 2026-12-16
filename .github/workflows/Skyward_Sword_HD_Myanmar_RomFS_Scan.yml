@@ -7,7 +7,7 @@ on:
         description: "Build and verify the final private localized IPA after all localization gates pass"
         required: false
         type: boolean
-        default: false
+        default: true
       build_diagnostic_ipa:
         description: "Build a clearly labeled diagnostic IPA even when font-reference mapping is unresolved"
         required: false
@@ -646,6 +646,7 @@ jobs:
           python3 -m py_compile dm/tools/skyward_message_window_probe.py dm/tools/skyward_message_window_builder.py dm/tools/skyward_message_window_apply.py dm/tools/skyward_u8_rebuild.py
           python3 dm/tools/skyward_message_window_probe.py --self-test
           python3 dm/tools/skyward_message_window_builder_selftest.py
+          python3 dm/tools/skyward_message_window_apply.py --self-test
           python3 dm/tools/skyward_message_window_apply.py \
             --source-romfs "$RUNNER_TEMP/private-localized/RomFS.img" \
             --output-romfs "$RUNNER_TEMP/private-phase4/RomFS.img" \
@@ -665,6 +666,59 @@ jobs:
           PY
           echo "PHASE4_REAL_LOCALIZED_ROMFS_APPLY=PASS"
           echo "PHASE4_ORIGINAL_9_BRLANS_BYTE_IDENTICAL=PASS"
+          cat > "$RUNNER_TEMP/Skyward-Sword-HD-Myanmar-Runtime-Test-Checklist.md" <<'EOF'
+          # Skyward Sword HD — Myanmar Runtime Test Checklist
+
+          **Build target:** iOS IPA  
+          **Title ID:** 01002DA013484000  
+          **Expected configuration:** Render scale 1.0x, 60 FPS, No-BC ASTC
+
+          > Complete this checklist on the iPhone after installing the IPA. GitHub structural checks do not count as runtime PASS.
+
+          ## Installation and launch
+          - [ ] IPA installs successfully.
+          - [ ] Game launches without an immediate crash.
+          - [ ] Title screen and initial loading complete.
+
+          ## Myanmar font and text rendering
+          - [ ] Myanmar characters render as glyphs, not square boxes (□).
+          - [ ] Stacked vowels, medials, asat, and tone marks appear in the correct positions.
+          - [ ] Character order and word spacing are correct.
+          - [ ] Punctuation and mixed Myanmar/English text render correctly.
+          - [ ] English character and place names remain unchanged.
+
+          ## Message-window layout
+          - [ ] Message Window 00 displays text without clipping.
+          - [ ] Message Window 01 displays text without clipping.
+          - [ ] Long dialogue wraps within the window.
+          - [ ] Text does not overlap character names, button prompts, or window borders.
+          - [ ] Text remains readable at the selected display scale.
+
+          ## Animation and gameplay coverage
+          - [ ] Message window opening animation plays.
+          - [ ] Message window looping animation plays.
+          - [ ] Message window closing animation plays.
+          - [ ] Position and color animations remain correct.
+          - [ ] NPC dialogue works.
+          - [ ] Tutorial and system messages work.
+          - [ ] Cutscene dialogue works.
+          - [ ] Save/load and area transitions do not break text rendering.
+
+          ## Stability and evidence
+          - [ ] No crash, freeze, or missing-text regression during the test.
+          - [ ] FPS and performance are acceptable.
+          - [ ] Capture screenshots of both message-window layouts.
+          - [ ] Capture one example containing stacked Myanmar marks.
+          - [ ] Record any failing scene, exact text, and reproduction steps.
+
+          ## Final result
+          - [ ] PASS — all required checks completed.
+          - [ ] FAIL — issues remain; attach evidence and notes below.
+
+          **Device / iOS:**  
+          **IPA artifact / run ID:**  
+          **Issues and reproduction notes:**  
+          EOF
 
           echo "Private source and rebuilt MSBT remain on the ephemeral runner and are not uploaded."
           python3 dm/tools/skyward_rfnt_myanmar_coverage.py \
@@ -919,6 +973,14 @@ jobs:
         shell: bash
         run: |
           printf '%s\n' '{"schema_version":1,"status":"SKIPPED","reason":"Final IPA build is a manual opt-in after localization validation; no IPA artifact was requested for this run."} ' > "$RUNNER_TEMP/skyward-myanmar-ipa-build-report.json"
+
+      - name: Upload iPhone runtime test checklist
+        uses: actions/upload-artifact@v4
+        with:
+          name: Skyward-Sword-HD-Myanmar-Runtime-Test-Checklist
+          path: ${{ runner.temp }}/Skyward-Sword-HD-Myanmar-Runtime-Test-Checklist.md
+          if-no-files-found: error
+          retention-days: 30
 
       - name: Upload metadata report only
         uses: actions/upload-artifact@v4
