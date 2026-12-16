@@ -1,0 +1,58 @@
+name: Skyward Sword HD Diagnostic Source Compile
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - codex/skyward-sword-hd-myanmar-unicode
+    paths:
+      - dm/gfx/nvn/hle_nvn.c
+      - dm/ios/tools/compile_check.py
+      - dm/host/Makefile
+      - dm/gfx/msl/**
+      - .github/workflows/Skyward_Sword_HD_Diagnostic_Compile.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: skyward-diagnostic-compile-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  ios-source-compile:
+    name: iOS source compile only (no IPA)
+    runs-on: xcode-27
+    timeout-minutes: 90
+    env:
+      GAME: "01002DA013484000"
+      PYTHON: python3
+    steps:
+      - name: Checkout localization branch and submodules
+        uses: actions/checkout@v4
+        with:
+          ref: codex/skyward-sword-hd-myanmar-unicode
+          submodules: recursive
+          persist-credentials: false
+
+      - name: Select and verify Xcode 27.2 / Metal toolchain
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -d "/Applications/Xcode_27.2.app/Contents/Developer" ]; then
+            sudo xcode-select -s "/Applications/Xcode_27.2.app/Contents/Developer"
+          elif [ -d "/Applications/Xcode.app/Contents/Developer" ]; then
+            sudo xcode-select -s "/Applications/Xcode.app/Contents/Developer"
+          fi
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+          metal_version="$(xcrun metal --version 2>&1)"
+          printf '%s\n' "$metal_version"
+          printf '%s' "$metal_version" | grep -Fq '32023.922'
+
+      - name: Compile all iOS host sources without linking or packaging
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m py_compile dm/ios/tools/compile_check.py
+          python3 dm/ios/tools/compile_check.py
