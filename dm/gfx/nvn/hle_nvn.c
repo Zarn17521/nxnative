@@ -85,6 +85,23 @@ typedef struct { const char *name; void *fn; } nvn_impl;
     static ret h_##name(__VA_ARGS__)
 
 static int g_log;
+// Opt-in Skyward Sword font-path diagnostics. This is deliberately outside NVN command
+// records: it must not change their layout or the protected donor/runtime ABI.
+static int g_sky_font_trace = -1;
+static _Atomic unsigned g_sky_font_trace_count;
+static void sky_font_trace(const char *event, uintptr_t ra, const char *detail) {
+    if (g_sky_font_trace < 0) {
+        const char *e = getenv("DM_SKYWARD_FONT_TRACE");
+        g_sky_font_trace = e && atoi(e) != 0;
+    }
+    if (!g_sky_font_trace) return;
+    unsigned n = atomic_fetch_add(&g_sky_font_trace_count, 1);
+    if (n >= 400) return;
+    module_t *m = module_of((void *)ra);
+    if (m) LOG("[sky-font] %s caller=%s+0x%llx pc=%p %s", event, m->name,
+               (unsigned long long)(ra - (uintptr_t)m->base), (void *)ra, detail ? detail : "");
+    else LOG("[sky-font] %s caller=? pc=%p %s", event, (void *)ra, detail ? detail : "");
+}
 static pthread_mutex_t g_sub_mu = PTHREAD_MUTEX_INITIALIZER;
 static _Atomic uint64_t g_serial;
 uint64_t nvn_new_serial(void) { return ++g_serial; }
@@ -1928,7 +1945,11 @@ NVN(nvnCommandBufferSetStencilRef, void, NVNcommandBuffer *c, NVNface f, int v) 
 NVN(nvnCommandBufferSetPolygonOffsetClamp, void, NVNcommandBuffer *c, float fa, float un, float cl) {
     *REC(c, OP_POLY_OFFSET, p_poly_offset) = (p_poly_offset){fa, un, cl};
 }
-NVN(nvnCommandBufferDrawArrays, void, NVNcommandBuffer *c, NVNdrawPrimitive pr, int first, int n) { rec_draw(c, (p_draw){pr, first, n, 1, 0, 0}); }
+NVN(nvnCommandBufferDrawArrays, void, NVNcommandBuffer *c, NVNdrawPrimitive pr, int first, int n) {
+    char detail[128]; snprintf(detail, sizeof detail, "primitive=%d first=%d count=%d instances=1", (int)pr, first, n);
+    sky_font_trace("draw-arrays", (uintptr_t)__builtin_return_address(0), detail);
+    rec_draw(c, (p_draw){pr, first, n, 1, 0, 0});
+}
 // Indirect: the {count, instances, first, base instance} record at ind is usually written by the GPU earlier in the frame (Hyrule Warriors: Age of Calamity's first battle), so the replay
 // issues a Metal indirect draw from the pool buffer instead of reading it at record or replay time (nvn_mtl.m draw)
 // NVN2 mesh shading: count task workgroups from first, or mesh workgroups in a program with no task shader (nvn_geometry.inc mesh_tasks_draw)
@@ -1943,6 +1964,9 @@ NVN_NOPROTO(nvnCommandBufferSetShadingRatePaletteMode, void, NVNcommandBuffer *c
 NVN(nvnCommandBufferDrawArraysIndirect, void, NVNcommandBuffer *c, NVNdrawPrimitive pr, NVNbufferAddress ind) { rec_draw(c, (p_draw){pr, 0, 0, 1, 0, ind}); }
 NVN(nvnCommandBufferDrawElementsInstanced, void, NVNcommandBuffer *c, NVNdrawPrimitive pr, NVNindexType it, int n, NVNbufferAddress ib,
     int bv, int bi, int inst) {
+    char detail[160]; snprintf(detail, sizeof detail, "primitive=%d index_type=%d count=%d base_vertex=%d base_instance=%d instances=%d",
+                               (int)pr, (int)it, n, bv, bi, inst);
+    sky_font_trace("draw-elements", (uintptr_t)__builtin_return_address(0), detail);
     rec_draw_idx(c, (p_draw_idx){pr, it, n, bv, bi, inst, ib});
 }
 NVN(nvnCommandBufferDispatchCompute, void, NVNcommandBuffer *c, int x, int y, int z) {
@@ -2039,6 +2063,13 @@ NVN(nvnCommandBufferCopyBufferToTexture, void, NVNcommandBuffer *c, NVNbufferAdd
     }
     if (n) ctl_chunk_close(cb);
     p_copy_b2t *o = rec_copy(c, OP_COPY_B2T); o->src = src; o->tex = tex_snap(o, SNAP_OFF(p_copy_b2t), 0, t, ra); copy_view(&o->view, &o->has_view, v); o->r = *r; o->flags = flags;
+    if (t && CTX(t)->magic == MAGIC('T', 'E', 'X', 0)) {
+        char detail[192];
+        snprintf(detail, sizeof detail, "serial=%llu size=%ux%ux%u format=%#x region=%d,%d,%d %dx%dx%d staged_bytes=%zu",
+                 (unsigned long long)CTX(t)->serial, CTX(t)->d.width, CTX(t)->d.height, CTX(t)->d.depth,
+                 CTX(t)->d.format, r->x, r->y, r->z, r->width, r->height, r->depth, n);
+        sky_font_trace("texture-upload", ra, detail);
+    }
     if (n) rec_staged_texture_upload(cb, o, n);
     if (o->tex) mtl_tex_gpu_written(o->tex);
 }
@@ -4948,6 +4979,8 @@ NVN_NOPROTO(nvnProgramSetSampleShading, NVNboolean, NVNprogram *p, int mode) { (
 // One combined handle: recorded as the hardware lays the command out, the handle 16 bytes in, where Luigi's Mansion 3 patches it after recording (nvn_obj.h p_bind_tex1)
 NVN(nvnCommandBufferBindTexture, void, NVNcommandBuffer *c, NVNshaderStage st, int i, NVNtextureHandle h) { st = st_host(st);
     if (!slots_bound("BindTexture", st, i, 1, NVN_SEPTEX_SLOT0 + DMSH_C2_SEP_SLOTS)) return;
+    { char detail[128]; snprintf(detail, sizeof detail, "stage=%d slot=%d handle=%#llx", (int)st, i, (unsigned long long)h);
+      sky_font_trace("texture-bind", (uintptr_t)__builtin_return_address(0), detail); }
     p_bind_tex1 *r = REC(c, OP_BIND_TEX1, p_bind_tex1); r->stage = st; r->slot = i; r->h = (uint64_t)h;
 }
 _Static_assert(offsetof(p_bind_tex1, h) == 8, "a single texture bind keeps its handle 16 bytes into the record (8 of header)");
