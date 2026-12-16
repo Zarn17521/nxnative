@@ -566,8 +566,38 @@ workflows:
           print(json.dumps(report, indent=2))
           if missing:
               raise SystemExit("RomFS validation failed: required System2D message-window assets are missing")
+
+          # Keep extracted source assets private on the ephemeral CodeMagic runner.
+          source_root = Path(os.environ["CM_BUILD_DIR"]) / ".private/message-window-source"
+          for member in sorted(targets):
+              destination = source_root / member
+              destination.parent.mkdir(parents=True, exist_ok=True)
+              destination.write_bytes(members[member])
+
           print("SKYWARD_IPA_ROMFS_VALIDATION=PASS")
+          print("MESSAGE_WINDOW_SOURCE_EXTRACTED=PASS")
           PY
+
+      - name: Probe original BRLYT panes and BRLAN sections from IPA
+        script: |
+          set -euo pipefail
+          ROOT="$CM_BUILD_DIR/.private/message-window-source"
+          python3 -m py_compile dm/tools/skyward_message_window_probe.py
+          python3 dm/tools/skyward_message_window_probe.py --self-test
+          python3 dm/tools/skyward_message_window_probe.py \
+            --layouts "$ROOT/blyt/messageWindow_00.brlyt" "$ROOT/blyt/messageWindow_01.brlyt" \
+            --animations "$ROOT/anim/messageWindow_00_in.brlan" \
+              "$ROOT/anim/messageWindow_00_loop.brlan" \
+              "$ROOT/anim/messageWindow_00_out.brlan" \
+              "$ROOT/anim/messageWindow_00_position.brlan" \
+              "$ROOT/anim/messageWindow_01_color.brlan" \
+              "$ROOT/anim/messageWindow_01_in.brlan" \
+              "$ROOT/anim/messageWindow_01_loop.brlan" \
+              "$ROOT/anim/messageWindow_01_out.brlan" \
+              "$ROOT/anim/messageWindow_01_position.brlan" \
+            --out "$CM_BUILD_DIR/skyward-message-window-source-probe.json"
+          echo "SKYWARD_IPA_MESSAGE_WINDOW_SOURCE_PROBE=PASS"
 
     artifacts:
       - skyward-ipa-romfs-validation.json
+      - skyward-message-window-source-probe.json
