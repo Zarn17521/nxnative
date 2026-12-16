@@ -1,15 +1,14 @@
 workflows:
   skyward-myanmar-message-window:
-    name: Skyward Sword HD - Myanmar Message Window
+    name: Skyward Sword HD - IPA Custom Message Window Pipeline
     max_build_duration: 120
     instance_type: mac_mini_m2
 
     environment:
       xcode: 27.2
       vars:
+        SKYWARD_IPA_URL: "https://drive.google.com/file/d/1G81dUmlxONg-UeaQ_Q_12mEOPCs7ihRG/view?usp=drivesdk"
         GAME: "01002DA013484000"
-        SSHD_BASE_URL: "https://drive.google.com/file/d/1i6Yk3UVE59uqhZgAFSBZwte6fakC9cgl/view?usp=drivesdk"
-        SSHD_KEYS_URL: "https://drive.google.com/file/d/1GS873X74-d__0JdCdIC3Nt0Lf1t1yeQr/view?usp=drivesdk"
         PYTHONUNBUFFERED: "1"
 
     triggering:
@@ -21,224 +20,105 @@ workflows:
           source: true
 
     scripts:
-      - name: Verify Xcode and build inputs
+      - name: Verify IPA-only inputs and tools
         script: |
           set -euo pipefail
           xcodebuild -version
-          test -n "${SSHD_BASE_URL:-}"
-          test -n "${SSHD_KEYS_URL:-}"
-          test -x dm/tools/nx_extract_bin/nx_extract
-          command -v curl
-          echo "CODEMAGIC_INPUTS=PASS"
-
-      - name: Check built-in tools only
-        script: |
-          set -euo pipefail
-          python3 --version
+          command -v python3
+          command -v unzip
+          test -n "${SKYWARD_IPA_URL:-}"
+          python3 -m pip install --user --disable-pip-version-check gdown
           python3 -m py_compile dm/tools/skyward_message_window_probe.py dm/tools/skyward_u8_rebuild.py
-          echo "NO_EXTRA_PYTHON_DEPENDENCIES=PASS"
-
-      - name: Download NSP and prod.keys directly from public Google Drive links
-        script: |
-          set -euo pipefail
-          mkdir -p "$CM_BUILD_DIR/.private/input" "$CM_BUILD_DIR/.private/keys" "$CM_BUILD_DIR/drive-diagnostics"
-
-          download_drive_file() {
-            local share_url="$1"
-            local destination="$2"
-            local label="$3"
-            local file_id
-            local work_dir cookie_jar landing_page landing_headers final_headers response_meta
-            local confirm_token uuid_token
-            file_id="$(printf '%s' "$share_url" | sed -nE 's#.*(/d/|[?&]id=)([A-Za-z0-9_-]+).*#\2#p')"
-            if [ -z "$file_id" ]; then
-              echo "Could not extract Google Drive file ID from link" >&2
-              return 1
-            fi
-
-            work_dir="$(mktemp -d "$CM_BUILD_DIR/.private/drive.XXXXXX")"
-            cookie_jar="$work_dir/cookies.txt"
-            landing_page="$work_dir/landing.html"
-            landing_headers="$work_dir/landing-headers.txt"
-            final_headers="$work_dir/final-headers.txt"
-            response_meta="$work_dir/response-meta.txt"
-            echo "Requesting Google Drive download for file ID: $file_id"
-
-            # First request obtains Drive's confirmation page and any session cookies.
-            curl --silent --show-error --location \
-              --retry 4 --retry-delay 3 --connect-timeout 30 --max-time 300 \
-              --user-agent "Mozilla/5.0" \
-              --cookie-jar "$cookie_jar" --cookie "$cookie_jar" \
-              --dump-header "$landing_headers" \
-              "https://drive.google.com/uc?export=download&id=$file_id" \
-              --output "$landing_page"
-
-            # Parse confirmation fields and form metadata without printing token values.
-            read -r confirm_token uuid_token < <(python3 - "$landing_page" <<'PYTOKEN'
-          import re, sys
-          from html.parser import HTMLParser
-
-          class FormParser(HTMLParser):
-              def __init__(self):
-                  super().__init__()
-                  self.fields = {}
-                  self.action = ""
-                  self.method = ""
-              def handle_starttag(self, tag, attrs):
-                  attrs = dict(attrs)
-                  if tag == "form" and not self.action:
-                      self.action = attrs.get("action", "")
-                      self.method = attrs.get("method", "get").lower()
-                  if tag == "input":
-                      name = attrs.get("name", "")
-                      if name in ("confirm", "uuid"):
-                          self.fields[name] = attrs.get("value", "")
-
-          data = open(sys.argv[1], "r", encoding="utf-8", errors="ignore").read()
-          parser = FormParser()
-          parser.feed(data)
-          confirm = parser.fields.get("confirm", "")
-          uuid = parser.fields.get("uuid", "")
-          if not confirm:
-              match = re.search(r'[?&]confirm=([0-9A-Za-z_-]+)', data)
-              confirm = match.group(1) if match else ""
-          if not uuid:
-              match = re.search(r'[?&]uuid=([0-9A-Fa-f-]+)', data)
-              uuid = match.group(1) if match else ""
-          print(confirm, uuid)
-          PYTOKEN
-          )
-
-            if [ -n "$confirm_token" ]; then
-              echo "Google Drive confirmation token received."
-              if [ -n "$uuid_token" ]; then
-                echo "Google Drive confirmation UUID received."
-              fi
-              download_url="https://drive.usercontent.google.com/download?export=download&id=$file_id&confirm=$confirm_token"
-              if [ -n "$uuid_token" ]; then
-                download_url="$download_url&uuid=$uuid_token"
-              fi
-              curl --silent --show-error --location \
-                --retry 4 --retry-delay 3 --connect-timeout 30 --max-time 14400 \
-                --user-agent "Mozilla/5.0" \
-                --cookie "$cookie_jar" --cookie-jar "$cookie_jar" \
-                --dump-header "$final_headers" \
-                --write-out '%{http_code}\n%{content_type}\n%{url_effective}\n' \
-                "$download_url" --output "$destination" > "$response_meta"
-            else
-              # Small files may download directly on the first request.
-              cp "$landing_page" "$destination"
-              cp "$landing_headers" "$final_headers"
-              printf '200\nunknown\ninitial-response\n' > "$response_meta"
-            fi
-
-            if head -c 512 "$destination" | grep -Eiq '<!doctype html|<html|confirm form|Google Drive - Virus scan|access denied|quota exceeded'; then
-              echo "Google Drive returned HTML. Collecting a sanitized response diagnosis..." >&2
-              python3 - "$destination" "$final_headers" "$response_meta" "$label" "$CM_BUILD_DIR/drive-diagnostics/$label.json" <<'PYDIAG'
-          import json, re, sys
-          from html.parser import HTMLParser
-          html_path, headers_path, meta_path, label, out_path = sys.argv[1:]
-          raw = open(html_path, "rb").read(2_000_000).decode("utf-8", "replace")
-          headers = open(headers_path, "r", errors="replace").read() if __import__("os").path.exists(headers_path) else ""
-          meta = open(meta_path, "r", errors="replace").read().splitlines() if __import__("os").path.exists(meta_path) else []
-          class P(HTMLParser):
-              def __init__(self):
-                  super().__init__(); self.title=False; self.title_text=""; self.text=[]
-                  self.forms=[]; self.form=None
-              def handle_starttag(self, tag, attrs):
-                  a=dict(attrs)
-                  if tag=="title": self.title=True
-                  if tag=="form":
-                      self.form={"action":a.get("action",""),"method":a.get("method","get").lower(),"hidden_names":[]}
-                      self.forms.append(self.form)
-                  if tag=="input" and self.form and a.get("type","").lower()=="hidden":
-                      self.form["hidden_names"].append(a.get("name",""))
-              def handle_endtag(self, tag):
-                  if tag=="title": self.title=False
-                  if tag=="form": self.form=None
-              def handle_data(self, data):
-                  if self.title: self.title_text += data
-                  s=" ".join(data.split())
-                  if s: self.text.append(s)
-          p=P(); p.feed(raw)
-          header_lines=[x for x in headers.splitlines() if re.match(r'(?i)^(HTTP/|content-type:|content-disposition:)',x)]
-          joined=" ".join(p.text).lower()+" "+raw.lower()
-          checks={
-              "quota_exceeded": any(x in joined for x in ("quota exceeded","download quota","too many users")),
-              "access_denied": any(x in joined for x in ("access denied","you need access","request access")),
-              "login_required": any(x in joined for x in ("servicelogin","accounts.google.com","sign in to continue")),
-              "virus_scan_confirmation": "virus scan" in joined or "download anyway" in joined,
-              "google_error": "google drive" in joined and ("error" in joined or "can't download" in joined),
-          }
-          result={
-              "file_label":label,
-              "response_http_status":meta[0] if len(meta)>0 else "unknown",
-              "response_content_type":meta[1] if len(meta)>1 else "unknown",
-              "effective_url_host":re.sub(r'^(https?://[^/]+).*$',r'\1',meta[2]) if len(meta)>2 else "unknown",
-              "response_bytes":__import__("os").path.getsize(html_path),
-              "html_title":p.title_text.strip()[:200],
-              "response_headers":header_lines[-12:],
-              "indicators":checks,
-              "forms":[{"action":f["action"][:500],"method":f["method"],"hidden_input_names":f["hidden_names"]} for f in p.forms[:5]],
-              "visible_text_excerpt":" ".join(p.text)[:1200],
-              "note":"Tokens, cookies, and file contents are intentionally excluded."
-          }
-          with open(out_path,"w") as f: json.dump(result,f,indent=2)
-          print(json.dumps(result,indent=2))
-          PYDIAG
-              echo "Sanitized diagnosis saved: drive-diagnostics/$label.json" >&2
-              rm -f "$destination"
-              return 1
-            fi
-            rm -rf "$work_dir"
-          }
-
-          download_drive_file "$SSHD_BASE_URL" "$CM_BUILD_DIR/.private/input/base.nsp" "base-nsp"
-          download_drive_file "$SSHD_KEYS_URL" "$CM_BUILD_DIR/.private/keys/prod.keys" "prod-keys"
-
-          if [ "$(head -c 4 "$CM_BUILD_DIR/.private/input/base.nsp")" != "PFS0" ]; then
-            echo "Downloaded base is not a valid NSP/PFS0 file." >&2
-            exit 1
-          fi
-          # Keep prod.keys byte-for-byte as downloaded; do not assume it is text.
-          # nx_extract performs the authoritative key-format validation during extraction.
-          if [ ! -s "$CM_BUILD_DIR/.private/keys/prod.keys" ]; then
-            echo "Downloaded prod.keys is empty." >&2
-            exit 1
-          fi
-          echo "PROD_KEYS_DOWNLOAD=PASS (content not printed)"
-          echo "GOOGLE_DRIVE_DIRECT_DOWNLOAD=PASS"
-          du -h "$CM_BUILD_DIR/.private/input/base.nsp" "$CM_BUILD_DIR/.private/keys/prod.keys"
-
-      - name: Extract Skyward Sword HD RomFS
-        script: |
-          set -euo pipefail
-          mkdir -p "$CM_BUILD_DIR/.private/extracted"
-          chmod +x dm/tools/nx_extract_bin/nx_extract
-          dm/tools/nx_extract_bin/nx_extract \
-            "$CM_BUILD_DIR/.private/keys/prod.keys" \
-            "$CM_BUILD_DIR/.private/input/base.nsp" \
-            - "$CM_BUILD_DIR/.private/extracted" \
-            --romfs-image --app "$GAME"
-          test -s "$CM_BUILD_DIR/.private/extracted/RomFS.img"
-          echo "SKYWARD_ROMFS_EXTRACTION=PASS"
-
-      - name: Extract original System2D Message Window assets
-        script: |
-          set -euo pipefail
-          python3 dm/tools/skyward_u8_rebuild.py --self-test
           python3 dm/tools/skyward_message_window_probe.py --self-test
+          python3 dm/tools/skyward_u8_rebuild.py --self-test
+          echo "CODEMAGIC_IPA_ONLY_INPUTS=PASS"
+
+      - name: Download the supplied Skyward Sword HD IPA
+        script: |
+          set -euo pipefail
+          mkdir -p "$CM_BUILD_DIR/.private"
+          IPA="$CM_BUILD_DIR/.private/skyward-source.ipa"
+          FILE_ID="$(python3 - "$SKYWARD_IPA_URL" <<'PY'
+          import re, sys
+          from urllib.parse import urlparse, parse_qs
+          value = sys.argv[1]
+          parsed = urlparse(value)
+          file_id = parse_qs(parsed.query).get("id", [None])[0]
+          if not file_id:
+              match = re.search(r"/file/d/([A-Za-z0-9_-]+)", parsed.path)
+              file_id = match.group(1) if match else None
+          if not file_id:
+              raise SystemExit("Could not extract IPA Google Drive file ID")
+          print(file_id)
+          PY
+          )"
+          test -n "$FILE_ID"
+          python3 -m gdown "$FILE_ID" -O "$IPA"
+          test -s "$IPA"
+          python3 - "$IPA" <<'PY'
+          import json, sys, zipfile
+          from pathlib import Path
+          ipa = Path(sys.argv[1])
+          if not zipfile.is_zipfile(ipa):
+              raise SystemExit("Downloaded source is not a valid IPA/ZIP")
+          with zipfile.ZipFile(ipa) as archive:
+              bad = archive.testzip()
+              if bad:
+                  raise SystemExit("IPA ZIP integrity failed: " + bad)
+              names = archive.namelist()
+          matches = [name for name in names if name == "Payload/DmIOS.app/romfs.img"]
+          if len(matches) != 1:
+              raise SystemExit("Expected exactly one Payload/DmIOS.app/romfs.img")
+          report = {
+              "ipa_zip_valid": True,
+              "payload_romfs_path": matches[0],
+              "zip_entry_count": len(names),
+              "romfs_candidate_count": len(matches),
+              "source": "user-supplied Google Drive IPA"
+          }
+          Path("skyward-ipa-input-report.json").write_text(
+              json.dumps(report, indent=2) + "\n", encoding="utf-8")
+          print(json.dumps(report, indent=2))
+          print("SKYWARD_SOURCE_IPA_VALID=PASS")
+          PY
+
+      - name: Extract RomFS image from the IPA without NSP or prod.keys
+        script: |
+          set -euo pipefail
+          python3 - "$CM_BUILD_DIR/.private/skyward-source.ipa" "$CM_BUILD_DIR/.private/extracted/RomFS.img" <<'PY'
+          import os, sys, zipfile
+          from pathlib import Path
+          ipa, destination = sys.argv[1:]
+          destination = Path(destination)
+          destination.parent.mkdir(parents=True, exist_ok=True)
+          with zipfile.ZipFile(ipa) as archive:
+              with archive.open("Payload/DmIOS.app/romfs.img") as source, destination.open("wb") as target:
+                  while True:
+                      chunk = source.read(8 << 20)
+                      if not chunk:
+                          break
+                      target.write(chunk)
+          if destination.stat().st_size <= 32:
+              raise SystemExit("Extracted RomFS image is empty or truncated")
+          print("ROMFS_IMAGE_BYTES=" + str(destination.stat().st_size))
+          print("IPA_ROMFS_EXTRACTION=PASS")
+          PY
+
+      - name: Validate IPA RomFS and extract original message-window assets
+        script: |
+          set -euo pipefail
           python3 - <<'PY'
-          import os, sys
+          import json, os, sys
           from pathlib import Path
           sys.path.insert(0, "dm/tools")
           import romfs
           from skyward_u8_rebuild import unwrap, parse_u8
 
           root = Path(os.environ["CM_BUILD_DIR"]) / ".private"
-          romfs_image = root / "extracted" / "RomFS.img"
-          archive_path = "Layout/System2D.arc"
-          with romfs.open(str(romfs_image) + "/" + archive_path, "rb") as stream:
+          image_path = root / "extracted" / "RomFS.img"
+          image = romfs.Image(str(image_path))
+          archive_path = str(image_path) + "/Layout/System2D.arc"
+          with romfs.open(archive_path, "rb") as stream:
               archive_blob = stream.read()
           archive_raw, was_yaz0 = unwrap(archive_blob)
           members = parse_u8(archive_raw)
@@ -258,28 +138,38 @@ workflows:
           }
           missing = sorted(targets - set(members))
           if missing:
-              raise SystemExit("Missing original message-window assets: " + ", ".join(missing))
+              raise SystemExit("Original System2D assets missing: " + ", ".join(missing))
 
-          output = root / "private-message-window-source"
+          output = root / "message-window-source"
           for member in sorted(targets):
               destination = output / member
               destination.parent.mkdir(parents=True, exist_ok=True)
               destination.write_bytes(members[member])
 
-          print("SYSTEM2D_ARC_YAZ0_WRAPPED=" + str(was_yaz0))
-          print("MESSAGE_WINDOW_ASSETS_EXTRACTED=" + str(len(targets)))
+          report = {
+              "romfs_image_opened": True,
+              "romfs_entry_count": image.count,
+              "system2d_archive_yaz0_wrapped": was_yaz0,
+              "system2d_member_count": len(members),
+              "expected_message_window_asset_count": len(targets),
+              "found_message_window_asset_count": len(targets) - len(missing),
+              "missing_assets": missing,
+              "source_assets_extracted_privately": True,
+              "status": "PASS"
+          }
+          (Path(os.environ["CM_BUILD_DIR"]) / "skyward-ipa-romfs-validation.json").write_text(
+              json.dumps(report, indent=2) + "\n", encoding="utf-8")
+          print(json.dumps(report, indent=2))
+          print("SKYWARD_IPA_ROMFS_AND_MESSAGE_ASSETS=PASS")
           PY
 
-      - name: Probe layout panes and original animations
+      - name: Probe BRLYT pane structure and BRLAN sections from IPA
         script: |
           set -euo pipefail
-          ROOT="$CM_BUILD_DIR/.private/private-message-window-source"
+          ROOT="$CM_BUILD_DIR/.private/message-window-source"
           python3 dm/tools/skyward_message_window_probe.py \
-            --layouts \
-              "$ROOT/blyt/messageWindow_00.brlyt" \
-              "$ROOT/blyt/messageWindow_01.brlyt" \
-            --animations \
-              "$ROOT/anim/messageWindow_00_in.brlan" \
+            --layouts "$ROOT/blyt/messageWindow_00.brlyt" "$ROOT/blyt/messageWindow_01.brlyt" \
+            --animations "$ROOT/anim/messageWindow_00_in.brlan" \
               "$ROOT/anim/messageWindow_00_loop.brlan" \
               "$ROOT/anim/messageWindow_00_out.brlan" \
               "$ROOT/anim/messageWindow_00_position.brlan" \
@@ -290,12 +180,12 @@ workflows:
               "$ROOT/anim/messageWindow_01_position.brlan" \
             --out "$CM_BUILD_DIR/skyward-message-window-source-probe.json"
           test -s "$CM_BUILD_DIR/skyward-message-window-source-probe.json"
-          echo "MESSAGE_WINDOW_STRUCTURAL_PROBE=PASS"
+          echo "SKYWARD_IPA_BRLYT_BRLAN_PROBE=PASS"
 
     artifacts:
+      - skyward-ipa-input-report.json
+      - skyward-ipa-romfs-validation.json
       - skyward-message-window-source-probe.json
-      - drive-diagnostics/*.json
-
   skyward-diagnostic-source-compile:
     name: Skyward Sword HD - Diagnostic Source Compile (No IPA)
     max_build_duration: 120
