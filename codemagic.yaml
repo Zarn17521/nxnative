@@ -163,6 +163,55 @@ workflows:
           print("SKYWARD_IPA_ROMFS_AND_MESSAGE_ASSETS=PASS")
           PY
 
+      - name: Fetch and verify the committed message-window source ZIP
+        script: |
+          set -euo pipefail
+          SOURCE_URL="https://raw.githubusercontent.com/Zarn17521/nxnative/no-bc/skyward-message-window-source-assets.zip"
+          SOURCE_ZIP="$CM_BUILD_DIR/.private/skyward-message-window-source-assets-from-no-bc.zip"
+          curl --fail --location --retry 3 --output "$SOURCE_ZIP" "$SOURCE_URL"
+          test -s "$SOURCE_ZIP"
+          python3 - "$SOURCE_ZIP" "$CM_BUILD_DIR/.private/message-window-source" "$CM_BUILD_DIR/skyward-message-window-source-zip-validation.json" <<'PY'
+          import json, sys, zipfile, hashlib
+          from pathlib import Path
+          archive_path, extracted_root, report_path = map(Path, sys.argv[1:])
+          expected = {
+              "blyt/messageWindow_00.brlyt", "blyt/messageWindow_01.brlyt",
+              "anim/messageWindow_00_in.brlan", "anim/messageWindow_00_loop.brlan",
+              "anim/messageWindow_00_out.brlan", "anim/messageWindow_00_position.brlan",
+              "anim/messageWindow_01_color.brlan", "anim/messageWindow_01_in.brlan",
+              "anim/messageWindow_01_loop.brlan", "anim/messageWindow_01_out.brlan",
+              "anim/messageWindow_01_position.brlan",
+          }
+          if not zipfile.is_zipfile(archive_path):
+              raise SystemExit("Committed source ZIP is invalid")
+          with zipfile.ZipFile(archive_path) as z:
+              bad = z.testzip()
+              names = set(z.namelist())
+              if bad:
+                  raise SystemExit("Source ZIP CRC failure: " + bad)
+              if names != expected:
+                  raise SystemExit(f"Source ZIP member mismatch; missing={sorted(expected-names)}, extra={sorted(names-expected)}")
+              mismatches = []
+              for name in sorted(expected):
+                  committed = z.read(name)
+                  ipa_copy = (extracted_root / name).read_bytes()
+                  if committed != ipa_copy:
+                      mismatches.append(name)
+          if mismatches:
+              raise SystemExit("Committed ZIP differs from supplied IPA assets: " + ", ".join(mismatches))
+          report = {
+              "source_url": "https://github.com/Zarn17521/nxnative/blob/no-bc/skyward-message-window-source-assets.zip",
+              "zip_valid": True,
+              "asset_count": len(expected),
+              "all_assets_byte_match_supplied_ipa": True,
+              "sha256": hashlib.sha256(archive_path.read_bytes()).hexdigest(),
+              "status": "PASS"
+          }
+          report_path.write_text(json.dumps(report, indent=2) + "\\n", encoding="utf-8")
+          print(json.dumps(report, indent=2))
+          print("SKYWARD_COMMITTED_SOURCE_ZIP_MATCH=PASS")
+          PY
+
       - name: Probe BRLYT pane structure and BRLAN sections from IPA
         script: |
           set -euo pipefail
