@@ -179,11 +179,4 @@ workflows:
 
     artifacts:
       - skyward-message-window-source-probe.json
-      - .private/private-message-window-source/**
-
-    publishing:
-      email:
-        recipients: []
-        notify:
-          success: false
-          failure: false
+\n
