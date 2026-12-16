@@ -6,10 +6,10 @@ workflows:
 
     environment:
       xcode: 27.2
-      groups:
-        - skyward-private-assets
       vars:
         GAME: "01002DA013484000"
+        SSHD_BASE_URL: "https://drive.google.com/file/d/1i6Yk3UVE59uqhZgAFSBZwte6fakC9cgl/view?usp=drivesdk"
+        SSHD_KEYS_URL: "https://drive.google.com/file/d/1GS873X74-d__0JdCdIC3Nt0Lf1t1yeQr/view?usp=drivesdk"
         PYTHONUNBUFFERED: "1"
 
     triggering:
@@ -22,78 +22,66 @@ workflows:
           source: true
 
     scripts:
-      - name: Verify Xcode and private build inputs
+      - name: Verify Xcode and build inputs
         script: |
           set -euo pipefail
           xcodebuild -version
           test -n "${SSHD_BASE_URL:-}"
           test -n "${SSHD_KEYS_URL:-}"
-          test -n "${GDRIVE_SERVICE_ACCOUNT_JSON:-}"
           test -x dm/tools/nx_extract_bin/nx_extract
+          command -v curl
           echo "CODEMAGIC_INPUTS=PASS"
 
-      - name: Install private NSP download dependencies
+      - name: Check built-in tools only
         script: |
           set -euo pipefail
-          python3 -m pip install --user --upgrade pip
-          python3 -m pip install --user google-api-python-client google-auth lz4
+          python3 --version
           python3 -m py_compile dm/tools/skyward_message_window_probe.py dm/tools/skyward_u8_rebuild.py
+          echo "NO_EXTRA_PYTHON_DEPENDENCIES=PASS"
 
-      - name: Download private game base and keys from Google Drive
+      - name: Download NSP and prod.keys directly from public Google Drive links
         script: |
           set -euo pipefail
           mkdir -p "$CM_BUILD_DIR/.private/input" "$CM_BUILD_DIR/.private/keys"
-          export GOOGLE_APPLICATION_CREDENTIALS="$CM_BUILD_DIR/.private/drive-service-account.json"
-          printf '%s' "$GDRIVE_SERVICE_ACCOUNT_JSON" > "$GOOGLE_APPLICATION_CREDENTIALS"
-          chmod 600 "$GOOGLE_APPLICATION_CREDENTIALS"
-          python3 - <<'PY'
-          import os, re
-          from pathlib import Path
-          from urllib.parse import urlparse, parse_qs
-          from google.oauth2 import service_account
-          from googleapiclient.discovery import build
-          from googleapiclient.http import MediaIoBaseDownload
 
-          root = Path(os.environ["CM_BUILD_DIR"]) / ".private"
-          creds = service_account.Credentials.from_service_account_file(
-              os.environ["GOOGLE_APPLICATION_CREDENTIALS"],
-              scopes=["https://www.googleapis.com/auth/drive.readonly"])
-          drive = build("drive", "v3", credentials=creds, cache_discovery=False)
+          download_drive_file() {
+            local share_url="$1"
+            local destination="$2"
+            local file_id
+            file_id="$(printf '%s' "$share_url" | sed -nE 's#.*(/d/|[?&]id=)([A-Za-z0-9_-]+).*#\\2#p')"
+            if [ -z "$file_id" ]; then
+              echo "Could not extract Google Drive file ID from link" >&2
+              return 1
+            fi
 
-          def get_id(value):
-              value = value.strip()
-              query = parse_qs(urlparse(value).query)
-              if query.get("id"):
-                  return query["id"][0]
-              match = re.search(r"/file/d/([A-Za-z0-9_-]+)", value)
-              if match:
-                  return match.group(1)
-              if re.fullmatch(r"[A-Za-z0-9_-]{10,}", value):
-                  return value
-              raise ValueError("Invalid Google Drive URL or file ID")
+            local direct_url="https://drive.usercontent.google.com/download?id=${file_id}&export=download&confirm=t"
+            echo "Downloading Google Drive file ID: $file_id"
+            curl --fail --location --retry 4 --retry-delay 3 \
+              --connect-timeout 30 --max-time 7200 \
+              --user-agent "Mozilla/5.0" \
+              "$direct_url" --output "$destination"
 
-          def download(value, destination):
-              file_id = get_id(value)
-              meta = drive.files().get(
-                  fileId=file_id, fields="id,name,size,capabilities(canDownload)",
-                  supportsAllDrives=True).execute()
-              if meta.get("capabilities", {}).get("canDownload") is False:
-                  raise RuntimeError("Google Drive service account cannot download " + meta.get("name", file_id))
-              request = drive.files().get_media(fileId=file_id, supportsAllDrives=True)
-              with destination.open("wb") as output:
-                  downloader = MediaIoBaseDownload(output, request, chunksize=64 * 1024 * 1024)
-                  done = False
-                  while not done:
-                      status, done = downloader.next_chunk(num_retries=5)
-                      if status:
-                          print(f"{destination.name}: {status.progress():.0%}")
-              if not destination.is_file() or destination.stat().st_size == 0:
-                  raise RuntimeError("Empty download: " + destination.name)
-              print("Downloaded:", meta.get("name", destination.name), destination.stat().st_size)
+            test -s "$destination"
+            if head -c 256 "$destination" | grep -Eiq '<!doctype html|<html|confirm form|Google Drive - Virus scan'; then
+              echo "Google Drive returned an HTML confirmation/error page. Make both files accessible to anyone with the link." >&2
+              rm -f "$destination"
+              return 1
+            fi
+          }
 
-          download(os.environ["SSHD_BASE_URL"], root / "input" / "base.nsp")
-          download(os.environ["SSHD_KEYS_URL"], root / "keys" / "prod.keys")
-          PY
+          download_drive_file "$SSHD_BASE_URL" "$CM_BUILD_DIR/.private/input/base.nsp"
+          download_drive_file "$SSHD_KEYS_URL" "$CM_BUILD_DIR/.private/keys/prod.keys"
+
+          if [ "$(head -c 4 "$CM_BUILD_DIR/.private/input/base.nsp")" != "PFS0" ]; then
+            echo "Downloaded base is not a valid NSP/PFS0 file." >&2
+            exit 1
+          fi
+          if ! grep -aqE '^[[:space:]]*[0-9A-Fa-f]{16}[[:space:]]*=' "$CM_BUILD_DIR/.private/keys/prod.keys"; then
+            echo "Downloaded prod.keys does not look like a Switch keys text file." >&2
+            exit 1
+          fi
+          echo "GOOGLE_DRIVE_DIRECT_DOWNLOAD=PASS"
+          du -h "$CM_BUILD_DIR/.private/input/base.nsp" "$CM_BUILD_DIR/.private/keys/prod.keys"
 
       - name: Extract Skyward Sword HD RomFS
         script: |
