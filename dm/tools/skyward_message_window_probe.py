@@ -134,13 +134,13 @@ def parse_layout(data: bytes, source: str) -> dict[str, Any]:
             pane["parent"] = panes[stack[-1]]["name"] if stack else None
             panes.append(pane)
             hierarchy.append({"name": pane["name"], "parent": pane["parent"], "section": tag})
-            stack.append(len(panes) - 1)
         elif tag == "pas1":
-            if not stack:
-                raise ValueError(f"pas1 without open pane at {sec['offset']}")
+            if not panes:
+                raise ValueError(f"pas1 without preceding pane at {sec['offset']}")
+            stack.append(len(panes) - 1)
         elif tag == "pae1":
             if not stack:
-                raise ValueError(f"pae1 without open pane at {sec['offset']}")
+                raise ValueError(f"pae1 without open pane scope at {sec['offset']}")
             stack.pop()
     if stack:
         raise ValueError("pane hierarchy has unclosed panes")
@@ -294,11 +294,13 @@ def self_test() -> None:
     struct.pack_into(">8f", pane, 36, 10, 20, 0, 0, 0, 0, 1, 1)
     struct.pack_into(">ff", pane, 68, 320, 80)
     struct.pack_into(">HH", pane, 0x50, 3, 1)
+    scopes = b"pas1" + struct.pack(">I", 8) + b"pae1" + struct.pack(">I", 8)
     rlyt = bytearray(0x10)
     rlyt[:4] = RLYT_MAGIC
     rlyt[4:8] = b"\xfe\xff\x00\x0a"
     rlyt.extend(pane)
-    struct.pack_into(">IHH", rlyt, 8, len(rlyt), 0x10, 1)
+    rlyt.extend(scopes)
+    struct.pack_into(">IHH", rlyt, 8, len(rlyt), 0x10, 3)
     layout = parse_layout(bytes(rlyt), "synthetic.brlyt")
     assert layout["text_pane_count"] == 1
     assert layout["text_panes"][0]["name"] == "TestMyanmarPane"
