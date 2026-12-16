@@ -295,3 +295,53 @@ workflows:
     artifacts:
       - skyward-message-window-source-probe.json
       - drive-diagnostics/*.json
+
+  skyward-diagnostic-source-compile:
+    name: Skyward Sword HD - Diagnostic Source Compile (No IPA)
+    max_build_duration: 120
+    instance_type: mac_mini_m2
+
+    environment:
+      xcode: 27.2
+      vars:
+        GAME: "01002DA013484000"
+        PYTHONUNBUFFERED: "1"
+
+    triggering:
+      events:
+        - push
+      branch_patterns:
+        - pattern: codex/skyward-myanmar-message-window
+          include: true
+          source: true
+
+    scripts:
+      - name: Verify Codemagic Xcode and iOS SDK
+        script: |
+          set -euo pipefail
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+          xcrun metal --version
+          command -v make
+          command -v python3
+          test "$GAME" = "01002DA013484000"
+          echo "CODEMAGIC_TOOLCHAIN=PASS"
+
+      - name: Initialize source submodules
+        script: |
+          set -euo pipefail
+          git submodule update --init --recursive
+          test -d dm/third_party/libvpx
+          test -d dm/third_party/dav1d
+          test -d dm/third_party/opus
+          echo "SUBMODULES=PASS"
+
+      - name: Compile every iOS host source without linking or packaging
+        script: |
+          set -euo pipefail
+          python3 -m py_compile dm/ios/tools/compile_check.py
+          python3 dm/ios/tools/compile_check.py 2>&1 | tee "$CM_BUILD_DIR/skyward-ios-source-compile.log"
+          echo "SKYWARD_IOS_SOURCE_COMPILE=PASS"
+
+    artifacts:
+      - skyward-ios-source-compile.log
