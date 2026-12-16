@@ -48,7 +48,7 @@ workflows:
             local share_url="$1"
             local destination="$2"
             local file_id
-            file_id="$(printf '%s' "$share_url" | sed -nE 's#.*(/d/|[?&]id=)([A-Za-z0-9_-]+).*#\\2#p')"
+            file_id="$(printf '%s' "$share_url" | sed -nE 's#.*(/d/|[?&]id=)([A-Za-z0-9_-]+).*#\2#p')"
             if [ -z "$file_id" ]; then
               echo "Could not extract Google Drive file ID from link" >&2
               return 1
