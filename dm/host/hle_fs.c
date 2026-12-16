@@ -116,7 +116,7 @@ static void save_poison(int e) { // Test helper: poison the first mounted transa
 }
 // The default weak implementation only logs (Mac); the iOS front end provides a strong implementation of the same name that shows a native alert. Called on the game thread, the front end switches to the main thread itself
 __attribute__((weak)) void front_save_failed(int err) { LOG("front_save_failed(errno=%d): no front end attached (default weak implementation)", err); }
-// DM_FSLOG=<file>: each ReadFile logs one TSV line "seconds since boot\tguest path\toffset\tlength\tguest buffer address" (which bytes boot read, for offline reverse lookup against the manifest).
+// DM_FSLOG=<file>: each ReadFile logs "seconds since boot\tguest path\toffset\tlength\tguest buffer address". DM_FSLOG_CALLER=1 appends guest caller module and module-relative PC (unknown when outside a loaded module).
 // The path is the one the file was opened by: a host file's per descriptor (g_fdpath), a packed RomFS image entry's per mount and entry (g_imgpath, one array per mount at its first
 // logged open), as an image handle is no descriptor. Every open of an image entry is the same handle, so an entry open twice at once under two spellings logs the latest one.
 // The first open of either kind opens the log, as a game may read its RomFS before it opens any host file
@@ -2111,10 +2111,19 @@ HLE_FORCE("_ZN2nn2fs8ReadFileEPmNS0_10FileHandleElPvm", "fsp-srv → pread(2)", 
     if (rr != RES_OK) return rr;
     *out = got;
     if (g_fslog) { pthread_mutex_lock(&g_fslog_lock);
-        static int hash_on = -1; if (hash_on < 0) hash_on = getenv("DM_FSLOG_HASH") != NULL;   // DM_FSLOG_HASH=1: append a column with the FNV-1a 64 of the content read (to compare whether the bytes read from two resource packs match)
+        static int hash_on = -1, caller_on = -1;
+        if (hash_on < 0) hash_on = getenv("DM_FSLOG_HASH") != NULL;   // DM_FSLOG_HASH=1: append FNV-1a 64 of the content read
+        if (caller_on < 0) { const char *e = getenv("DM_FSLOG_CALLER"); caller_on = e && e[0] && strcmp(e, "0"); }
         uint64_t fh = 0xcbf29ce484222325ull; if (hash_on) for (size_t i = 0; i < got; i++) fh = (fh ^ ((uint8_t *)buf)[i]) * 0x100000001b3ull;
         const char *lp = vf_lpath[0] ? vf_lpath : fslog_path(h);
-        if (hash_on) fprintf(g_fslog, "%.4f\t%s\t%lld\t%zu\t%p\t%016llx\n", (now_ns() - g_t0_ns) / 1e9, lp, (long long)off, got, buf, (unsigned long long)fh);
+        if (caller_on) {
+            void *pc = dm_bigstack_caller(__builtin_return_address(0));
+            module_t *m = module_of(pc);
+            const char *mn = m ? m->name : "unknown";
+            uint64_t moff = m ? (uint64_t)((uintptr_t)pc - (uintptr_t)m->base) : 0;
+            if (hash_on) fprintf(g_fslog, "%.4f\t%s\t%lld\t%zu\t%p\t%016llx\t%s\t%#llx\n", (now_ns() - g_t0_ns) / 1e9, lp, (long long)off, got, buf, (unsigned long long)fh, mn, (unsigned long long)moff);
+            else fprintf(g_fslog, "%.4f\t%s\t%lld\t%zu\t%p\t%s\t%#llx\n", (now_ns() - g_t0_ns) / 1e9, lp, (long long)off, got, buf, mn, (unsigned long long)moff);
+        } else if (hash_on) fprintf(g_fslog, "%.4f\t%s\t%lld\t%zu\t%p\t%016llx\n", (now_ns() - g_t0_ns) / 1e9, lp, (long long)off, got, buf, (unsigned long long)fh);
         else fprintf(g_fslog, "%.4f\t%s\t%lld\t%zu\t%p\n", (now_ns() - g_t0_ns) / 1e9, lp, (long long)off, got, buf);
         pthread_mutex_unlock(&g_fslog_lock); }
     if (g_flag.fs) {   // Read metering: print a line every 64 MiB accumulated or every 1000 reads
