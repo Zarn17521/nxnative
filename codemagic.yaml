@@ -7,7 +7,7 @@ workflows:
     environment:
       xcode: 27.2
       vars:
-        SKYWARD_IPA_URL: "https://drive.google.com/file/d/1G81dUmlxONg-UeaQ_Q_12mEOPCs7ihRG/view?usp=drivesdk"
+        SKYWARD_IPA_URL: "https://drive.google.com/file/d/1p5mim_xOouLk3Cvvwsf_Q82OeIMQb1nV/view?usp=drivesdk"
         GAME: "01002DA013484000"
         PYTHONUNBUFFERED: "1"
 
