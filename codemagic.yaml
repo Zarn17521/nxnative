@@ -41,13 +41,15 @@ workflows:
       - name: Download NSP and prod.keys directly from public Google Drive links
         script: |
           set -euo pipefail
-          mkdir -p "$CM_BUILD_DIR/.private/input" "$CM_BUILD_DIR/.private/keys"
+          mkdir -p "$CM_BUILD_DIR/.private/input" "$CM_BUILD_DIR/.private/keys" "$CM_BUILD_DIR/drive-diagnostics"
 
           download_drive_file() {
             local share_url="$1"
             local destination="$2"
+            local label="$3"
             local file_id
-            local work_dir cookie_jar landing_page confirm_token
+            local work_dir cookie_jar landing_page landing_headers final_headers response_meta
+            local confirm_token uuid_token
             file_id="$(printf '%s' "$share_url" | sed -nE 's#.*(/d/|[?&]id=)([A-Za-z0-9_-]+).*#\2#p')"
             if [ -z "$file_id" ]; then
               echo "Could not extract Google Drive file ID from link" >&2
@@ -57,17 +59,21 @@ workflows:
             work_dir="$(mktemp -d "$CM_BUILD_DIR/.private/drive.XXXXXX")"
             cookie_jar="$work_dir/cookies.txt"
             landing_page="$work_dir/landing.html"
+            landing_headers="$work_dir/landing-headers.txt"
+            final_headers="$work_dir/final-headers.txt"
+            response_meta="$work_dir/response-meta.txt"
             echo "Requesting Google Drive download for file ID: $file_id"
 
             # First request obtains Drive's confirmation page and any session cookies.
-            curl --fail --silent --show-error --location \
+            curl --silent --show-error --location \
               --retry 4 --retry-delay 3 --connect-timeout 30 --max-time 300 \
               --user-agent "Mozilla/5.0" \
               --cookie-jar "$cookie_jar" --cookie "$cookie_jar" \
+              --dump-header "$landing_headers" \
               "https://drive.google.com/uc?export=download&id=$file_id" \
               --output "$landing_page"
 
-            # Parse the complete large-file form: confirm plus uuid.
+            # Parse confirmation fields and form metadata without printing token values.
             read -r confirm_token uuid_token < <(python3 - "$landing_page" <<'PYTOKEN'
           import re, sys
           from html.parser import HTMLParser
@@ -77,10 +83,12 @@ workflows:
                   super().__init__()
                   self.fields = {}
                   self.action = ""
+                  self.method = ""
               def handle_starttag(self, tag, attrs):
                   attrs = dict(attrs)
                   if tag == "form" and not self.action:
                       self.action = attrs.get("action", "")
+                      self.method = attrs.get("method", "get").lower()
                   if tag == "input":
                       name = attrs.get("name", "")
                       if name in ("confirm", "uuid"):
@@ -103,32 +111,90 @@ workflows:
 
             if [ -n "$confirm_token" ]; then
               echo "Google Drive confirmation token received."
+              if [ -n "$uuid_token" ]; then
+                echo "Google Drive confirmation UUID received."
+              fi
               download_url="https://drive.usercontent.google.com/download?export=download&id=$file_id&confirm=$confirm_token"
               if [ -n "$uuid_token" ]; then
                 download_url="$download_url&uuid=$uuid_token"
-                echo "Google Drive confirmation UUID received."
               fi
-              curl --fail --silent --show-error --location \
+              curl --silent --show-error --location \
                 --retry 4 --retry-delay 3 --connect-timeout 30 --max-time 14400 \
                 --user-agent "Mozilla/5.0" \
                 --cookie "$cookie_jar" --cookie-jar "$cookie_jar" \
-                "$download_url" --output "$destination"
+                --dump-header "$final_headers" \
+                --write-out '%{http_code}\n%{content_type}\n%{url_effective}\n' \
+                "$download_url" --output "$destination" > "$response_meta"
             else
               # Small files may download directly on the first request.
               cp "$landing_page" "$destination"
+              cp "$landing_headers" "$final_headers"
+              printf '200\nunknown\ninitial-response\n' > "$response_meta"
             fi
 
-            test -s "$destination"
             if head -c 512 "$destination" | grep -Eiq '<!doctype html|<html|confirm form|Google Drive - Virus scan|access denied|quota exceeded'; then
-              echo "Google Drive returned an HTML page instead of the file. Check link access, download quota, and whether the shared item is the actual file." >&2
+              echo "Google Drive returned HTML. Collecting a sanitized response diagnosis..." >&2
+              python3 - "$destination" "$final_headers" "$response_meta" "$label" "$CM_BUILD_DIR/drive-diagnostics/$label.json" <<'PYDIAG'
+          import json, re, sys
+          from html.parser import HTMLParser
+          html_path, headers_path, meta_path, label, out_path = sys.argv[1:]
+          raw = open(html_path, "rb").read(2_000_000).decode("utf-8", "replace")
+          headers = open(headers_path, "r", errors="replace").read() if __import__("os").path.exists(headers_path) else ""
+          meta = open(meta_path, "r", errors="replace").read().splitlines() if __import__("os").path.exists(meta_path) else []
+          class P(HTMLParser):
+              def __init__(self):
+                  super().__init__(); self.title=False; self.title_text=""; self.text=[]
+                  self.forms=[]; self.form=None
+              def handle_starttag(self, tag, attrs):
+                  a=dict(attrs)
+                  if tag=="title": self.title=True
+                  if tag=="form":
+                      self.form={"action":a.get("action",""),"method":a.get("method","get").lower(),"hidden_names":[]}
+                      self.forms.append(self.form)
+                  if tag=="input" and self.form and a.get("type","").lower()=="hidden":
+                      self.form["hidden_names"].append(a.get("name",""))
+              def handle_endtag(self, tag):
+                  if tag=="title": self.title=False
+                  if tag=="form": self.form=None
+              def handle_data(self, data):
+                  if self.title: self.title_text += data
+                  s=" ".join(data.split())
+                  if s: self.text.append(s)
+          p=P(); p.feed(raw)
+          header_lines=[x for x in headers.splitlines() if re.match(r'(?i)^(HTTP/|content-type:|content-disposition:|location:)',x)]
+          joined=" ".join(p.text).lower()+" "+raw.lower()
+          checks={
+              "quota_exceeded": any(x in joined for x in ("quota exceeded","download quota","too many users")),
+              "access_denied": any(x in joined for x in ("access denied","you need access","request access")),
+              "login_required": any(x in joined for x in ("servicelogin","accounts.google.com","sign in to continue")),
+              "virus_scan_confirmation": "virus scan" in joined or "download anyway" in joined,
+              "google_error": "google drive" in joined and ("error" in joined or "can't download" in joined),
+          }
+          result={
+              "file_label":label,
+              "response_http_status":meta[0] if len(meta)>0 else "unknown",
+              "response_content_type":meta[1] if len(meta)>1 else "unknown",
+              "effective_url_host":re.sub(r'^(https?://[^/]+).*$',r'\1',meta[2]) if len(meta)>2 else "unknown",
+              "response_bytes":__import__("os").path.getsize(html_path),
+              "html_title":p.title_text.strip()[:200],
+              "response_headers":header_lines[-12:],
+              "indicators":checks,
+              "forms":[{"action":f["action"][:500],"method":f["method"],"hidden_input_names":f["hidden_names"]} for f in p.forms[:5]],
+              "visible_text_excerpt":" ".join(p.text)[:1200],
+              "note":"Tokens, cookies, and file contents are intentionally excluded."
+          }
+          with open(out_path,"w") as f: json.dump(result,f,indent=2)
+          print(json.dumps(result,indent=2))
+          PYDIAG
+              echo "Sanitized diagnosis saved: drive-diagnostics/$label.json" >&2
               rm -f "$destination"
               return 1
             fi
             rm -rf "$work_dir"
           }
 
-          download_drive_file "$SSHD_BASE_URL" "$CM_BUILD_DIR/.private/input/base.nsp"
-          download_drive_file "$SSHD_KEYS_URL" "$CM_BUILD_DIR/.private/keys/prod.keys"
+          download_drive_file "$SSHD_BASE_URL" "$CM_BUILD_DIR/.private/input/base.nsp" "base-nsp"
+          download_drive_file "$SSHD_KEYS_URL" "$CM_BUILD_DIR/.private/keys/prod.keys" "prod-keys"
 
           if [ "$(head -c 4 "$CM_BUILD_DIR/.private/input/base.nsp")" != "PFS0" ]; then
             echo "Downloaded base is not a valid NSP/PFS0 file." >&2
@@ -228,3 +294,4 @@ workflows:
 
     artifacts:
       - skyward-message-window-source-probe.json
+      - drive-diagnostics/*.json
