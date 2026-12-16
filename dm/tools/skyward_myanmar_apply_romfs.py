@@ -98,6 +98,27 @@ def rewrite_archive(blob: bytes, archive_path: str,
             if nested_changed:
                 files[member_path] = nested
                 changed = True
+
+    # Diagnostic aliases may intentionally add a missing RFNT member to an
+    # existing archive. Only replacements scoped to this exact archive are
+    # eligible; existing members were handled above and cannot be overwritten.
+    archive_prefix = archive_path + "::"
+    for source_file, replacement in font_replacements.items():
+        if not source_file.startswith(archive_prefix):
+            continue
+        alias_member = source_file[len(archive_prefix):]
+        if alias_member in files:
+            continue
+        if not alias_member or alias_member.startswith("/") or ".." in Path(alias_member).parts:
+            raise ValueError(f"unsafe archive-local RFNT alias path: {source_file}")
+        if source_file in matched_fonts:
+            raise ValueError(f"font replacement matched more than once: {source_file}")
+        if not replacement.startswith(RFNT_MAGIC):
+            raise ValueError(f"archive-local alias is not RFNT: {source_file}")
+        files[alias_member] = replacement
+        matched_fonts.add(source_file)
+        changed = True
+
     if not changed:
         return blob, False
     packed = pack_u8(files)
@@ -268,7 +289,10 @@ def self_test() -> None:
     inner = pack_u8({"msg.msbt": b"MsgStdBn-original", "font.brfnt": b"RFNT-original"})
     outer = pack_u8({"nested.arc": wrap_literals(inner), "keep.bin": b"unchanged"})
     translations = {"root.arc::nested.arc::msg.msbt": []}
-    font_replacements = {"root.arc::nested.arc::font.brfnt": b"RFNT-localized"}
+    font_replacements = {
+        "root.arc::nested.arc::font.brfnt": b"RFNT-localized",
+        "root.arc::nested.arc::diagnostic/alias.brfnt": b"RFNT-alias-localized",
+    }
     matched: set[str] = set()
     matched_fonts: set[str] = set()
     def fake_msbt(data, source_file, rows):
@@ -287,6 +311,7 @@ def self_test() -> None:
     nested_files = parse_u8(nested)
     assert nested_files["msg.msbt"] == b"MsgStdBn-localized"
     assert nested_files["font.brfnt"] == b"RFNT-localized"
+    assert nested_files["diagnostic/alias.brfnt"] == b"RFNT-alias-localized"
 
     # RomFS replacement must remain valid when the replacement is smaller than its index.
     with tempfile.TemporaryDirectory(prefix="skyward-romfs-selftest-") as temp:
