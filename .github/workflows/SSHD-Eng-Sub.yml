@@ -1,0 +1,114 @@
+name: SSHD-Eng-Sub
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sshd-eng-sub-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Skyward Sword HD English Subtitles (ASTC 4x4 No-BC)
+    runs-on: macos-26
+    timeout-minutes: 360
+    env:
+      GAME: "01002DA013484000"
+      DM_NO_BC_ASTC: "all"
+      PYTHONUNBUFFERED: "1"
+
+    steps:
+      - name: Checkout NxNative source
+        uses: actions/checkout@v4
+        with:
+          ref: no-bc
+
+      - name: Select Xcode 27.2
+        shell: bash
+        run: |
+          set -euo pipefail
+          XCODE_APP=""
+          for candidate in /Applications/Xcode_27.2.app /Applications/Xcode-27.2.app /Applications/Xcode.app; do
+            if [ -d "$candidate" ]; then
+              VERSION=$("$candidate/Contents/Developer/usr/bin/xcodebuild" -version | awk '/Xcode/ {print $2; exit}')
+              if [ "$VERSION" = "27.2" ]; then XCODE_APP="$candidate"; break; fi
+            fi
+          done
+          if [ -z "$XCODE_APP" ]; then
+            echo "::error::Xcode 27.2 is not installed on this runner."
+            ls -1 /Applications | grep -i Xcode || true
+            exit 1
+          fi
+          sudo xcode-select -s "$XCODE_APP"
+          xcodebuild -version
+          xcodebuild -downloadComponent MetalToolchain
+
+      - name: Install build tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          brew install xcodegen zstd glslang
+          python3 -m pip install --upgrade pip
+          python3 -m pip install lz4 "capstone>=5,<6" fonttools nsz zbic gdown "backports.zstd; python_version < '3.14'"
+
+      - name: Download base game, update and prod.keys from secret URLs
+        env:
+          SSHD_BASE_URL: ${{ secrets.SSHD_BASE_URL }}
+          SSHD_UPDATE_URL: ${{ secrets.SSHD_UPDATE_URL }}
+          SSHD_KEYS_URL: ${{ secrets.SSHD_KEYS_URL }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          for name in SSHD_BASE_URL SSHD_UPDATE_URL SSHD_KEYS_URL; do
+            if [ -z "${!name:-}" ]; then
+              echo "::error::Missing repository Actions secret: $name"
+              exit 1
+            fi
+          done
+
+          mkdir -p "$RUNNER_TEMP/sshd-input" "$RUNNER_TEMP/sshd-output"
+          gdown --fuzzy "$SSHD_BASE_URL" --output "$RUNNER_TEMP/sshd-input/SkywardSwordHD-Base.nsp"
+          gdown --fuzzy "$SSHD_UPDATE_URL" --output "$RUNNER_TEMP/sshd-input/SkywardSwordHD-Update.nsp"
+          gdown --fuzzy "$SSHD_KEYS_URL" --output "$RUNNER_TEMP/prod.keys"
+
+          test -s "$RUNNER_TEMP/sshd-input/SkywardSwordHD-Base.nsp"
+          test -s "$RUNNER_TEMP/sshd-input/SkywardSwordHD-Update.nsp"
+          test -s "$RUNNER_TEMP/prod.keys"
+          chmod 600 "$RUNNER_TEMP/prod.keys"
+          echo "Base NSP: $(stat -f%z "$RUNNER_TEMP/sshd-input/SkywardSwordHD-Base.nsp") bytes"
+          echo "Update NSP: $(stat -f%z "$RUNNER_TEMP/sshd-input/SkywardSwordHD-Update.nsp") bytes"
+          echo "prod.keys downloaded successfully (contents hidden)."
+
+      - name: Build English-subtitle No-BC IPA
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 scripts/build_ipa_from_nsp.py "$RUNNER_TEMP/sshd-input" \
+            --title-id "$GAME" \
+            --platform ios \
+            --keys "$RUNNER_TEMP/prod.keys" \
+            --out "$RUNNER_TEMP/sshd-output/SSHD-Eng-Sub-NoBC-ASTC4x4.ipa"
+
+      - name: Verify IPA and create checksum
+        shell: bash
+        run: |
+          set -euo pipefail
+          IPA="$RUNNER_TEMP/sshd-output/SSHD-Eng-Sub-NoBC-ASTC4x4.ipa"
+          if [ ! -s "$IPA" ]; then
+            echo "::error::Build did not produce the expected IPA: $IPA"
+            exit 1
+          fi
+          shasum -a 256 "$IPA" | tee "$RUNNER_TEMP/sshd-output/SHA256SUMS.txt"
+
+      - name: Upload IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: SSHD-Eng-Sub-NoBC-ASTC4x4
+          path: |
+            ${{ runner.temp }}/sshd-output/SSHD-Eng-Sub-NoBC-ASTC4x4.ipa
+            ${{ runner.temp }}/sshd-output/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 7
