@@ -169,6 +169,15 @@ static bool boot_switches(NSString *doc, NSString *res) {
             }
         }
     }
+    // On-device font-read diagnostic: Documents/env.txt may set DM_FSLOG=1.
+    // Resolve the sentinel only after Documents is known, so the host writes its
+    // per-ReadFile trace to a user-retrievable file in the app's Documents folder.
+    const char *fslog = getenv("DM_FSLOG");
+    if (fslog && !strcmp(fslog, "1")) {
+        NSString *trace = [doc stringByAppendingPathComponent:@"skyward-fslog.tsv"];
+        setenv("DM_FSLOG", trace.fileSystemRepresentation, 1);
+        fprintf(stderr, "boot: DM_FSLOG → Documents/skyward-fslog.tsv\\n");
+    }
     if (variantText) {
         const char *extra = getenv("DM_ROMFS_OVERLAY");
         if (extra && *extra) variantRom = [variantRom stringByAppendingFormat:@":%s", extra];
