@@ -21,6 +21,7 @@ on:
   push:
     branches:
       - codex/skyward-sword-hd-myanmar-unicode
+      - codex/skyward-myanmar-message-window
     paths:
       - dm/tools/skyward_rfnt_myanmar_coverage.py
       - dm/tools/skyward_myanmar_pua_audit.py
@@ -64,7 +65,7 @@ jobs:
       - name: Checkout localization branch
         uses: actions/checkout@v4
         with:
-          ref: codex/skyward-sword-hd-myanmar-unicode
+          ref: ${{ github.ref }}
           submodules: recursive
           persist-credentials: false
 
