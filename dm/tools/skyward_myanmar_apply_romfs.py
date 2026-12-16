@@ -107,6 +107,10 @@ def rewrite_archive(blob: bytes, archive_path: str,
         if not source_file.startswith(archive_prefix):
             continue
         alias_member = source_file[len(archive_prefix):]
+        # A remaining "::" means this replacement belongs to a deeper nested
+        # archive and must be inserted only by that recursive invocation.
+        if "::" in alias_member:
+            continue
         if alias_member in files:
             continue
         if not alias_member or alias_member.startswith("/") or ".." in Path(alias_member).parts:
