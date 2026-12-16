@@ -100,3 +100,106 @@ workflows:
 
     artifacts:
       - build/ios/BOTW-Shell.ipa
+
+  sshd-eng-sub-no-bc:
+    name: SSHD Eng-Sub IPA (No-BC ASTC 4x4)
+    max_build_duration: 120
+    instance_type: mac_mini_m2
+
+    environment:
+      xcode: 27.2
+      vars:
+        GAME_TITLE_ID: "01002DA013484000"
+        DM_NO_BC_ASTC: "all"
+        PYTHONUNBUFFERED: "1"
+
+    scripts:
+      - name: Select and verify no-bc branch
+        script: |
+          set -euo pipefail
+          git fetch origin no-bc
+          git checkout -B no-bc origin/no-bc
+          test "$(git branch --show-current)" = "no-bc"
+          test -f scripts/build_ipa_from_nsp.py
+          echo "Building Skyward Sword HD from no-bc."
+          git log -1 --oneline
+
+      - name: Check Xcode and install Metal Toolchain
+        script: |
+          set -euo pipefail
+          xcodebuild -version
+          xcodebuild -downloadComponent MetalToolchain
+          xcode-select -p
+
+      - name: Install build dependencies
+        script: |
+          set -euo pipefail
+          brew install xcodegen zstd glslang
+          python3 -m pip install --upgrade pip
+          python3 -m pip install lz4 "capstone>=5,<6" fonttools nsz zbic "gdown>=5.2.0" "backports.zstd; python_version < '3.14'"
+          python3 -c 'import sys; assert sys.version_info >= (3, 12), sys.version'
+          gdown --version
+
+      - name: Download Skyward Sword HD Base, Update and prod.keys
+        script: |
+          set -euo pipefail
+          for name in SSHD_BASE_URL SSHD_UPDATE_URL SSHD_KEYS_URL; do
+            if [ -z "${!name:-}" ]; then
+              echo "Missing required Codemagic environment variable: $name"
+              exit 1
+            fi
+          done
+
+          mkdir -p "$CM_BUILD_DIR/sshd-input" "$CM_BUILD_DIR/sshd-keys" "$CM_BUILD_DIR/build/ios"
+          gdown --fuzzy "$SSHD_BASE_URL" --output "$CM_BUILD_DIR/sshd-input/SkywardSwordHD-Base.nsp"
+          gdown --fuzzy "$SSHD_UPDATE_URL" --output "$CM_BUILD_DIR/sshd-input/SkywardSwordHD-Update.nsp"
+          gdown --fuzzy "$SSHD_KEYS_URL" --output "$CM_BUILD_DIR/sshd-keys/prod.keys"
+
+          test -s "$CM_BUILD_DIR/sshd-input/SkywardSwordHD-Base.nsp"
+          test -s "$CM_BUILD_DIR/sshd-input/SkywardSwordHD-Update.nsp"
+          test -s "$CM_BUILD_DIR/sshd-keys/prod.keys"
+          chmod 600 "$CM_BUILD_DIR/sshd-keys/prod.keys"
+          file "$CM_BUILD_DIR/sshd-input/SkywardSwordHD-Base.nsp" "$CM_BUILD_DIR/sshd-input/SkywardSwordHD-Update.nsp"
+          ls -lh "$CM_BUILD_DIR/sshd-input/SkywardSwordHD-Base.nsp" "$CM_BUILD_DIR/sshd-input/SkywardSwordHD-Update.nsp"
+          echo "prod.keys downloaded successfully (contents hidden)."
+
+      - name: Build SSHD English-subtitle No-BC IPA
+        script: |
+          set -euo pipefail
+          python3 scripts/build_ipa_from_nsp.py "$CM_BUILD_DIR/sshd-input" \
+            --title-id "$GAME_TITLE_ID" \
+            --platform ios \
+            --keys "$CM_BUILD_DIR/sshd-keys/prod.keys" \
+            --out "$CM_BUILD_DIR/build/ios/SSHD-Eng-Sub-NoBC-ASTC4x4.ipa"
+
+      - name: Verify IPA and package IPA as ZIP
+        script: |
+          set -euo pipefail
+          IPA="$CM_BUILD_DIR/build/ios/SSHD-Eng-Sub-NoBC-ASTC4x4.ipa"
+          ZIP="$CM_BUILD_DIR/build/ios/SSHD-Eng-Sub-NoBC-ASTC4x4.zip"
+          test -s "$IPA"
+
+          python3 - "$IPA" <<'PY'
+          import sys, zipfile
+          ipa = sys.argv[1]
+          with zipfile.ZipFile(ipa) as z:
+              bad = z.testzip()
+              if bad:
+                  raise SystemExit(f"IPA archive validation failed at: {bad}")
+              apps = [n for n in z.namelist() if n.startswith("Payload/") and n.endswith(".app/Info.plist")]
+              if len(apps) != 1:
+                  raise SystemExit(f"Expected one app Info.plist, found {len(apps)}")
+          print("PASS: IPA archive and Payload app verified")
+          PY
+
+          # IPA is already ZIP-compressed; store it without recompressing.
+          /usr/bin/zip -0 -j "$ZIP" "$IPA"
+          test -s "$ZIP"
+          shasum -a 256 "$IPA" "$ZIP" | tee "$CM_BUILD_DIR/build/ios/SHA256SUMS.txt"
+          unzip -t "$ZIP"
+          ls -lh "$IPA" "$ZIP" "$CM_BUILD_DIR/build/ios/SHA256SUMS.txt"
+
+    artifacts:
+      - build/ios/SSHD-Eng-Sub-NoBC-ASTC4x4.ipa
+      - build/ios/SSHD-Eng-Sub-NoBC-ASTC4x4.zip
+      - build/ios/SHA256SUMS.txt
