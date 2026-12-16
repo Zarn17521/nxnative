@@ -161,7 +161,7 @@ workflows:
                   s=" ".join(data.split())
                   if s: self.text.append(s)
           p=P(); p.feed(raw)
-          header_lines=[x for x in headers.splitlines() if re.match(r'(?i)^(HTTP/|content-type:|content-disposition:|location:)',x)]
+          header_lines=[x for x in headers.splitlines() if re.match(r'(?i)^(HTTP/|content-type:|content-disposition:)',x)]
           joined=" ".join(p.text).lower()+" "+raw.lower()
           checks={
               "quota_exceeded": any(x in joined for x in ("quota exceeded","download quota","too many users")),
