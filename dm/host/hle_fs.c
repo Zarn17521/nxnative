@@ -2120,9 +2120,12 @@ HLE_FORCE("_ZN2nn2fs8ReadFileEPmNS0_10FileHandleElPvm", "fsp-srv → pread(2)", 
             void *pc = dm_bigstack_caller(__builtin_return_address(0));
             module_t *m = module_of(pc);
             const char *mn = m ? m->name : "unknown";
-            uint64_t moff = m ? (uint64_t)((uintptr_t)pc - (uintptr_t)m->base) : 0;
-            if (hash_on) fprintf(g_fslog, "%.4f\t%s\t%lld\t%zu\t%p\t%016llx\t%s\t%#llx\n", (now_ns() - g_t0_ns) / 1e9, lp, (long long)off, got, buf, (unsigned long long)fh, mn, (unsigned long long)moff);
-            else fprintf(g_fslog, "%.4f\t%s\t%lld\t%zu\t%p\t%s\t%#llx\n", (now_ns() - g_t0_ns) / 1e9, lp, (long long)off, got, buf, mn, (unsigned long long)moff);
+            uintptr_t pca = (uintptr_t)pc, mba = m ? (uintptr_t)m->base : 0;
+            const char *sign = m && pca < mba ? "-" : "";
+            uint64_t moff = m ? (uint64_t)(pca < mba ? mba - pca : pca - mba) : 0;
+            // module_of also accepts a module's patch area before base; preserve that as a signed relative offset.
+            if (hash_on) fprintf(g_fslog, "%.4f\t%s\t%lld\t%zu\t%p\t%016llx\t%s\t%s%#llx\n", (now_ns() - g_t0_ns) / 1e9, lp, (long long)off, got, buf, (unsigned long long)fh, mn, sign, (unsigned long long)moff);
+            else fprintf(g_fslog, "%.4f\t%s\t%lld\t%zu\t%p\t%s\t%s%#llx\n", (now_ns() - g_t0_ns) / 1e9, lp, (long long)off, got, buf, mn, sign, (unsigned long long)moff);
         } else if (hash_on) fprintf(g_fslog, "%.4f\t%s\t%lld\t%zu\t%p\t%016llx\n", (now_ns() - g_t0_ns) / 1e9, lp, (long long)off, got, buf, (unsigned long long)fh);
         else fprintf(g_fslog, "%.4f\t%s\t%lld\t%zu\t%p\n", (now_ns() - g_t0_ns) / 1e9, lp, (long long)off, got, buf);
         pthread_mutex_unlock(&g_fslog_lock); }
