@@ -1,0 +1,38 @@
+{
+  "schema_version": 1,
+  "description": "Myanmar-friendly geometry for the original Skyward Sword HD message windows. Character-name and button-label panes remain unchanged.",
+  "layouts": {
+    "blyt/messageWindow_00.brlyt": {
+      "panes": {
+        "T_messageS_00": {
+          "size_xy": {
+            "width": 430.0,
+            "height": 120.0
+          }
+        },
+        "T_message_00": {
+          "size_xy": {
+            "width": 430.0,
+            "height": 120.0
+          }
+        }
+      }
+    },
+    "blyt/messageWindow_01.brlyt": {
+      "panes": {
+        "T_messageS_00": {
+          "size_xy": {
+            "width": 440.0,
+            "height": 120.0
+          }
+        },
+        "T_message_00": {
+          "size_xy": {
+            "width": 440.0,
+            "height": 120.0
+          }
+        }
+      }
+    }
+  }
+}
