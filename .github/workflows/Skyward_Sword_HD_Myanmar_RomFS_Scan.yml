@@ -637,6 +637,35 @@ jobs:
           print(json.dumps(report, ensure_ascii=False))
           PY
           echo "PRIVATE_LOCALIZED_ROMFS_READBACK=PASS"
+      - name: Apply Phase 4 Myanmar message-window geometry to localized RomFS
+        id: phase4_window
+        shell: bash
+        run: |
+          set -euo pipefail
+          source "$RUNNER_TEMP/venv/bin/activate"
+          python3 -m py_compile dm/tools/skyward_message_window_probe.py dm/tools/skyward_message_window_builder.py dm/tools/skyward_message_window_apply.py dm/tools/skyward_u8_rebuild.py
+          python3 dm/tools/skyward_message_window_probe.py --self-test
+          python3 dm/tools/skyward_message_window_builder_selftest.py
+          python3 dm/tools/skyward_message_window_apply.py \
+            --source-romfs "$RUNNER_TEMP/private-localized/RomFS.img" \
+            --output-romfs "$RUNNER_TEMP/private-phase4/RomFS.img" \
+            --manifest dm/tools/skyward_message_window_layout_manifest.json \
+            --report "$RUNNER_TEMP/skyward-phase4-message-window-report.json"
+          test -s "$RUNNER_TEMP/private-phase4/RomFS.img"
+          python3 - <<'PY'
+          import json, os
+          from pathlib import Path
+          root = Path(os.environ["RUNNER_TEMP"])
+          report = json.loads((root / "skyward-phase4-message-window-report.json").read_text(encoding="utf-8"))
+          if report.get("status") != "PASS" or report.get("brlan_count_preserved") != 9 or report.get("brlan_all_byte_identical") is not True:
+              raise SystemExit("Phase 4 real RomFS apply or BRLAN preservation failed")
+          if report.get("layout_count_patched") != 2 or report.get("source_romfs_unchanged") is not True:
+              raise SystemExit("Phase 4 layout count or source immutability check failed")
+          print(json.dumps({"phase4_status": report["status"], "layouts_patched": report["layout_count_patched"], "brlan_preserved": report["brlan_count_preserved"], "output_romfs_sha256": report["output_romfs_sha256"]}))
+          PY
+          echo "PHASE4_REAL_LOCALIZED_ROMFS_APPLY=PASS"
+          echo "PHASE4_ORIGINAL_9_BRLANS_BYTE_IDENTICAL=PASS"
+
           echo "Private source and rebuilt MSBT remain on the ephemeral runner and are not uploaded."
           python3 dm/tools/skyward_rfnt_myanmar_coverage.py \
             "$RUNNER_TEMP/private-archive-rfnt/fonts" \
@@ -786,7 +815,7 @@ jobs:
             --platform ios \
             --gpu none \
             --romfs bundle \
-            --romfs-override "$RUNNER_TEMP/private-localized/RomFS.img" \
+            --romfs-override "$RUNNER_TEMP/private-phase4/RomFS.img" \
             --keep-extracted \
             --env-file "$RUNNER_TEMP/skyward-env.txt" \
             --out "$RUNNER_TEMP/private-ipa/TheLegendOfZeldaSkywardSwordHd.ipa"
@@ -907,6 +936,7 @@ jobs:
             ${{ runner.temp }}/skyward-rfnt-expansion-feasibility.json
             ${{ runner.temp }}/skyward-myanmar-real-font-set.json
             ${{ runner.temp }}/skyward-myanmar-localized-romfs-report.json
+            ${{ runner.temp }}/skyward-phase4-message-window-report.json
             ${{ runner.temp }}/skyward-myanmar-final-romfs-validation.json
             ${{ runner.temp }}/skyward-myanmar-ipa-build-report.json
             ${{ runner.temp }}/skyward-archive-rfnt-expansion-feasibility.json
