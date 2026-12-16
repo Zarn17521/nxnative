@@ -75,11 +75,13 @@ workflows:
             echo "Downloaded base is not a valid NSP/PFS0 file." >&2
             exit 1
           fi
-          # Validate standard prod.keys named key=value entries without printing secrets.
-          if ! grep -aqE '^[[:space:]]*[A-Za-z0-9_]+[[:space:]]*=[[:space:]]*[0-9A-Fa-f]{32,}[[:space:]]*(#.*)?$' "$CM_BUILD_DIR/.private/keys/prod.keys"; then
-            echo "Downloaded prod.keys has no valid named key=value entries. Check that the Drive link points to the actual prod.keys file, not an error page or archive." >&2
+          # Keep prod.keys byte-for-byte as downloaded; do not assume it is text.
+          # nx_extract performs the authoritative key-format validation during extraction.
+          if [ ! -s "$CM_BUILD_DIR/.private/keys/prod.keys" ]; then
+            echo "Downloaded prod.keys is empty." >&2
             exit 1
           fi
+          echo "PROD_KEYS_DOWNLOAD=PASS (content not printed)"
           echo "GOOGLE_DRIVE_DIRECT_DOWNLOAD=PASS"
           du -h "$CM_BUILD_DIR/.private/input/base.nsp" "$CM_BUILD_DIR/.private/keys/prod.keys"
 
