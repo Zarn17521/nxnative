@@ -1,0 +1,55 @@
+name: Skyward Sword HD Phase 4 Regression
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - codex/skyward-myanmar-message-window
+    paths:
+      - dm/tools/skyward_message_window_apply.py
+      - dm/tools/skyward_message_window_builder.py
+      - dm/tools/skyward_message_window_builder_selftest.py
+      - dm/tools/skyward_message_window_probe.py
+      - dm/tools/skyward_u8_rebuild.py
+      - .github/workflows/Skyward_Sword_HD_Phase4_Regression.yml
+
+permissions:
+  contents: read
+
+jobs:
+  phase4-regression:
+    runs-on: xcode-27
+    timeout-minutes: 20
+    steps:
+      - name: Checkout Phase 4 source
+        uses: actions/checkout@v4
+        with:
+          ref: \${{ github.ref }}
+          submodules: false
+          persist-credentials: false
+
+      - name: Verify Python and compile Phase 4 tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 --version
+          python3 -m py_compile \
+            dm/tools/skyward_message_window_probe.py \
+            dm/tools/skyward_message_window_builder.py \
+            dm/tools/skyward_message_window_builder_selftest.py \
+            dm/tools/skyward_message_window_apply.py \
+            dm/tools/skyward_u8_rebuild.py
+
+      - name: Run BRLYT parser and byte-preserving builder tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 dm/tools/skyward_message_window_probe.py --self-test
+          python3 dm/tools/skyward_message_window_builder_selftest.py
+
+      - name: Run Phase 4 U8, Yaz0, RomFS and BRLAN preservation integration test
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 dm/tools/skyward_message_window_apply.py --self-test
+          echo "SKYWARD_PHASE4_ROMFS_BRLAN_INTEGRATION=PASS"
