@@ -112,6 +112,9 @@ workflows:
         GAME_TITLE_ID: "01002DA013484000"
         DM_NO_BC_ASTC: "all"
         PYTHONUNBUFFERED: "1"
+        SSHD_BASE_URL: "https://drive.google.com/file/d/1abogCNC3wMKCmDsODP4QX1-itA6EJ-qW/view?usp=drivesdk"
+        SSHD_UPDATE_URL: "https://drive.google.com/file/d/1abogCNC3wMKCmDsODP4QX1-itA6EJ-qW/view?usp=drivesdk"
+        SSHD_KEYS_URL: "https://drive.google.com/file/d/1GS873X74-d__0JdCdIC3Nt0Lf1t1yeQr/view?usp=drivesdk"
 
     scripts:
       - name: Select and verify no-bc branch
