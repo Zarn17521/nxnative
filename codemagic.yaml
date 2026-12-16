@@ -72,8 +72,8 @@ workflows:
           data = open(sys.argv[1], "r", encoding="utf-8", errors="ignore").read()
           patterns = [
               r'[?&]confirm=([0-9A-Za-z_-]+)',
-              r"name=['\\"]confirm['\\"]\\s+value=['\\"]([^'\\"]+)",
-              r"value=['\\"]([^'\\"]+)['\\"]\\s+name=['\\"]confirm['\\"]",
+              r'name="confirm"\\s+value="([^"]+)',
+              r'value="([^"]+)"\\s+name="confirm"',
           ]
           for pattern in patterns:
               match = re.search(pattern, data)
