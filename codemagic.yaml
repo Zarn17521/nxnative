@@ -603,7 +603,7 @@ workflows:
           source "$CM_BUILD_DIR/.private/venv/bin/activate"
           python3 - "$CM_BUILD_DIR/.private/skyward-source.ipa" \
             "$CM_BUILD_DIR/.private/private-phase4/RomFS.img" \
-            "$CM_BUILD_DIR/.private/skyward-phase3-4-device-test.ipa" \
+            "$CM_BUILD_DIR/skyward-phase3-4-device-test.ipa" \
             "$CM_BUILD_DIR/skyward-message-window-phase4-report.json" <<'PY'
           import copy, hashlib, json, sys, zipfile
           from pathlib import Path
@@ -680,7 +680,7 @@ workflows:
       - skyward-myanmar-localized-romfs-report.json
       - skyward-myanmar-final-romfs-validation.json
       - skyward-message-window-phase4-report.json
-      - .private/skyward-phase3-4-device-test.ipa
+      - skyward-phase3-4-device-test.ipa
       - .private/skyward-myanmar-ipa-build-report.json
       - skyward-rfnt-structure.json
       - skyward-rfnt-pointer-audit.json
