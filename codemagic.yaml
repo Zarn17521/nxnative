@@ -180,12 +180,30 @@ workflows:
               "$ROOT/anim/messageWindow_01_position.brlan" \
             --out "$CM_BUILD_DIR/skyward-message-window-source-probe.json"
           test -s "$CM_BUILD_DIR/skyward-message-window-source-probe.json"
+          python3 - "$ROOT" "$CM_BUILD_DIR/skyward-message-window-source-assets.zip" <<'PY'
+          import sys, zipfile
+          from pathlib import Path
+          root, output = Path(sys.argv[1]), Path(sys.argv[2])
+          files = sorted(p for p in root.rglob("*") if p.is_file())
+          if len(files) != 11:
+              raise SystemExit(f"Expected 11 original message-window files, found {len(files)}")
+          with zipfile.ZipFile(output, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+              for path in files:
+                  archive.write(path, path.relative_to(root).as_posix())
+          with zipfile.ZipFile(output) as archive:
+              bad = archive.testzip()
+              names = archive.namelist()
+          if bad or len(names) != 11:
+              raise SystemExit(f"Source-asset ZIP validation failed: {bad}")
+          print("MESSAGE_WINDOW_SOURCE_ASSET_ZIP=PASS")
+          PY
           echo "SKYWARD_IPA_BRLYT_BRLAN_PROBE=PASS"
 
     artifacts:
       - skyward-ipa-input-report.json
       - skyward-ipa-romfs-validation.json
       - skyward-message-window-source-probe.json
+      - skyward-message-window-source-assets.zip
   skyward-diagnostic-source-compile:
     name: Skyward Sword HD - Diagnostic Source Compile (No IPA)
     max_build_duration: 120
