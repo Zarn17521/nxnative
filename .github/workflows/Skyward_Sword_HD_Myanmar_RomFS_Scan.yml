@@ -40,6 +40,7 @@ on:
       - dm/tools/skyward_arc_scan.py
       - scripts/build_ipa_from_nsp.py
       - dm/tools/skyward_rfnt_reference_audit.py
+      - dm/gfx/nvn/hle_nvn.c
       - .github/workflows/Skyward_Sword_HD_Myanmar_RomFS_Scan.yml
 
 concurrency:
@@ -710,6 +711,12 @@ jobs:
           DM_NO_BC_ASTC=all
           DM_FSLOG=1
           EOF
+          if [ "$DIAGNOSTIC_IPA" = "true" ]; then
+            cat >> "$RUNNER_TEMP/skyward-env.txt" <<'EOF'
+          DM_FSLOG_CALLER=1
+          DM_SKYWARD_FONT_TRACE=1
+          EOF
+          fi
           python3 scripts/build_ipa_from_nsp.py \
             "$RUNNER_TEMP/input" \
             -k "$RUNNER_TEMP/keys/prod.keys" \
@@ -737,6 +744,9 @@ jobs:
               "DM_NO_BC_ASTC": "all",
               "DM_FSLOG": "1",
           }
+          if os.environ.get("DIAGNOSTIC_IPA") == "true":
+              expected["DM_FSLOG_CALLER"] = "1"
+              expected["DM_SKYWARD_FONT_TRACE"] = "1"
           with zipfile.ZipFile(ipa) as archive:
               names = archive.namelist()
               env_names = [name for name in names if name.endswith("/dm/env.txt")]
@@ -784,6 +794,8 @@ jobs:
               "embedded_romfs_content_matches": True,
               "embedded_env_settings_verified": True,
               "filesystem_read_trace_enabled": env_values.get("DM_FSLOG") == "1",
+              "filesystem_caller_trace_enabled": env_values.get("DM_FSLOG_CALLER") == "1",
+              "skyward_nvn_font_trace_enabled": env_values.get("DM_SKYWARD_FONT_TRACE") == "1",
               "private_ipa_output_only": True,
               "note": "Verified IPA is uploaded as a private GitHub Actions artifact; source NSP and keys are not uploaded."
           }
