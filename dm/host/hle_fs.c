@@ -2083,7 +2083,7 @@ static Result vf_read_ard(const vf_pair_t *p, int64_t off, void *buf, size_t sz,
     }
     *got_out = got; return RES_OK;
 }
-HLE_FORCE("_ZN2nn2fs8ReadFileEPmNS0_10FileHandleElPvm", "fsp-srv → pread(2)", Result, h_fs_ReadFile, size_t *out, uint64_t h, int64_t off, void *buf, size_t sz) { dm_thread_service_request();
+static Result h_fs_ReadFile_impl(size_t *out, uint64_t h, int64_t off, void *buf, size_t sz, void *caller_pc) { dm_thread_service_request();
     SDK_HANDLE(h, "_ZN2nn2fs8ReadFileEPmNS0_10FileHandleElPvm", Result (*)(size_t *, uint64_t, int64_t, void *, size_t), RES_FAIL, out, h, off, buf, sz);
     h = FH_IN(h);
     if (!h) { *out = 0; return RES_FAIL; }   // a file handle is an fd; 0 is stdin and never a file the game opened: the null handle the game keeps using after a failed open
@@ -2117,7 +2117,7 @@ HLE_FORCE("_ZN2nn2fs8ReadFileEPmNS0_10FileHandleElPvm", "fsp-srv → pread(2)", 
         uint64_t fh = 0xcbf29ce484222325ull; if (hash_on) for (size_t i = 0; i < got; i++) fh = (fh ^ ((uint8_t *)buf)[i]) * 0x100000001b3ull;
         const char *lp = vf_lpath[0] ? vf_lpath : fslog_path(h);
         if (caller_on) {
-            void *pc = dm_bigstack_caller(__builtin_return_address(0));
+            void *pc = caller_pc;
             module_t *m = module_of(pc);
             const char *mn = m ? m->name : "unknown";
             uintptr_t pca = (uintptr_t)pc, mba = m ? (uintptr_t)m->base : 0;
@@ -2136,6 +2136,10 @@ HLE_FORCE("_ZN2nn2fs8ReadFileEPmNS0_10FileHandleElPvm", "fsp-srv → pread(2)", 
         pthread_mutex_unlock(&m);
     }
     return RES_OK;
+}
+HLE_FORCE("_ZN2nn2fs8ReadFileEPmNS0_10FileHandleElPvm", "fsp-srv → pread(2)", Result, h_fs_ReadFile, size_t *out, uint64_t h, int64_t off, void *buf, size_t sz) {
+    void *caller_pc = dm_bigstack_caller(__builtin_return_address(0));
+    return h_fs_ReadFile_impl(out, h, off, buf, sz, caller_pc);
 }
 // Acquire the transaction read lock for a writable fd and reject handles opened before a rollback.
 static int txn_write_enter(int fd, const char *op, pthread_rwlock_t **guard, int *stale) {
@@ -2561,16 +2565,17 @@ HLE_FORCE("_ZN2nn2fs8MountRomEPKciPvm", "fsp-srv; rom of the program with this i
 HLE_FORCE("_ZN2nn2fs22QueryMountRomCacheSizeEPmi", "fsp-srv; the cache gets only the minimum size (overload with a program index)", Result, h_fs_QueryRomCacheIdx, size_t *out, int idx) { (void)idx; return h_fs_QueryRomCache(out); }
 // ReadFile without the bytes-read output: the read must be complete; a short read (past the end of file) is returned as a failure
 HLE_FORCE("_ZN2nn2fs8ReadFileENS0_10FileHandleElPvm", "fsp-srv → pread(2), must read in full", Result, h_fs_ReadFileExact, uint64_t h, int64_t off, void *buf, size_t sz) {
-    size_t got = 0; Result r = h_fs_ReadFile(&got, h, off, buf, sz);
+    void *caller_pc = dm_bigstack_caller(__builtin_return_address(0));
+    size_t got = 0; Result r = h_fs_ReadFile_impl(&got, h, off, buf, sz, caller_pc);
     if (r != RES_OK) return r;
     if (got != sz) { LOG("fs ReadFile short read: fd %d offset %lld wanted %zu got %zu", (int)FH_IN(h), (long long)off, sz, got); return RES_FAIL; }
     return RES_OK;
 }
 HLE_FORCE("_ZN2nn2fs8ReadFileEPmNS0_10FileHandleElPvmRKNS0_10ReadOptionE", "fsp-srv → pread(2) (overload with read options, which the host ignores)", Result, h_fs_ReadFileOpt,
-          size_t *out, uint64_t h, int64_t off, void *buf, size_t sz, const void *opt) { (void)opt; return h_fs_ReadFile(out, h, off, buf, sz); }
+          size_t *out, uint64_t h, int64_t off, void *buf, size_t sz, const void *opt) { (void)opt; void *caller_pc = dm_bigstack_caller(__builtin_return_address(0)); return h_fs_ReadFile_impl(out, h, off, buf, sz, caller_pc); }
 // With read options and no bytes-read output: must read in full, like h_fs_ReadFileExact. Unhooked, the SDK's own reads the host's handle as a FileAccessor* (SD GUNDAM G GENERATION CROSS RAYS)
 HLE_FORCE("_ZN2nn2fs8ReadFileENS0_10FileHandleElPvmRKNS0_10ReadOptionE", "fsp-srv → pread(2), must read in full (overload with read options, which the host ignores)", Result, h_fs_ReadFileExactOpt,
-          uint64_t h, int64_t off, void *buf, size_t sz, const void *opt) { (void)opt; return h_fs_ReadFileExact(h, off, buf, sz); }
+          uint64_t h, int64_t off, void *buf, size_t sz, const void *opt) { (void)opt; void *caller_pc = dm_bigstack_caller(__builtin_return_address(0)); size_t got = 0; Result r = h_fs_ReadFile_impl(&got, h, off, buf, sz, caller_pc); if (r != RES_OK) return r; if (got != sz) { LOG("fs ReadFile short read: fd %d offset %lld wanted %zu got %zu", (int)FH_IN(h), (long long)off, sz, got); return RES_FAIL; } return RES_OK; }
 HLE_FORCE("_ZN2nn2fs22GetDirectoryEntryCountEPlNS0_15DirectoryHandleE", "fsp-srv; directory entry count (filtered by the mode given at open, read position untouched)", Result, h_fs_DirCount, int64_t *out, uint64_t hh) { dm_thread_service_request();
     SDK_HANDLE(hh, "_ZN2nn2fs22GetDirectoryEntryCountEPlNS0_15DirectoryHandleE", Result (*)(int64_t *, uint64_t), RES_FAIL, out, hh);
     PATH_LOCK(); dirh_t *h = (dirh_t *)hh; int64_t n = 0;
