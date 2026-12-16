@@ -28,9 +28,11 @@ workflows:
           command -v unzip
           test -n "${SKYWARD_IPA_URL:-}"
           python3 -m pip install --user --disable-pip-version-check gdown
-          python3 -m py_compile dm/tools/skyward_message_window_probe.py dm/tools/skyward_u8_rebuild.py
+          python3 -m py_compile dm/tools/skyward_message_window_probe.py dm/tools/skyward_u8_rebuild.py dm/tools/skyward_message_window_builder.py dm/tools/skyward_message_window_builder_selftest.py
           python3 dm/tools/skyward_message_window_probe.py --self-test
           python3 dm/tools/skyward_u8_rebuild.py --self-test
+          python3 dm/tools/skyward_message_window_builder_selftest.py
+          echo "CODEMAGIC_PHASE3_BUILDER_REGRESSION=PASS"
           echo "CODEMAGIC_IPA_ONLY_INPUTS=PASS"
 
       - name: Download the supplied Skyward Sword HD IPA
