@@ -252,6 +252,7 @@ workflows:
       - skyward-ipa-input-report.json
       - skyward-ipa-romfs-validation.json
       - skyward-message-window-source-probe.json
+      - skyward-message-window-source-zip-validation.json
       - skyward-message-window-source-assets.zip
   skyward-diagnostic-source-compile:
     name: Skyward Sword HD - Diagnostic Source Compile (No IPA)
