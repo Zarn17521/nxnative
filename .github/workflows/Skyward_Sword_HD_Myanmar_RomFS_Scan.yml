@@ -22,6 +22,7 @@ on:
     branches:
       - codex/skyward-sword-hd-myanmar-unicode
       - codex/skyward-myanmar-message-window
+      - codex/skyward-font-alias-diagnostic
     paths:
       - dm/tools/skyward_rfnt_myanmar_coverage.py
       - dm/tools/skyward_myanmar_pua_audit.py
@@ -33,6 +34,7 @@ on:
       - dm/tools/skyward_myanmar_pua_map.py
       - dm/tools/skyward_myanmar_glyph_atlas.py
       - dm/tools/skyward_myanmar_apply_romfs.py
+      - dm/tools/skyward_myanmar_prepare_font_aliases.py
       - dm/tools/skyward_rfnt_myanmar_writer.py
       - dm/tools/skyward_myanmar_i4_sheet_builder.py
       - dm/tools/skyward_myanmar_build_font_set.py
@@ -465,7 +467,7 @@ jobs:
           # Reapply it here so Pillow can load conda-forge's private RAQM dylib.
           export DYLD_LIBRARY_PATH="$RUNNER_TEMP/raqm/lib:${DYLD_LIBRARY_PATH:-}"
           source "$RUNNER_TEMP/venv/bin/activate"
-          python3 -m py_compile dm/tools/skyward_myanmar_pua_map.py dm/tools/skyward_myanmar_apply_romfs.py dm/tools/skyward_u8_rebuild.py
+          python3 -m py_compile dm/tools/skyward_myanmar_pua_map.py dm/tools/skyward_myanmar_apply_romfs.py dm/tools/skyward_u8_rebuild.py dm/tools/skyward_myanmar_prepare_font_aliases.py
           python3 -m py_compile dm/tools/skyward_myanmar_pua_audit.py
           python3 dm/tools/skyward_myanmar_pua_audit.py --self-test
           python3 dm/tools/skyward_myanmar_pua_map.py --self-test
@@ -488,6 +490,15 @@ jobs:
             --translations "$RUNNER_TEMP/skyward-us-myanmar-pua-draft.jsonl" \
             --report "$RUNNER_TEMP/skyward-myanmar-pua-audit.json"
           echo "PRIVATE_MSBT_PUA_OFFLINE_AUDIT=PASS"
+          # Prepare isolated archive-local font aliases. Each copy is independently
+          # expanded with the Myanmar PUA atlas; the source RFNTs remain unchanged.
+          python3 dm/tools/skyward_myanmar_prepare_font_aliases.py \
+            --nested-manifest "$RUNNER_TEMP/private-archive-rfnt/manifest.jsonl" \
+            --nested-font-dir "$RUNNER_TEMP/private-archive-rfnt/fonts" \
+            --direct-font-dir "$RUNNER_TEMP/private-rfnt" \
+            --output-manifest "$RUNNER_TEMP/private-archive-rfnt/manifest-with-diagnostic-aliases.jsonl" \
+            --report "$RUNNER_TEMP/skyward-myanmar-font-alias-preparation.json"
+          echo "DIAGNOSTIC_RFNT_ALIASES_PREPARED=2"
           # Build private PUA atlas sheets and expand all English font files used by the US locale.
           FONT_FILE="$(cat "$RUNNER_TEMP/noto-font-path.txt")"
           python3 -m py_compile dm/tools/skyward_myanmar_glyph_atlas.py dm/tools/skyward_rfnt_real_expander.py dm/tools/skyward_myanmar_build_font_set.py
@@ -500,7 +511,7 @@ jobs:
             --font-spec "US/Font/en_US/normal_00.brfnt=22" \
             --font-spec "Font/normal_00_en.brfnt=22" \
             --font-spec "US/Font/en_US/special_00.brfnt=24" \
-            --archive-font-manifest "$RUNNER_TEMP/private-archive-rfnt/manifest.jsonl" \
+            --archive-font-manifest "$RUNNER_TEMP/private-archive-rfnt/manifest-with-diagnostic-aliases.jsonl" \
             --archive-font-dir "$RUNNER_TEMP/private-archive-rfnt/fonts" \
             --archive-font-size 22
           echo "REAL_RFNT_PRIVATE_COPY_MUTATION_READBACK=PASS"
@@ -795,7 +806,7 @@ jobs:
         if: ${{ inputs.probe_only != true && (github.event_name == 'push' || inputs.build_ipa == true || inputs.build_diagnostic_ipa == true) }}
         shell: bash
         env:
-          DIAGNOSTIC_IPA: ${{ github.event_name == 'workflow_dispatch' && inputs.build_diagnostic_ipa && 'true' || 'false' }}
+          DIAGNOSTIC_IPA: ${{ (github.event_name == 'workflow_dispatch' && inputs.build_diagnostic_ipa) || (github.ref == 'refs/heads/codex/skyward-font-alias-diagnostic') && 'true' || 'false' }}
         run: |
           set -euo pipefail
           echo "built=false" >> "$GITHUB_OUTPUT"
