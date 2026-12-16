@@ -169,7 +169,7 @@ static bool boot_switches(NSString *doc, NSString *res) {
             }
         }
     }
-    // On-device font-read diagnostic: Documents/env.txt may set DM_FSLOG=1.
+    // On-device font-read diagnostic: Documents/env.txt may set DM_FSLOG=1 and DM_FSLOG_CALLER=1.
     // Resolve the sentinel only after Documents is known, so the host writes its
     // per-ReadFile trace to a user-retrievable file in the app's Documents folder.
     const char *fslog = getenv("DM_FSLOG");
