@@ -59,7 +59,13 @@ workflows:
           PY
           )"
               test -n "$FILE_ID"
-              python3 -m gdown "$FILE_ID" -O "$IPA"
+              if ! python3 -m gdown "$FILE_ID" -O "$IPA"; then
+                echo "gdown could not retrieve the public link; trying Google Drive's direct-download endpoint once."
+                rm -f "$IPA"
+                curl --fail --location --retry 2 --retry-delay 2 \
+                  --output "$IPA" \
+                  "https://drive.google.com/uc?export=download&confirm=t&id=$FILE_ID" || true
+              fi
               ;;
             https://*)
               curl --fail --location --retry 3 --retry-delay 2 --output "$IPA" "$DOWNLOAD_URL"
@@ -69,7 +75,25 @@ workflows:
               exit 2
               ;;
           esac
-          test -s "$IPA"
+          python3 - "$IPA" <<'PY'
+          import sys, zipfile
+          from pathlib import Path
+          path = Path(sys.argv[1])
+          if not path.is_file() or path.stat().st_size == 0:
+              raise SystemExit("IPA download failed: empty or missing file")
+          if not zipfile.is_zipfile(path):
+              sample = path.read_bytes()[:300].decode("utf-8", "replace")
+              if "quota" in sample.lower() or "too many users" in sample.lower():
+                  raise SystemExit("Google Drive download quota is exceeded. Make a fresh copy or upload the IPA to another HTTPS host.")
+              if "access denied" in sample.lower() or "request access" in sample.lower():
+                  raise SystemExit("Google Drive file is not publicly accessible. Set General access to Anyone with the link (Viewer).")
+              raise SystemExit("Downloaded response is not an IPA/ZIP archive; check Drive sharing or download quota.")
+          with zipfile.ZipFile(path) as archive:
+              bad = archive.testzip()
+              if bad:
+                  raise SystemExit("IPA ZIP integrity failed: " + bad)
+          print("SKYWARD_IPA_DOWNLOAD_AND_ZIP_CHECK=PASS")
+          PY
           python3 - "$IPA" <<'PY'
           import json, sys, zipfile
           from pathlib import Path
