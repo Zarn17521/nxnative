@@ -700,6 +700,7 @@ jobs:
           DM_RENDER_SCALE=1.0
           DM_FPS_TARGET=60
           DM_NO_BC_ASTC=all
+          DM_FSLOG=1
           EOF
           python3 scripts/build_ipa_from_nsp.py \
             "$RUNNER_TEMP/input" \
@@ -726,6 +727,7 @@ jobs:
               "DM_RENDER_SCALE": "1.0",
               "DM_FPS_TARGET": "60",
               "DM_NO_BC_ASTC": "all",
+              "DM_FSLOG": "1",
           }
           with zipfile.ZipFile(ipa) as archive:
               names = archive.namelist()
@@ -773,6 +775,7 @@ jobs:
               "embedded_romfs_sha256": localized_hash.hexdigest(),
               "embedded_romfs_content_matches": True,
               "embedded_env_settings_verified": True,
+              "filesystem_read_trace_enabled": env_values.get("DM_FSLOG") == "1",
               "private_ipa_output_only": True,
               "note": "Verified IPA is uploaded as a private GitHub Actions artifact; source NSP and keys are not uploaded."
           }
