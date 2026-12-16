@@ -183,7 +183,7 @@ def apply(source_romfs: Path, output_romfs: Path, manifest_path: Path) -> dict:
     rebuilt_archive = wrap_literals(rebuilt_u8) if was_yaz0 else rebuilt_u8
 
     output_romfs.parent.mkdir(parents=True, exist_ok=True)
-    part = output_romfs.with_name(output_romfs.name + ".part")
+    part = output_romfs.with_name(output_romfs.stem + ".part" + output_romfs.suffix)
     part.unlink(missing_ok=True)
     shutil.copyfile(source_romfs, part)
     try:
