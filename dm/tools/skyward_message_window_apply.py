@@ -48,6 +48,14 @@ def sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
+def file_sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(8 * 1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
 def read_romfs_file(image_path: Path, relative_path: str) -> bytes:
     with romfs.open(str(image_path) + "/" + relative_path, "rb") as stream:
         return stream.read()
@@ -115,6 +123,7 @@ def apply(source_romfs: Path, output_romfs: Path, manifest_path: Path) -> dict:
             "manifest layouts must contain exactly: " + ", ".join(sorted(LAYOUTS))
         )
 
+    source_hash_before = file_sha256(source_romfs)
     source_image = romfs.Image(source_romfs)
     archive_key = source_image.find(ARCHIVE_PATH)
     original_archive = read_romfs_file(source_romfs, ARCHIVE_PATH)
@@ -191,6 +200,8 @@ def apply(source_romfs: Path, output_romfs: Path, manifest_path: Path) -> dict:
         for path, expected_hash in original_animation_hashes.items():
             if sha256(final_members[path]) != expected_hash:
                 raise AssertionError(f"BRLAN byte hash changed after RomFS read-back: {path}")
+        if file_sha256(source_romfs) != source_hash_before:
+            raise AssertionError("source RomFS changed during Phase 4 apply")
         output_romfs.parent.mkdir(parents=True, exist_ok=True)
         part.replace(output_romfs)
     except Exception:
@@ -202,6 +213,8 @@ def apply(source_romfs: Path, output_romfs: Path, manifest_path: Path) -> dict:
         "status": "PASS",
         "source_romfs_bytes": source_romfs.stat().st_size,
         "output_romfs_bytes": output_romfs.stat().st_size,
+        "source_romfs_sha256": source_hash_before,
+        "output_romfs_sha256": file_sha256(output_romfs),
         "romfs_entry_count": final_image.count,
         "system2d_archive_yaz0_wrapped": was_yaz0,
         "layout_count_patched": len(layout_reports),
@@ -318,15 +331,17 @@ def self_test() -> None:
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("--source-romfs", type=Path, required=True)
-    ap.add_argument("--output-romfs", type=Path, required=True)
-    ap.add_argument("--manifest", type=Path, required=True)
-    ap.add_argument("--report", type=Path, required=True)
+    ap.add_argument("--source-romfs", type=Path)
+    ap.add_argument("--output-romfs", type=Path)
+    ap.add_argument("--manifest", type=Path)
+    ap.add_argument("--report", type=Path)
     ap.add_argument("--self-test", action="store_true")
     args = ap.parse_args()
     if args.self_test:
         self_test()
         return 0
+    if not all((args.source_romfs, args.output_romfs, args.manifest, args.report)):
+        ap.error("--source-romfs, --output-romfs, --manifest and --report are required")
     report = apply(args.source_romfs, args.output_romfs, args.manifest)
     args.report.parent.mkdir(parents=True, exist_ok=True)
     args.report.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n",
