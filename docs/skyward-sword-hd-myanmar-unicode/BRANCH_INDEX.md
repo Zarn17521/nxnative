@@ -41,7 +41,7 @@ The original branches are left unchanged. Files were copied into this branch; th
 3. RFNT references must resolve to real matching game fonts. Diagnostic aliases are not proof of equivalent production fonts.
 4. Verify Myanmar shaping and glyph placement in the actual iOS game. A successful offline atlas or font-structure audit is not device rendering proof.
 5. Verify message-window layout and text clipping in-game.
-6. Only produce/release a localized RomFS or IPA after all required audits pass. The IPA workflow is included as a workflow reference; it is not evidence that a Myanmar-localized IPA has been built successfully.
+6. Only produce/release a localized RomFS or IPA after all required audits pass. The included IPA workflow builds a **base No-BC IPA only** and explicitly says Myanmar translation is not applied. It is useful as an iOS packaging baseline, not as the final Myanmar-localized IPA workflow.
 
 ## Branches audited
 
