@@ -12,7 +12,7 @@ from skyward_rfnt_synthetic_writer_probe import decode_i4_tiles
 
 PUA_START, PUA_END = 0xE000, 0xE239
 EXPECTED_PUA_COUNT = PUA_END - PUA_START + 1
-EXPECTED_FONTS = 6
+EXPECTED_FONTS = 8  # 3 direct locale fonts + 5 archive-local fonts, including 2 diagnostic aliases
 PREVIEW_CODEPOINTS = {PUA_START, 0xE11C, PUA_END}
 
 
