@@ -1,0 +1,57 @@
+{
+  "branch": "SSHD_MMSub_Translation",
+  "base_branch": "codex/skyward-myanmar-alias-gate-v1",
+  "base_commit": "44dbad89e4817c7d4a64af12d2fc68528a9dd7ef",
+  "audited_branches": [
+    "backup/nxnative-pre-xpc-bridge",
+    "codex/botw-myanmar-unicode",
+    "codex/botw-native-donor-integration",
+    "codex/skyward-font-alias-diagnostic",
+    "codex/skyward-myanmar-alias-gate-v1",
+    "codex/skyward-myanmar-message-window",
+    "codex/skyward-sword-hd-myanmar-unicode",
+    "codex/zn-donor-allocator-experiment",
+    "codex/zn-donor-telemetry",
+    "codex/zn-ram-donor-final",
+    "codex/zn-runtime-adapter-v1",
+    "codex/zn-universal-ram-donor-adapter",
+    "links-awakening-v101-a16",
+    "no-bc"
+  ],
+  "imported": [
+    {
+      "source_branch": "codex/skyward-sword-hd-myanmar-unicode",
+      "source_path": ".github/workflows/Skyward_Sword_HD_Diagnostic_Compile_XLarge.yml",
+      "destination_path": ".github/workflows/Skyward_Sword_HD_Diagnostic_Compile_XLarge.yml"
+    },
+    {
+      "source_branch": "links-awakening-v101-a16",
+      "source_path": ".github/workflows/skyward-sword-hd-full-ipa.yml",
+      "destination_path": ".github/workflows/skyward-sword-hd-full-ipa.yml"
+    },
+    {
+      "source_branch": "no-bc",
+      "source_path": "skyward-fslog.tsv",
+      "destination_path": "docs/skyward-sword-hd-myanmar-unicode/source-artifacts/skyward-fslog.tsv"
+    },
+    {
+      "source_branch": "no-bc",
+      "source_path": "skyward-message-window-source-probe.json",
+      "destination_path": "docs/skyward-sword-hd-myanmar-unicode/source-artifacts/skyward-message-window-source-probe.json"
+    },
+    {
+      "source_branch": "no-bc",
+      "source_path": "skyward-message-window-source-assets.zip",
+      "destination_path": "docs/skyward-sword-hd-myanmar-unicode/source-artifacts/skyward-message-window-source-assets.zip"
+    }
+  ],
+  "excluded_relevant_nearby_work": "docs/botw-myanmar-unicode/README.md is for Breath of the Wild, not Skyward Sword HD. Other RAM donor and Link's Awakening files are unrelated.",
+  "release_gates": [
+    "translation quality and control-tag review",
+    "real MSBT rebuild/read-back",
+    "resolve exact RFNT references",
+    "iOS Myanmar shaping verification",
+    "in-game message-window verification",
+    "localized RomFS and IPA validation"
+  ]
+}

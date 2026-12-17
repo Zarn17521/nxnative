@@ -1,0 +1,751 @@
+{
+  "schema_version": 1,
+  "layouts": [
+    {
+      "source": "/Users/builder/clone/.private/message-window-source/blyt/messageWindow_00.brlyt",
+      "format": "RLYT",
+      "version": 10,
+      "file_size": 3028,
+      "section_count": 40,
+      "section_tags": [
+        "lyt1",
+        "txl1",
+        "fnl1",
+        "mat1",
+        "pan1",
+        "pas1",
+        "pan1",
+        "pas1",
+        "pan1",
+        "pas1",
+        "pan1",
+        "pas1",
+        "pic1",
+        "pic1",
+        "pic1",
+        "pae1",
+        "pan1",
+        "usd1",
+        "pas1",
+        "txt1",
+        "txt1",
+        "pae1",
+        "pan1",
+        "usd1",
+        "pas1",
+        "txt1",
+        "txt1",
+        "pae1",
+        "pan1",
+        "usd1",
+        "pae1",
+        "pae1",
+        "pae1",
+        "grp1",
+        "grs1",
+        "grp1",
+        "grp1",
+        "grp1",
+        "grp1",
+        "gre1"
+      ],
+      "pane_count": 14,
+      "text_pane_count": 4,
+      "panes": [
+        {
+          "name": "RootPane",
+          "section": "pan1",
+          "offset": 912,
+          "size": 76
+        },
+        {
+          "name": "N_position_00",
+          "section": "pan1",
+          "offset": 996,
+          "size": 76
+        },
+        {
+          "name": "N_inOut_00",
+          "section": "pan1",
+          "offset": 1080,
+          "size": 76
+        },
+        {
+          "name": "N_window_00",
+          "section": "pan1",
+          "offset": 1164,
+          "size": 76
+        },
+        {
+          "name": "P_windowL_00",
+          "section": "pic1",
+          "offset": 1248,
+          "size": 128
+        },
+        {
+          "name": "P_windowR_00",
+          "section": "pic1",
+          "offset": 1376,
+          "size": 128
+        },
+        {
+          "name": "P_light_02",
+          "section": "pic1",
+          "offset": 1504,
+          "size": 128
+        },
+        {
+          "name": "N_message_00",
+          "section": "pan1",
+          "offset": 1640,
+          "size": 76
+        },
+        {
+          "name": "T_messageS_00",
+          "section": "txt1",
+          "offset": 1972,
+          "size": 168,
+          "material_index": 1,
+          "font_index": 0
+        },
+        {
+          "name": "T_message_00",
+          "section": "txt1",
+          "offset": 2140,
+          "size": 116,
+          "material_index": 0,
+          "font_index": 0
+        },
+        {
+          "name": "N_name_00",
+          "section": "pan1",
+          "offset": 2264,
+          "size": 76
+        },
+        {
+          "name": "T_nameS_00",
+          "section": "txt1",
+          "offset": 2420,
+          "size": 128,
+          "material_index": 5,
+          "font_index": 1
+        },
+        {
+          "name": "T_name_00",
+          "section": "txt1",
+          "offset": 2548,
+          "size": 116,
+          "material_index": 6,
+          "font_index": 1
+        },
+        {
+          "name": "N_aBtn_00",
+          "section": "pan1",
+          "offset": 2672,
+          "size": 76
+        }
+      ],
+      "text_panes": [
+        {
+          "name": "T_messageS_00",
+          "section": "txt1",
+          "offset": 1972,
+          "size": 168,
+          "material_index": 1,
+          "font_index": 0
+        },
+        {
+          "name": "T_message_00",
+          "section": "txt1",
+          "offset": 2140,
+          "size": 116,
+          "material_index": 0,
+          "font_index": 0
+        },
+        {
+          "name": "T_nameS_00",
+          "section": "txt1",
+          "offset": 2420,
+          "size": 128,
+          "material_index": 5,
+          "font_index": 1
+        },
+        {
+          "name": "T_name_00",
+          "section": "txt1",
+          "offset": 2548,
+          "size": 116,
+          "material_index": 6,
+          "font_index": 1
+        }
+      ]
+    },
+    {
+      "source": "/Users/builder/clone/.private/message-window-source/blyt/messageWindow_01.brlyt",
+      "format": "RLYT",
+      "version": 10,
+      "file_size": 13488,
+      "section_count": 97,
+      "section_tags": [
+        "lyt1",
+        "txl1",
+        "fnl1",
+        "mat1",
+        "pan1",
+        "pas1",
+        "pan1",
+        "pas1",
+        "pan1",
+        "pas1",
+        "pan1",
+        "pas1",
+        "pic1",
+        "pic1",
+        "pic1",
+        "pic1",
+        "pic1",
+        "pic1",
+        "pic1",
+        "pic1",
+        "pic1",
+        "pic1",
+        "pae1",
+        "pan1",
+        "pas1",
+        "pic1",
+        "pic1",
+        "pic1",
+        "pic1",
+        "pic1",
+        "pic1",
+        "pae1",
+        "pan1",
+        "usd1",
+        "pas1",
+        "txt1",
+        "txt1",
+        "pae1",
+        "pan1",
+        "usd1",
+        "pas1",
+        "txt1",
+        "txt1",
+        "pae1",
+        "pan1",
+        "usd1",
+        "pan1",
+        "pas1",
+        "pan1",
+        "pas1",
+        "txt1",
+        "usd1",
+        "txt1",
+        "usd1",
+        "pae1",
+        "pan1",
+        "pas1",
+        "pic1",
+        "pae1",
+        "pae1",
+        "pan1",
+        "usd1",
+        "pas1",
+        "pan1",
+        "pas1",
+        "pic1",
+        "pic1",
+        "pic1",
+        "pic1",
+        "wnd1",
+        "wnd1",
+        "pae1",
+        "pan1",
+        "pas1",
+        "pic1",
+        "pan1",
+        "pas1",
+        "pic1",
+        "pae1",
+        "pan1",
+        "pas1",
+        "pic1",
+        "pae1",
+        "pic1",
+        "pae1",
+        "pae1",
+        "pae1",
+        "pae1",
+        "pae1",
+        "grp1",
+        "grs1",
+        "grp1",
+        "grp1",
+        "grp1",
+        "grp1",
+        "grp1",
+        "gre1"
+      ],
+      "pane_count": 49,
+      "text_pane_count": 6,
+      "panes": [
+        {
+          "name": "RootPane",
+          "section": "pan1",
+          "offset": 6428,
+          "size": 76
+        },
+        {
+          "name": "N_position_00",
+          "section": "pan1",
+          "offset": 6512,
+          "size": 76
+        },
+        {
+          "name": "N_inOut_00",
+          "section": "pan1",
+          "offset": 6596,
+          "size": 76
+        },
+        {
+          "name": "N_winV_00",
+          "section": "pan1",
+          "offset": 6680,
+          "size": 76
+        },
+        {
+          "name": "P_bg_00",
+          "section": "pic1",
+          "offset": 6764,
+          "size": 128
+        },
+        {
+          "name": "P_bg_01",
+          "section": "pic1",
+          "offset": 6892,
+          "size": 128
+        },
+        {
+          "name": "P_bg_02",
+          "section": "pic1",
+          "offset": 7020,
+          "size": 128
+        },
+        {
+          "name": "P_bg_03",
+          "section": "pic1",
+          "offset": 7148,
+          "size": 128
+        },
+        {
+          "name": "P_hyria_00",
+          "section": "pic1",
+          "offset": 7276,
+          "size": 128
+        },
+        {
+          "name": "P_hyria_01",
+          "section": "pic1",
+          "offset": 7404,
+          "size": 128
+        },
+        {
+          "name": "P_koushi_00",
+          "section": "pic1",
+          "offset": 7532,
+          "size": 128
+        },
+        {
+          "name": "P_koushi_01",
+          "section": "pic1",
+          "offset": 7660,
+          "size": 128
+        },
+        {
+          "name": "P_koushi_04",
+          "section": "pic1",
+          "offset": 7788,
+          "size": 128
+        },
+        {
+          "name": "P_koushi_05",
+          "section": "pic1",
+          "offset": 7916,
+          "size": 128
+        },
+        {
+          "name": "N_winV_01",
+          "section": "pan1",
+          "offset": 8052,
+          "size": 76
+        },
+        {
+          "name": "P_bg_05",
+          "section": "pic1",
+          "offset": 8136,
+          "size": 128
+        },
+        {
+          "name": "P_bg_04",
+          "section": "pic1",
+          "offset": 8264,
+          "size": 128
+        },
+        {
+          "name": "P_koushi_02",
+          "section": "pic1",
+          "offset": 8392,
+          "size": 128
+        },
+        {
+          "name": "P_bg_07",
+          "section": "pic1",
+          "offset": 8520,
+          "size": 128
+        },
+        {
+          "name": "P_koushi_03",
+          "section": "pic1",
+          "offset": 8648,
+          "size": 128
+        },
+        {
+          "name": "P_bg_06",
+          "section": "pic1",
+          "offset": 8776,
+          "size": 128
+        },
+        {
+          "name": "N_msgParent_00",
+          "section": "pan1",
+          "offset": 8912,
+          "size": 76
+        },
+        {
+          "name": "T_messageS_00",
+          "section": "txt1",
+          "offset": 9244,
+          "size": 148,
+          "material_index": 1,
+          "font_index": 0
+        },
+        {
+          "name": "T_message_00",
+          "section": "txt1",
+          "offset": 9392,
+          "size": 116,
+          "material_index": 0,
+          "font_index": 0
+        },
+        {
+          "name": "N_name_00",
+          "section": "pan1",
+          "offset": 9516,
+          "size": 76
+        },
+        {
+          "name": "T_nameS_00",
+          "section": "txt1",
+          "offset": 9672,
+          "size": 128,
+          "material_index": 18,
+          "font_index": 2
+        },
+        {
+          "name": "T_name_00",
+          "section": "txt1",
+          "offset": 9800,
+          "size": 128,
+          "material_index": 19,
+          "font_index": 2
+        },
+        {
+          "name": "N_aBtn_00",
+          "section": "pan1",
+          "offset": 9936,
+          "size": 76
+        },
+        {
+          "name": "N_bBtn_00",
+          "section": "pan1",
+          "offset": 10048,
+          "size": 76
+        },
+        {
+          "name": "N_bText_00",
+          "section": "pan1",
+          "offset": 10132,
+          "size": 76
+        },
+        {
+          "name": "T_backS_00",
+          "section": "txt1",
+          "offset": 10216,
+          "size": 140,
+          "material_index": 24,
+          "font_index": 1
+        },
+        {
+          "name": "T_back_00",
+          "section": "txt1",
+          "offset": 10396,
+          "size": 140,
+          "material_index": 23,
+          "font_index": 1
+        },
+        {
+          "name": "N_bIcon_00",
+          "section": "pan1",
+          "offset": 10620,
+          "size": 76
+        },
+        {
+          "name": "P_icon_01",
+          "section": "pic1",
+          "offset": 10704,
+          "size": 128
+        },
+        {
+          "name": "N_amiibo_00",
+          "section": "pan1",
+          "offset": 10848,
+          "size": 76
+        },
+        {
+          "name": "N_bace_01",
+          "section": "pan1",
+          "offset": 10968,
+          "size": 76
+        },
+        {
+          "name": "P_windowLT_00",
+          "section": "pic1",
+          "offset": 11052,
+          "size": 128
+        },
+        {
+          "name": "P_windowLB_00",
+          "section": "pic1",
+          "offset": 11180,
+          "size": 128
+        },
+        {
+          "name": "P_windowRT_00",
+          "section": "pic1",
+          "offset": 11308,
+          "size": 128
+        },
+        {
+          "name": "P_windowRB_00",
+          "section": "pic1",
+          "offset": 11436,
+          "size": 128
+        },
+        {
+          "name": "W_wakuS_00",
+          "section": "wnd1",
+          "offset": 11564,
+          "size": 164
+        },
+        {
+          "name": "W_waku_00",
+          "section": "wnd1",
+          "offset": 11728,
+          "size": 188
+        },
+        {
+          "name": "N_image_00",
+          "section": "pan1",
+          "offset": 11924,
+          "size": 76
+        },
+        {
+          "name": "P_arrow_00",
+          "section": "pic1",
+          "offset": 12008,
+          "size": 128
+        },
+        {
+          "name": "N_pro_00",
+          "section": "pan1",
+          "offset": 12136,
+          "size": 76
+        },
+        {
+          "name": "P_pro_00",
+          "section": "pic1",
+          "offset": 12220,
+          "size": 128
+        },
+        {
+          "name": "N_joycon_00",
+          "section": "pan1",
+          "offset": 12356,
+          "size": 76
+        },
+        {
+          "name": "P_joycon_00",
+          "section": "pic1",
+          "offset": 12440,
+          "size": 128
+        },
+        {
+          "name": "P_amiibo_00",
+          "section": "pic1",
+          "offset": 12576,
+          "size": 128
+        }
+      ],
+      "text_panes": [
+        {
+          "name": "T_messageS_00",
+          "section": "txt1",
+          "offset": 9244,
+          "size": 148,
+          "material_index": 1,
+          "font_index": 0
+        },
+        {
+          "name": "T_message_00",
+          "section": "txt1",
+          "offset": 9392,
+          "size": 116,
+          "material_index": 0,
+          "font_index": 0
+        },
+        {
+          "name": "T_nameS_00",
+          "section": "txt1",
+          "offset": 9672,
+          "size": 128,
+          "material_index": 18,
+          "font_index": 2
+        },
+        {
+          "name": "T_name_00",
+          "section": "txt1",
+          "offset": 9800,
+          "size": 128,
+          "material_index": 19,
+          "font_index": 2
+        },
+        {
+          "name": "T_backS_00",
+          "section": "txt1",
+          "offset": 10216,
+          "size": 140,
+          "material_index": 24,
+          "font_index": 1
+        },
+        {
+          "name": "T_back_00",
+          "section": "txt1",
+          "offset": 10396,
+          "size": 140,
+          "material_index": 23,
+          "font_index": 1
+        }
+      ]
+    }
+  ],
+  "animations": [
+    {
+      "source": "/Users/builder/clone/.private/message-window-source/anim/messageWindow_00_in.brlan",
+      "format": "RLAN",
+      "version": 10,
+      "file_size": 372,
+      "section_count": 2,
+      "section_tags": [
+        "pat1",
+        "pai1"
+      ]
+    },
+    {
+      "source": "/Users/builder/clone/.private/message-window-source/anim/messageWindow_00_loop.brlan",
+      "format": "RLAN",
+      "version": 10,
+      "file_size": 172,
+      "section_count": 2,
+      "section_tags": [
+        "pat1",
+        "pai1"
+      ]
+    },
+    {
+      "source": "/Users/builder/clone/.private/message-window-source/anim/messageWindow_00_out.brlan",
+      "format": "RLAN",
+      "version": 10,
+      "file_size": 348,
+      "section_count": 2,
+      "section_tags": [
+        "pat1",
+        "pai1"
+      ]
+    },
+    {
+      "source": "/Users/builder/clone/.private/message-window-source/anim/messageWindow_00_position.brlan",
+      "format": "RLAN",
+      "version": 10,
+      "file_size": 284,
+      "section_count": 2,
+      "section_tags": [
+        "pat1",
+        "pai1"
+      ]
+    },
+    {
+      "source": "/Users/builder/clone/.private/message-window-source/anim/messageWindow_01_color.brlan",
+      "format": "RLAN",
+      "version": 10,
+      "file_size": 3820,
+      "section_count": 2,
+      "section_tags": [
+        "pat1",
+        "pai1"
+      ]
+    },
+    {
+      "source": "/Users/builder/clone/.private/message-window-source/anim/messageWindow_01_in.brlan",
+      "format": "RLAN",
+      "version": 10,
+      "file_size": 1480,
+      "section_count": 2,
+      "section_tags": [
+        "pat1",
+        "pai1"
+      ]
+    },
+    {
+      "source": "/Users/builder/clone/.private/message-window-source/anim/messageWindow_01_loop.brlan",
+      "format": "RLAN",
+      "version": 10,
+      "file_size": 4384,
+      "section_count": 2,
+      "section_tags": [
+        "pat1",
+        "pai1"
+      ]
+    },
+    {
+      "source": "/Users/builder/clone/.private/message-window-source/anim/messageWindow_01_out.brlan",
+      "format": "RLAN",
+      "version": 10,
+      "file_size": 1480,
+      "section_count": 2,
+      "section_tags": [
+        "pat1",
+        "pai1"
+      ]
+    },
+    {
+      "source": "/Users/builder/clone/.private/message-window-source/anim/messageWindow_01_position.brlan",
+      "format": "RLAN",
+      "version": 10,
+      "file_size": 432,
+      "section_count": 2,
+      "section_tags": [
+        "pat1",
+        "pai1"
+      ]
+    }
+  ]
+}
