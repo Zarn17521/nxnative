@@ -351,7 +351,7 @@ workflows:
           parts = []
           with ipa.open("rb") as src:
               for index in range(1, 5):
-                  part = Path(f"{prefix[:-4]}-part{index:02d}.zip")
+                  part = prefix.with_name(f"{prefix.stem}-part{index:02d}.zip")
                   limit = min(chunk, remaining)
                   written = 0
                   with part.open("wb") as dst:
