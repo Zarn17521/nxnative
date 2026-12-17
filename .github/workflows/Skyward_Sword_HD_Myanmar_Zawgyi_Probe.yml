@@ -71,6 +71,6 @@ jobs:
               "font_build_performed": False,
           }
           print(json.dumps(summary, indent=2))
-          pathlib.Path("$RUNNER_TEMP/zawgyi-summary.json").write_text(json.dumps(summary, indent=2) + "\n")
+          pathlib.Path(sys.argv[2]).write_text(json.dumps(summary, indent=2) + "\n")
           PY
           echo "Converted JSONL and per-file reports remain private on this ephemeral runner."
