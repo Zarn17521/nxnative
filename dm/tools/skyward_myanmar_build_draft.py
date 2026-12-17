@@ -50,7 +50,10 @@ def main():
         # maintained in item-dowsing-and-inventory-draft.json. Its newer wording is
         # merged into that canonical catalog; loading both would translate the same
         # MSBT source indices twice and fail strict conflict validation.
-        if path.name == "itemget-trustee-item-names-draft.json":
+        if path.name in {
+            "itemget-trustee-item-names-draft.json",
+            "itemget-fire-flame-and-menu-labels-draft.json",
+        }:
             continue
         doc=json.loads(path.read_text(encoding="utf-8"))
         source_file=doc.get("source") or doc.get("source_file")
