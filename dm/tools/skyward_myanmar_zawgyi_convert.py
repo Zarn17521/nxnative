@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Convert Myanmar Unicode translation text to Zawgyi without touching MSBT markup.
 
-This is an experimental text-encoding stage only.
+This is an isolated experimental text-encoding stage only.
 The output is intended for private game-font experiments, not public artifacts. It does not build or modify
 Nintendo RFNT/BFFNT files. The Zawgyi font binary must be supplied separately
 for private font-atlas experiments and must not be committed without a license.
