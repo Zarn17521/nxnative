@@ -16,7 +16,7 @@ This branch consolidates the Skyward Sword HD Myanmar subtitle work found across
 - `dm/tools/skyward_myanmar_*`: translation draft validation, Myanmar PUA mapping/auditing, font atlas/build, MSBT rebuild, RomFS apply, and related probes.
 - `dm/tools/skyward_rfnt_*`: RFNT inspection, Myanmar glyph coverage, expansion, reference and pointer audits.
 - `dm/tools/skyward_message_window_*`: message-window layout probe/build/apply tools and layout manifest.
-- `.github/workflows/Skyward_Sword_HD_Myanmar_*.yml`: Myanmar validation, shaping, RFNT, and RomFS diagnostic workflows.
+- `.github/workflows/Skyward_Sword_HD_Myanmar_*.yml`: Myanmar validation, shaping, RFNT, RomFS, and isolated Zawgyi conversion diagnostic workflows.
 
 ## Imported from other branches in this consolidation
 
@@ -65,6 +65,7 @@ BOTW Myanmar files and unrelated RAM-donor / Link's Awakening implementation fil
 
 ## Next recommended work
 
+- Run the isolated Zawgyi conversion probe; this does not yet build a Zawgyi RFNT font.
 - Fix the failing real-MSBT rebuild/read-back step in the RomFS workflow.
 - Resolve the two remaining RFNT font references using exact archive/source evidence.
 - Add source-to-translation context checks for the full catalog, preserving MSBT control tags.
