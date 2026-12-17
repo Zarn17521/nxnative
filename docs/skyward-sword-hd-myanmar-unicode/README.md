@@ -79,6 +79,10 @@ validation is a data-integrity gate only; it does not prove that the game's font
 supports Myanmar shaping or that the translation is linguistically correct.
 
 
+## Proper-name style rule
+
+Keep character names and named places (cities, islands, regions, temples, and other locations) in their original English spelling. Do not transliterate those proper names into Burmese; translate the surrounding sentence naturally. Apply this consistently across dialogue, item descriptions, maps, and UI text.
+
 ## Provisional terminology glossary
 
 These are working terms for the first item-description review. They remain
