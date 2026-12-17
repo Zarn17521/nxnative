@@ -837,6 +837,7 @@ jobs:
           from pathlib import Path
           root = Path(os.environ["RUNNER_TEMP"])
           report = json.loads((root / "skyward-rfnt-reference-audit.json").read_text(encoding="utf-8"))
+          counts = report.get("counts", {})
           unresolved = counts.get("UNMATCHED", 0) or counts.get("AMBIGUOUS", 0)
           diagnostic_aliases = counts.get("DIAGNOSTIC_ALIAS", 0)
           blocked = unresolved or diagnostic_aliases
