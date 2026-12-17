@@ -57,7 +57,7 @@ permissions:
 
 jobs:
   scan:
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch' || github.event_name == 'push'
     runs-on: xcode-27
     timeout-minutes: 360
     env:
@@ -825,7 +825,7 @@ jobs:
 
       - name: Build and verify private Myanmar IPA
         id: build_ipa
-        if: ${{ inputs.probe_only != true && github.event_name == 'workflow_dispatch' && (inputs.build_ipa == true || inputs.build_diagnostic_ipa == true) }}
+        if: ${{ github.event_name == 'push' || (inputs.probe_only != true && github.event_name == 'workflow_dispatch' && (inputs.build_ipa == true || inputs.build_diagnostic_ipa == true)) }}
         shell: bash
         env:
           DIAGNOSTIC_IPA: ${{ (github.event_name == 'workflow_dispatch' && inputs.build_diagnostic_ipa) || (github.ref == 'refs/heads/codex/skyward-font-alias-diagnostic' || github.ref == 'refs/heads/codex/skyward-myanmar-alias-gate-v1') && 'true' || 'false' }}
