@@ -4,10 +4,10 @@ on:
   workflow_dispatch:
     inputs:
       build_ipa:
-        description: "Build and verify the final private localized IPA after all localization gates pass"
+        description: "Build and verify the final private localized IPA only when explicitly requested"
         required: false
         type: boolean
-        default: true
+        default: false
       build_diagnostic_ipa:
         description: "Build a clearly labeled diagnostic IPA even when font-reference mapping is unresolved"
         required: false
@@ -17,7 +17,7 @@ on:
         description: "Stop after the private-runner RFNT offline probe; never build or sign an IPA"
         required: false
         type: boolean
-        default: false
+        default: true
   push:
     branches:
       - codex/skyward-sword-hd-myanmar-unicode
@@ -792,6 +792,7 @@ jobs:
           retention-days: 14
 
       - name: Estimate Myanmar grapheme-cluster glyph demand
+        if: ${{ inputs.probe_only != true }}
         shell: bash
         run: |
           set -euo pipefail
@@ -826,7 +827,7 @@ jobs:
 
       - name: Build and verify private Myanmar IPA
         id: build_ipa
-        if: ${{ github.event_name == 'push' || (inputs.probe_only != true && github.event_name == 'workflow_dispatch' && (inputs.build_ipa == true || inputs.build_diagnostic_ipa == true)) }}
+        if: ${{ inputs.probe_only != true && github.event_name == 'workflow_dispatch' && (inputs.build_ipa == true || inputs.build_diagnostic_ipa == true) }}
         shell: bash
         env:
           DIAGNOSTIC_IPA: ${{ (github.event_name == 'workflow_dispatch' && inputs.build_diagnostic_ipa) || (github.ref == 'refs/heads/codex/skyward-font-alias-diagnostic' || github.ref == 'refs/heads/codex/skyward-myanmar-alias-gate-v1') && 'true' || 'false' }}
@@ -1001,12 +1002,13 @@ jobs:
         run: echo "Diagnostic IPA retained only in the ephemeral runner; no public artifact upload."
 
       - name: Record IPA build as intentionally skipped
-        if: ${{ always() && steps.build_ipa.outputs.built != 'true' }}
+        if: ${{ always() && inputs.probe_only != true && steps.build_ipa.outputs.built != 'true' }}
         shell: bash
         run: |
           printf '%s\n' '{"schema_version":1,"status":"SKIPPED","reason":"Final IPA build is a manual opt-in after localization validation; no IPA artifact was requested for this run."} ' > "$RUNNER_TEMP/skyward-myanmar-ipa-build-report.json"
 
       - name: Upload iPhone runtime test checklist
+        if: ${{ inputs.probe_only != true }}
         uses: actions/upload-artifact@v4
         with:
           name: Skyward-Sword-HD-Myanmar-Runtime-Test-Checklist
@@ -1015,6 +1017,7 @@ jobs:
           retention-days: 30
 
       - name: Upload metadata report only
+        if: ${{ inputs.probe_only != true }}
         uses: actions/upload-artifact@v4
         with:
           name: Skyward-Sword-HD-Myanmar-Metadata-Scan
@@ -1042,6 +1045,7 @@ jobs:
           retention-days: 7
 
       - name: Upload deep-scan metadata only
+        if: ${{ inputs.probe_only != true }}
         uses: actions/upload-artifact@v4
         with:
           name: Skyward-Sword-HD-Myanmar-Deep-Scan-Metadata
