@@ -51,6 +51,9 @@ def main():
         # merged into that canonical catalog; loading both would translate the same
         # MSBT source indices twice and fail strict conflict validation.
         if path.name in {
+            # Older standalone dowsing catalog duplicates the same source labels
+            # now maintained in item-dowsing-and-inventory-draft.json.
+            "dowsing-name-caption-draft.json",
             "itemget-trustee-item-names-draft.json",
             "itemget-fire-flame-and-menu-labels-draft.json",
         }:
