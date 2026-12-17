@@ -24,6 +24,7 @@ on:
       - codex/skyward-myanmar-message-window
       - codex/skyward-font-alias-diagnostic
       - codex/skyward-myanmar-alias-gate-v1
+      - SSHD_MMSub_Translation
     paths:
       - dm/tools/skyward_rfnt_myanmar_coverage.py
       - dm/tools/skyward_myanmar_pua_audit.py
