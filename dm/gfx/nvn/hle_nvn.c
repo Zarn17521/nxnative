@@ -2070,7 +2070,7 @@ NVN(nvnCommandBufferCopyBufferToTexture, void, NVNcommandBuffer *c, NVNbufferAdd
         char detail[192];
         snprintf(detail, sizeof detail, "serial=%llu size=%ux%ux%u format=%#x region=%d,%d,%d %dx%dx%d staged_bytes=%zu",
                  (unsigned long long)CTX(t)->serial, CTX(t)->d.width, CTX(t)->d.height, CTX(t)->d.depth,
-                 CTX(t)->d.format, r->x, r->y, r->z, r->width, r->height, r->depth, n);
+                 CTX(t)->d.format, r->xoffset, r->yoffset, r->zoffset, r->width, r->height, r->depth, n);
         sky_font_trace("texture-upload", ra, detail);
     }
     if (n) rec_staged_texture_upload(cb, o, n);
