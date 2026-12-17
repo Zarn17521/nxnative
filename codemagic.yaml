@@ -373,13 +373,17 @@ workflows:
                   parts.append(part)
                   remaining -= written
 
-          if remaining != 0 or src.tell() != total:
+          if remaining != 0 or sum(p.stat().st_size for p in parts) != total:
               raise SystemExit("Four-part split did not consume the complete IPA")
 
           with Path(f"{prefix}-SHA256SUMS.txt").open("w") as f:
               f.write(f"{digest.hexdigest()}  AOC-NoBC-ASTC4x4.ipa (reassembled)\n")
               for p in parts:
-                  h = hashlib.sha256(p.read_bytes()).hexdigest()
+                  h_obj = hashlib.sha256()
+                  with p.open("rb") as part_file:
+                      for block in iter(lambda: part_file.read(8 * 1024 * 1024), b""):
+                          h_obj.update(block)
+                  h = h_obj.hexdigest()
                   f.write(f"{h}  {p.name}\n")
 
           Path(f"{prefix}-REASSEMBLE.txt").write_text(
