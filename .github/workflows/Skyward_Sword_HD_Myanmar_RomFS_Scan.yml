@@ -891,7 +891,7 @@ jobs:
           from pathlib import Path
           root = Path(os.environ["RUNNER_TEMP"])
           ipa = root / "private-ipa/TheLegendOfZeldaSkywardSwordHd.ipa"
-          localized = root / "private-localized/RomFS.img"
+          localized = root / "private-phase4/RomFS.img"
           expected = {
               "DM_OPMODE": "1",
               "DM_RENDER_SCALE": "1.0",
