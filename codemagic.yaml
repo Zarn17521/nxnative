@@ -267,8 +267,8 @@ workflows:
         script: |
           set -euo pipefail
           mkdir -p "$CM_BUILD_DIR/aoc-input"
-          gdown --id "$AOC_BASE_FILE_ID" --output "$CM_BUILD_DIR/aoc-input/AOC-Base.nsp"
-          gdown --id "$AOC_UPDATE_FILE_ID" --output "$CM_BUILD_DIR/aoc-input/AOC-Update-v327680.nsp"
+          gdown "$AOC_BASE_FILE_ID" --output "$CM_BUILD_DIR/aoc-input/AOC-Base.nsp"
+          gdown "$AOC_UPDATE_FILE_ID" --output "$CM_BUILD_DIR/aoc-input/AOC-Update-v327680.nsp"
           test -s "$CM_BUILD_DIR/aoc-input/AOC-Base.nsp"
           test -s "$CM_BUILD_DIR/aoc-input/AOC-Update-v327680.nsp"
           file "$CM_BUILD_DIR/aoc-input/AOC-Base.nsp" "$CM_BUILD_DIR/aoc-input/AOC-Update-v327680.nsp"
@@ -291,7 +291,7 @@ workflows:
             exit 1
           fi
 
-          gdown --id "$AOC_PROD_KEYS_FILE_ID" --output "$KEY_FILE"
+          gdown "$AOC_PROD_KEYS_FILE_ID" --output "$KEY_FILE"
           test -s "$KEY_FILE"
           chmod 600 "$KEY_FILE"
 
