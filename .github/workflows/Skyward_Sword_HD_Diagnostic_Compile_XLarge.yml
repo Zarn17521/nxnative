@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
   push:
     branches:
-      - codex/skyward-sword-hd-myanmar-unicode
+      - SSHD_MMSub_Translation
     paths:
       - dm/gfx/nvn/hle_nvn.c
       - dm/ios/tools/compile_check.py
@@ -31,7 +31,7 @@ jobs:
       - name: Checkout localization branch and submodules
         uses: actions/checkout@v4
         with:
-          ref: codex/skyward-sword-hd-myanmar-unicode
+          ref: SSHD_MMSub_Translation
           submodules: recursive
           persist-credentials: false
 
