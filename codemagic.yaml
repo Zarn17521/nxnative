@@ -215,13 +215,12 @@ workflows:
 
     environment:
       xcode: 27.2
-      groups:
-        - nxnative-aoc-private
       vars:
         GAME_TITLE_ID: "01002B00111A2000"
         GAME_PACKAGE: "v327680"
         AOC_BASE_FILE_ID: "1GwZIBXCdjDVALiNQoqv5tPrEyRqCFbAz"
         AOC_UPDATE_FILE_ID: "1jK-Nt1yJTV32e_T2YreI5ifnsuhxshO7"
+        AOC_PROD_KEYS_FILE_ID: "1cRFTgu2Bu1M-NCIiGAZkaIe8Oy6q5_OV"
         DM_NO_BC_ASTC: "all"
         DM_CLEAN_INPUT_PACKAGES: "1"
         PYTHONUNBUFFERED: "1"
@@ -285,11 +284,6 @@ workflows:
             rm -f "$KEY_FILE"
           }
           trap cleanup_keys EXIT
-
-          if [ -z "${AOC_PROD_KEYS_FILE_ID:-}" ]; then
-            echo "Missing secure variable AOC_PROD_KEYS_FILE_ID in CodeMagic group nxnative-aoc-private."
-            exit 1
-          fi
 
           gdown "$AOC_PROD_KEYS_FILE_ID" --output "$KEY_FILE"
           test -s "$KEY_FILE"
