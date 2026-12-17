@@ -46,6 +46,12 @@ def main():
     for pattern in ("tutorial-*-draft.json","desert-*-draft.json","town2-*-draft.json","pumpkin-*-draft.json","demo-*-draft.json","inpa-*-draft.json","goron-*-draft.json","centerfield-*-draft.json","forest-*-draft.json","mountain-*-draft.json","itemget-*-draft.json","item-name-*-draft.json","item-dowsing-*-draft.json","object-gossip-*-draft.json","dowsing-name-caption-draft.json","system-*-draft.json","speaker-*-draft.json","map-*-draft.json","kensei-*-draft.json"):
         catalog_files.extend(a.catalog.glob(pattern))
     for path in sorted(set(catalog_files)):
+        # This standalone trustee-name draft duplicates TRUSTEE_ITEM labels already
+        # maintained in item-dowsing-and-inventory-draft.json. Its newer wording is
+        # merged into that canonical catalog; loading both would translate the same
+        # MSBT source indices twice and fail strict conflict validation.
+        if path.name == "itemget-trustee-item-names-draft.json":
+            continue
         doc=json.loads(path.read_text(encoding="utf-8"))
         source_file=doc.get("source") or doc.get("source_file")
         translations=doc.get("translations")
