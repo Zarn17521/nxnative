@@ -351,7 +351,7 @@ workflows:
           parts = []
           with ipa.open("rb") as src:
               for index in range(1, 5):
-                  part = Path(f"{prefix}.part{index:02d}")
+                  part = Path(f"{prefix[:-4]}-part{index:02d}.zip")
                   limit = min(chunk, remaining)
                   written = 0
                   with part.open("wb") as dst:
@@ -383,8 +383,8 @@ workflows:
           Path(f"{prefix}-REASSEMBLE.txt").write_text(
               "The four parts are byte ranges of the original IPA (an IPA is ZIP-compatible).\n"
               "Download all four parts into one folder, then run:\n\n"
-              "cat AOC-NoBC-ASTC4x4.zip.part01 AOC-NoBC-ASTC4x4.zip.part02 "
-              "AOC-NoBC-ASTC4x4.zip.part03 AOC-NoBC-ASTC4x4.zip.part04 "
+              "cat AOC-NoBC-ASTC4x4-part01.zip AOC-NoBC-ASTC4x4-part02.zip "
+              "AOC-NoBC-ASTC4x4-part03.zip AOC-NoBC-ASTC4x4-part04.zip "
               "> AOC-NoBC-ASTC4x4.ipa\n\n"
               "Verify the result with: shasum -a 256 AOC-NoBC-ASTC4x4.ipa\n"
               "The IPA is the installable output; do not unzip it before sideloading.\n"
@@ -396,11 +396,11 @@ workflows:
           for p in parts:
               print(f"{p.name}: {p.stat().st_size} bytes")
           PY
-          test "$(find "$CM_BUILD_DIR/build/ios" -maxdepth 1 -name 'AOC-NoBC-ASTC4x4.zip.part0*' | wc -l | tr -d ' ')" = "4"
+          test "$(find "$CM_BUILD_DIR/build/ios" -maxdepth 1 -name 'AOC-NoBC-ASTC4x4-part0*.zip' | wc -l | tr -d ' ')" = "4"
           ls -lh "$CM_BUILD_DIR/build/ios"
 
     artifacts:
-      - build/ios/AOC-NoBC-ASTC4x4.zip.part*
+      - build/ios/AOC-NoBC-ASTC4x4-part*.zip
       - build/ios/AOC-NoBC-ASTC4x4.zip-SHA256SUMS.txt
       - build/ios/AOC-NoBC-ASTC4x4.zip-REASSEMBLE.txt
       - /tmp/xcodebuild_logs/*.log
