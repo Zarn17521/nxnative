@@ -50,13 +50,14 @@ on:
 
 concurrency:
   group: skyward-myanmar-romfs-scan-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 permissions:
   contents: read
 
 jobs:
   scan:
+    if: github.event_name == 'workflow_dispatch'
     runs-on: xcode-27
     timeout-minutes: 360
     env:
@@ -824,7 +825,7 @@ jobs:
 
       - name: Build and verify private Myanmar IPA
         id: build_ipa
-        if: ${{ inputs.probe_only != true && (github.event_name == 'push' || inputs.build_ipa == true || inputs.build_diagnostic_ipa == true) }}
+        if: ${{ inputs.probe_only != true && github.event_name == 'workflow_dispatch' && (inputs.build_ipa == true || inputs.build_diagnostic_ipa == true) }}
         shell: bash
         env:
           DIAGNOSTIC_IPA: ${{ (github.event_name == 'workflow_dispatch' && inputs.build_diagnostic_ipa) || (github.ref == 'refs/heads/codex/skyward-font-alias-diagnostic' || github.ref == 'refs/heads/codex/skyward-myanmar-alias-gate-v1') && 'true' || 'false' }}
@@ -988,23 +989,15 @@ jobs:
           echo "PRIVATE_MYANMAR_IPA_BUILD_AND_VERIFY=PASS"
           echo "built=true" >> "$GITHUB_OUTPUT"
 
-      - name: Upload verified release Myanmar IPA
+      - name: Do not publish verified release Myanmar IPA from this public repository
         if: ${{ steps.build_ipa.outputs.built == 'true' && steps.build_ipa.outputs.diagnostic != 'true' }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: The-Legend-of-Zelda-Skyward-Sword-HD-MM-Sub-IPA
-          path: ${{ runner.temp }}/private-ipa/TheLegendOfZeldaSkywardSwordHd.ipa
-          if-no-files-found: error
-          retention-days: 7
+        shell: bash
+        run: echo "IPA retained only in the ephemeral runner; no public artifact upload."
 
-      - name: Upload diagnostic Myanmar IPA
+      - name: Do not publish diagnostic Myanmar IPA from this public repository
         if: ${{ steps.build_ipa.outputs.built == 'true' && steps.build_ipa.outputs.diagnostic == 'true' }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: The-Legend-of-Zelda-Skyward-Sword-HD-MM-Sub-Diagnostic-IPA
-          path: ${{ runner.temp }}/private-ipa/TheLegendOfZeldaSkywardSwordHd.ipa
-          if-no-files-found: error
-          retention-days: 7
+        shell: bash
+        run: echo "Diagnostic IPA retained only in the ephemeral runner; no public artifact upload."
 
       - name: Record IPA build as intentionally skipped
         if: ${{ always() && steps.build_ipa.outputs.built != 'true' }}
