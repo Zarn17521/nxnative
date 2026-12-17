@@ -23,6 +23,7 @@ on:
       - codex/skyward-sword-hd-myanmar-unicode
       - codex/skyward-myanmar-message-window
       - codex/skyward-font-alias-diagnostic
+      - codex/skyward-myanmar-alias-gate-v1
     paths:
       - dm/tools/skyward_rfnt_myanmar_coverage.py
       - dm/tools/skyward_myanmar_pua_audit.py
@@ -40,6 +41,7 @@ on:
       - dm/tools/skyward_myanmar_build_font_set.py
       - dm/tools/skyward_u8_rebuild.py
       - dm/tools/skyward_myanmar_glyph_demand.py
+      - dm/tools/skyward_myanmar_build_draft.py
       - dm/tools/skyward_arc_scan.py
       - dm/tools/skyward_message_window_probe.py
       - scripts/build_ipa_from_nsp.py
@@ -49,13 +51,14 @@ on:
 
 concurrency:
   group: skyward-myanmar-romfs-scan-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 permissions:
   contents: read
 
 jobs:
   scan:
+    if: github.event_name == 'workflow_dispatch' || github.event_name == 'push'
     runs-on: xcode-27
     timeout-minutes: 360
     env:
@@ -499,6 +502,26 @@ jobs:
             --output-manifest "$RUNNER_TEMP/private-archive-rfnt/manifest-with-diagnostic-aliases.jsonl" \
             --report "$RUNNER_TEMP/skyward-myanmar-font-alias-preparation.json"
           echo "DIAGNOSTIC_RFNT_ALIASES_PREPARED=2"
+          # Re-run the reference audit with the two explicit alias rows now available.
+          # They are classified as DIAGNOSTIC_ALIAS, never as verified font matches.
+          python3 dm/tools/skyward_rfnt_reference_audit.py \
+            --layouts "$RUNNER_TEMP/skyward-myanmar-deep-scan.json" \
+            --direct-inventory "$RUNNER_TEMP/skyward-myanmar-scan.json" \
+            --nested-manifest "$RUNNER_TEMP/private-archive-rfnt/manifest-with-diagnostic-aliases.jsonl" \
+            --alias-manifest "$RUNNER_TEMP/private-archive-rfnt/manifest-with-diagnostic-aliases.jsonl" \
+            --out "$RUNNER_TEMP/skyward-rfnt-reference-audit.json"
+          python3 - <<'PY'
+          import json, os
+          from pathlib import Path
+          report = json.loads((Path(os.environ["RUNNER_TEMP"]) / "skyward-rfnt-reference-audit.json").read_text(encoding="utf-8"))
+          counts = report.get("counts", {})
+          expected_aliases = 2
+          if counts.get("DIAGNOSTIC_ALIAS", 0) != expected_aliases:
+              raise SystemExit(f"expected {expected_aliases} explicit diagnostic font aliases, got {counts.get('DIAGNOSTIC_ALIAS', 0)}")
+          if counts.get("UNMATCHED", 0) or counts.get("AMBIGUOUS", 0):
+              raise SystemExit(f"font references remain unresolved after explicit alias mapping: {counts}")
+          print(json.dumps({"font_reference_counts": counts, "diagnostic_aliases_equivalence_verified": False}, ensure_ascii=False))
+          PY
           # Build private PUA atlas sheets and expand all English font files used by the US locale.
           FONT_FILE="$(cat "$RUNNER_TEMP/noto-font-path.txt")"
           python3 -m py_compile dm/tools/skyward_myanmar_glyph_atlas.py dm/tools/skyward_rfnt_real_expander.py dm/tools/skyward_myanmar_build_font_set.py
@@ -803,10 +826,10 @@ jobs:
 
       - name: Build and verify private Myanmar IPA
         id: build_ipa
-        if: ${{ inputs.probe_only != true && (github.event_name == 'push' || inputs.build_ipa == true || inputs.build_diagnostic_ipa == true) }}
+        if: ${{ github.event_name == 'push' || (inputs.probe_only != true && github.event_name == 'workflow_dispatch' && (inputs.build_ipa == true || inputs.build_diagnostic_ipa == true)) }}
         shell: bash
         env:
-          DIAGNOSTIC_IPA: ${{ (github.event_name == 'workflow_dispatch' && inputs.build_diagnostic_ipa) || (github.ref == 'refs/heads/codex/skyward-font-alias-diagnostic') && 'true' || 'false' }}
+          DIAGNOSTIC_IPA: ${{ (github.event_name == 'workflow_dispatch' && inputs.build_diagnostic_ipa) || (github.ref == 'refs/heads/codex/skyward-font-alias-diagnostic' || github.ref == 'refs/heads/codex/skyward-myanmar-alias-gate-v1') && 'true' || 'false' }}
         run: |
           set -euo pipefail
           echo "built=false" >> "$GITHUB_OUTPUT"
@@ -817,14 +840,18 @@ jobs:
           root = Path(os.environ["RUNNER_TEMP"])
           report = json.loads((root / "skyward-rfnt-reference-audit.json").read_text(encoding="utf-8"))
           counts = report.get("counts", {})
-          blocked = counts.get("UNMATCHED", 0) or counts.get("AMBIGUOUS", 0)
+          unresolved = counts.get("UNMATCHED", 0) or counts.get("AMBIGUOUS", 0)
+          diagnostic_aliases = counts.get("DIAGNOSTIC_ALIAS", 0)
+          blocked = unresolved or diagnostic_aliases
           diagnostic = os.environ.get("DIAGNOSTIC_IPA") == "true"
           if blocked and not diagnostic:
               result = {
-                  "schema_version": 1,
+                  "schema_version": 2,
                   "status": "SKIPPED",
-                  "reason": "Active layout font references are unresolved or ambiguous; release IPA build is blocked.",
+                  "reason": "Release IPA is blocked while font references are unresolved or depend on unverified diagnostic aliases.",
+                  "font_reference_gate": "BLOCKED",
                   "font_reference_counts": counts,
+                  "diagnostic_alias_count": diagnostic_aliases,
                   "reference_count": report.get("reference_count"),
                   "private_ipa_output_only": True
               }
@@ -834,11 +861,13 @@ jobs:
               raise SystemExit(0)
           if blocked:
               result = {
-                  "schema_version": 1,
+                  "schema_version": 2,
                   "status": "DIAGNOSTIC_ONLY",
-                  "reason": "Diagnostic IPA packaging is allowed for on-device visual testing; unresolved font references still block release.",
+                  "reason": "IPA is packaged for on-device testing only; diagnostic font aliases are not proven visually equivalent to the missing original fonts.",
                   "font_reference_gate": "BLOCKED",
                   "font_reference_counts": counts,
+                  "diagnostic_alias_count": diagnostic_aliases,
+                  "unresolved_reference_count": counts.get("UNMATCHED", 0) + counts.get("AMBIGUOUS", 0),
                   "reference_count": report.get("reference_count"),
                   "diagnostic_only": True,
                   "private_ipa_output_only": True
@@ -961,23 +990,15 @@ jobs:
           echo "PRIVATE_MYANMAR_IPA_BUILD_AND_VERIFY=PASS"
           echo "built=true" >> "$GITHUB_OUTPUT"
 
-      - name: Upload verified release Myanmar IPA
+      - name: Do not publish verified release Myanmar IPA from this public repository
         if: ${{ steps.build_ipa.outputs.built == 'true' && steps.build_ipa.outputs.diagnostic != 'true' }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: The-Legend-of-Zelda-Skyward-Sword-HD-MM-Sub-IPA
-          path: ${{ runner.temp }}/private-ipa/TheLegendOfZeldaSkywardSwordHd.ipa
-          if-no-files-found: error
-          retention-days: 7
+        shell: bash
+        run: echo "IPA retained only in the ephemeral runner; no public artifact upload."
 
-      - name: Upload diagnostic Myanmar IPA
+      - name: Do not publish diagnostic Myanmar IPA from this public repository
         if: ${{ steps.build_ipa.outputs.built == 'true' && steps.build_ipa.outputs.diagnostic == 'true' }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: The-Legend-of-Zelda-Skyward-Sword-HD-MM-Sub-Diagnostic-IPA
-          path: ${{ runner.temp }}/private-ipa/TheLegendOfZeldaSkywardSwordHd.ipa
-          if-no-files-found: error
-          retention-days: 7
+        shell: bash
+        run: echo "Diagnostic IPA retained only in the ephemeral runner; no public artifact upload."
 
       - name: Record IPA build as intentionally skipped
         if: ${{ always() && steps.build_ipa.outputs.built != 'true' }}
