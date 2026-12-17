@@ -207,3 +207,202 @@ workflows:
       - build/ios/SSHD-Eng-Sub-NoBC-ASTC4x4.ipa
       - build/ios/SSHD-Eng-Sub-NoBC-ASTC4x4.zip
       - build/ios/SHA256SUMS.txt
+
+  aoc-no-bc-astc4x4-ios:
+    name: Hyrule Warriors Age of Calamity iOS (No-BC ASTC 4x4)
+    max_build_duration: 120
+    instance_type: mac_mini_m2
+
+    environment:
+      xcode: 27.2
+      groups:
+        - nxnative-aoc-private
+      vars:
+        GAME_TITLE_ID: "01002B00111A2000"
+        GAME_PACKAGE: "v327680"
+        AOC_BASE_FILE_ID: "1GwZIBXCdjDVALiNQoqv5tPrEyRqCFbAz"
+        AOC_UPDATE_FILE_ID: "1jK-Nt1yJTV32e_T2YreI5ifnsuhxshO7"
+        DM_NO_BC_ASTC: "all"
+        DM_CLEAN_INPUT_PACKAGES: "1"
+        PYTHONUNBUFFERED: "1"
+
+    scripts:
+      - name: Select and verify NxNative no-bc source
+        script: |
+          set -euo pipefail
+          git fetch origin no-bc
+          git checkout -B no-bc origin/no-bc
+          test "$(git branch --show-current)" = "no-bc"
+          test -f scripts/build_ipa_from_nsp.py
+          test -f dm/games/$GAME_TITLE_ID/game.tsv
+          test -f dm/games/$GAME_TITLE_ID/patches.py
+          grep -q '^title_id[[:space:]]*01002B00111A2000$' "dm/games/$GAME_TITLE_ID/game.tsv"
+          grep -q '^package[[:space:]]*v327680$' "dm/games/$GAME_TITLE_ID/game.tsv"
+          grep -q '^shader_versions[[:space:]]*v327680$' "dm/games/$GAME_TITLE_ID/game.tsv"
+          echo "Verified Age of Calamity profile: Update 1.3.0 (v327680)."
+          git log -1 --oneline
+
+      - name: Clean disposable caches and inspect runner storage
+        script: |
+          set -euo pipefail
+          brew cleanup -s || true
+          rm -rf "$HOME/Library/Developer/Xcode/DerivedData" "$HOME/Library/Caches/org.swift.swiftpm"
+          mkdir -p "$CM_BUILD_DIR/aoc-input" "$CM_BUILD_DIR/aoc-keys" "$CM_BUILD_DIR/build/ios"
+          echo "Runner disk before game download:"
+          df -h "$CM_BUILD_DIR"
+          xcodebuild -version
+          xcodebuild -downloadComponent MetalToolchain
+
+      - name: Install NxNative build dependencies
+        script: |
+          set -euo pipefail
+          brew install xcodegen zstd glslang
+          python3 -c 'import sys; assert sys.version_info >= (3, 12), sys.version'
+          python3 -m pip install --upgrade pip
+          python3 -m pip install lz4 "capstone>=5,<6" fonttools nsz zbic "gdown>=5.2.0" "backports.zstd; python_version < '3.14'"
+          python3 -c 'import lz4, capstone, fontTools, zbic, gdown; print("Required Python modules OK")'
+          gdown --version
+
+      - name: Download exact Base and Update file IDs (no fuzzy matching)
+        script: |
+          set -euo pipefail
+          mkdir -p "$CM_BUILD_DIR/aoc-input"
+          gdown --id "$AOC_BASE_FILE_ID" --output "$CM_BUILD_DIR/aoc-input/AOC-Base.nsp"
+          gdown --id "$AOC_UPDATE_FILE_ID" --output "$CM_BUILD_DIR/aoc-input/AOC-Update-v327680.nsp"
+          test -s "$CM_BUILD_DIR/aoc-input/AOC-Base.nsp"
+          test -s "$CM_BUILD_DIR/aoc-input/AOC-Update-v327680.nsp"
+          file "$CM_BUILD_DIR/aoc-input/AOC-Base.nsp" "$CM_BUILD_DIR/aoc-input/AOC-Update-v327680.nsp"
+          ls -lh "$CM_BUILD_DIR/aoc-input"
+          echo "Runner disk after download:"
+          df -h "$CM_BUILD_DIR"
+
+      - name: Build AOC iOS IPA with source profile and No-BC ASTC 4x4
+        script: |
+          set -euo pipefail
+          KEY_FILE="$CM_BUILD_DIR/aoc-keys/prod.keys"
+          IPA="$CM_BUILD_DIR/build/ios/AOC-NoBC-ASTC4x4.ipa"
+          cleanup_keys() {
+            rm -f "$KEY_FILE"
+          }
+          trap cleanup_keys EXIT
+
+          if [ -z "${AOC_PROD_KEYS_FILE_ID:-}" ]; then
+            echo "Missing secure variable AOC_PROD_KEYS_FILE_ID in CodeMagic group nxnative-aoc-private."
+            exit 1
+          fi
+
+          gdown --id "$AOC_PROD_KEYS_FILE_ID" --output "$KEY_FILE"
+          test -s "$KEY_FILE"
+          chmod 600 "$KEY_FILE"
+
+          BASE_BYTES=$(stat -f%z "$CM_BUILD_DIR/aoc-input/AOC-Base.nsp")
+          UPDATE_BYTES=$(stat -f%z "$CM_BUILD_DIR/aoc-input/AOC-Update-v327680.nsp")
+          INPUT_BYTES=$((BASE_BYTES + UPDATE_BYTES))
+          FREE_BYTES=$(df -Pk "$CM_BUILD_DIR" | awk 'NR==2 {print $4 * 1024}')
+          REQUIRED_BYTES=$((2 * INPUT_BYTES + 10 * 1024 * 1024 * 1024))
+          echo "Input package bytes: $INPUT_BYTES"
+          echo "Free bytes before extraction: $FREE_BYTES"
+          echo "Conservative free-space target (2x inputs + 10 GiB): $REQUIRED_BYTES"
+          if [ "$FREE_BYTES" -lt "$REQUIRED_BYTES" ]; then
+            echo "Insufficient runner storage for a safe first build; stopping before extraction."
+            df -h "$CM_BUILD_DIR"
+            exit 1
+          fi
+
+          export DM_NO_BC_ASTC=all
+          export DM_CLEAN_INPUT_PACKAGES=1
+          python3 scripts/build_ipa_from_nsp.py "$CM_BUILD_DIR/aoc-input" \
+            --keys "$KEY_FILE" \
+            --title-id "$GAME_TITLE_ID" \
+            --package "$GAME_PACKAGE" \
+            --platform ios \
+            --out "$IPA"
+
+          test -s "$IPA"
+          echo "Runner disk after build (downloaded NSPs are removed by DM_CLEAN_INPUT_PACKAGES=1):"
+          df -h "$CM_BUILD_DIR"
+
+      - name: Verify IPA and split ZIP-compatible artifact into exactly four parts
+        script: |
+          set -euo pipefail
+          IPA="$CM_BUILD_DIR/build/ios/AOC-NoBC-ASTC4x4.ipa"
+          OUT="$CM_BUILD_DIR/build/ios/AOC-NoBC-ASTC4x4.zip"
+          test -s "$IPA"
+
+          python3 - "$IPA" "$OUT" <<'PY'
+          import hashlib, plistlib, sys, zipfile
+          from pathlib import Path
+
+          ipa = Path(sys.argv[1])
+          prefix = Path(sys.argv[2])
+          expected_bundle = "org.nxnative.01002b00111a2000"
+
+          with zipfile.ZipFile(ipa) as z:
+              bad = z.testzip()
+              if bad:
+                  raise SystemExit(f"IPA ZIP validation failed: {bad}")
+              plist_paths = [n for n in z.namelist()
+                             if n.startswith("Payload/") and n.endswith(".app/Info.plist")]
+              if len(plist_paths) != 1:
+                  raise SystemExit(f"Expected one Payload app Info.plist, found {len(plist_paths)}")
+              info = plistlib.loads(z.read(plist_paths[0]))
+              actual = info.get("CFBundleIdentifier")
+              if actual != expected_bundle:
+                  raise SystemExit(f"Bundle ID mismatch: {actual!r} != {expected_bundle!r}")
+
+          total = ipa.stat().st_size
+          chunk = (total + 3) // 4
+          digest = hashlib.sha256()
+          remaining = total
+          parts = []
+          with ipa.open("rb") as src:
+              for index in range(1, 5):
+                  part = Path(f"{prefix}.part{index:02d}")
+                  limit = min(chunk, remaining)
+                  written = 0
+                  with part.open("wb") as dst:
+                      while written < limit:
+                          data = src.read(min(8 * 1024 * 1024, limit - written))
+                          if not data:
+                              raise SystemExit("Unexpected EOF while splitting IPA")
+                          dst.write(data)
+                          digest.update(data)
+                          written += len(data)
+                  if written == 0:
+                      raise SystemExit(f"Empty split part: {part.name}")
+                  parts.append(part)
+                  remaining -= written
+
+          if remaining != 0 or src.tell() != total:
+              raise SystemExit("Four-part split did not consume the complete IPA")
+
+          with Path(f"{prefix}-SHA256SUMS.txt").open("w") as f:
+              f.write(f"{digest.hexdigest()}  AOC-NoBC-ASTC4x4.ipa (reassembled)\n")
+              for p in parts:
+                  h = hashlib.sha256(p.read_bytes()).hexdigest()
+                  f.write(f"{h}  {p.name}\n")
+
+          Path(f"{prefix}-REASSEMBLE.txt").write_text(
+              "The four parts are byte ranges of the original IPA (an IPA is ZIP-compatible).\n"
+              "Download all four parts into one folder, then run:\n\n"
+              "cat AOC-NoBC-ASTC4x4.zip.part01 AOC-NoBC-ASTC4x4.zip.part02 "
+              "AOC-NoBC-ASTC4x4.zip.part03 AOC-NoBC-ASTC4x4.zip.part04 "
+              "> AOC-NoBC-ASTC4x4.ipa\n\n"
+              "Verify the result with: shasum -a 256 AOC-NoBC-ASTC4x4.ipa\n"
+              "The IPA is the installable output; do not unzip it before sideloading.\n"
+          )
+          ipa.unlink()
+          print(f"PASS: Bundle ID {expected_bundle}")
+          print(f"PASS: original IPA ZIP integrity")
+          print(f"PASS: split into exactly four parts ({total} bytes total)")
+          for p in parts:
+              print(f"{p.name}: {p.stat().st_size} bytes")
+          PY
+          test "$(find "$CM_BUILD_DIR/build/ios" -maxdepth 1 -name 'AOC-NoBC-ASTC4x4.zip.part0*' | wc -l | tr -d ' ')" = "4"
+          ls -lh "$CM_BUILD_DIR/build/ios"
+
+    artifacts:
+      - build/ios/AOC-NoBC-ASTC4x4.zip.part*
+      - build/ios/AOC-NoBC-ASTC4x4.zip-SHA256SUMS.txt
+      - build/ios/AOC-NoBC-ASTC4x4.zip-REASSEMBLE.txt
+      - /tmp/xcodebuild_logs/*.log
