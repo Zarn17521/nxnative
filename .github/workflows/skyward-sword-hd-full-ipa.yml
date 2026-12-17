@@ -1,4 +1,4 @@
-name: Skyward Sword HD No-BC 2x IPA
+name: Skyward Sword HD Base No-BC IPA (Myanmar translation not applied)
 
 on:
   workflow_dispatch:
@@ -8,7 +8,7 @@ permissions:
 
 jobs:
   build-sshd-ipa:
-    name: Build Skyward Sword HD 1.0.1 (1x / 2x)
+    name: Build base Skyward Sword HD 1.0.1 IPA (1x / 2x)
     runs-on: xcode-27
     timeout-minutes: 360
     env:
@@ -38,7 +38,7 @@ jobs:
           test -n "$BASE_URL" || { echo "::error::Missing SSHD_BASE_URL"; exit 1; }
           test -n "$UPDATE_URL" || { echo "::error::Missing SSHD_UPDATE_URL"; exit 1; }
           test -n "$KEYS_URL" || { echo "::error::Missing SSHD_KEYS_URL (or BOTW_KEYS_URL fallback)"; exit 1; }
-          test "$GITHUB_REF_NAME" = no-bc || { echo "::error::Select the no-bc branch"; exit 1; }
+          test "$GITHUB_REF_NAME" = SSHD_MMSub_Translation || { echo "::error::Run this baseline IPA workflow from SSHD_MMSub_Translation"; exit 1; }
           test -f "dm/games/$GAME/game.tsv"
           grep -q '5441af3c89f97e1d25a8ccf14c742bf8' "dm/games/$GAME/game.tsv"
           grep -q 'SKYWARD_RES' dm/tools/patch_nso.py
