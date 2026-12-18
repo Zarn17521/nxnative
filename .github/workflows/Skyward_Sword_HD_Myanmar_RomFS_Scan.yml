@@ -837,6 +837,32 @@ jobs:
                             "direct_and_nested_rfnt_feasibility_recomputed": True}))
           PY
 
+      - name: Reclaim temporary source RomFS space before IPA packaging
+        if: ${{ inputs.probe_only != true && github.event_name == 'workflow_dispatch' && (inputs.build_ipa == true || inputs.build_diagnostic_ipa == true) }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -s "$RUNNER_TEMP/private-phase4/RomFS.img"
+          echo "Disk space before cleanup:"
+          df -h "$RUNNER_TEMP"
+          # The source RomFS image has already been consumed by localization,
+          # font audits and Phase 4 validation. The IPA builder uses the NSP
+          # and the localized override, so this duplicate temporary image is
+          # no longer needed and can be safely removed.
+          rm -f "$RUNNER_TEMP/extracted/RomFS.img"
+          brew cleanup -s || true
+          source "$RUNNER_TEMP/venv/bin/activate"
+          python -m pip cache purge || true
+          echo "Disk space after cleanup:"
+          df -h "$RUNNER_TEMP"
+          python3 - <<'PY'
+          import shutil, os
+          free = shutil.disk_usage(os.environ["RUNNER_TEMP"]).free
+          print(f"FREE_SPACE_BEFORE_IPA_GIB={free / (1024**3):.2f}")
+          if free < 5 * 1024**3:
+              raise SystemExit("Less than 5 GiB remains before IPA packaging after safe cleanup")
+          PY
+
       - name: Build and verify private Myanmar IPA
         id: build_ipa
         if: ${{ inputs.probe_only != true && github.event_name == 'workflow_dispatch' && (inputs.build_ipa == true || inputs.build_diagnostic_ipa == true) }}
