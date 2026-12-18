@@ -29,7 +29,8 @@ workflows:
       - name: Install workflow runner dependencies
         script: |
           set -euo pipefail
-          python3 -m pip install --user PyYAML
+          python3 -m venv "$CM_BUILD_DIR/.cm-venv"
+          "$CM_BUILD_DIR/.cm-venv/bin/pip" install PyYAML
           brew list --versions xcodegen >/dev/null 2>&1 || brew install xcodegen
           brew list --versions zstd >/dev/null 2>&1 || brew install zstd
           brew list --versions glslang >/dev/null 2>&1 || brew install glslang
@@ -37,7 +38,7 @@ workflows:
       - name: Run the existing private localization and IPA pipeline
         script: |
           set -euo pipefail
-          python3 scripts/codemagic_run_skyward_workflow.py
+          "$CM_BUILD_DIR/.cm-venv/bin/python" scripts/codemagic_run_skyward_workflow.py
     artifacts:
       - codemagic-artifacts/**/*.ipa
       - codemagic-artifacts/**/*.json
