@@ -20,7 +20,6 @@ env.update({
     "GAME": "01002DA013484000",
     "BASE_URL": os.environ.get("SSHD_BASE_URL", ""),
     "KEYS_URL": os.environ.get("SSHD_KEYS_URL", ""),
-    "GDRIVE_SERVICE_ACCOUNT_JSON": os.environ.get("GDRIVE_SERVICE_ACCOUNT_JSON", ""),
     "RUNNER_TEMP": str(tmp),
     "GITHUB_WORKSPACE": str(ROOT),
     "GITHUB_REF": "refs/heads/SSHD_MMSub_Translation",
@@ -32,7 +31,7 @@ env.update({
     "PROBE_ONLY": "false",
     "DIAGNOSTIC_IPA": "false",
 })
-for secret in ("BASE_URL", "KEYS_URL", "GDRIVE_SERVICE_ACCOUNT_JSON"):
+for secret in ("BASE_URL", "KEYS_URL"):
     if not env.get(secret):
         raise SystemExit("Missing CodeMagic secret for " + secret)
 
@@ -79,8 +78,20 @@ for n, step in enumerate(job.get("steps", []), 1):
             env[k] = "false"
         elif isinstance(v, str) and "${{" not in v:
             env[k] = v
-    result = subprocess.run(["/bin/bash", "-e", "-o", "pipefail", "-c", command],
-                            cwd=ROOT, env=env)
+    if name == "Download private NSP and keys from Drive":
+        download_script = """set -euo pipefail
+mkdir -p "$RUNNER_TEMP/input" "$RUNNER_TEMP/keys"
+"$CM_BUILD_DIR/.cm-venv/bin/python" -m pip install gdown
+gdown --fuzzy "$BASE_URL" -O "$RUNNER_TEMP/input/base.nsp"
+gdown --fuzzy "$KEYS_URL" -O "$RUNNER_TEMP/keys/prod.keys"
+test -s "$RUNNER_TEMP/input/base.nsp"
+test -s "$RUNNER_TEMP/keys/prod.keys"
+"""
+        result = subprocess.run(["/bin/bash", "-e", "-o", "pipefail", "-c", download_script],
+                                cwd=ROOT, env=env)
+    else:
+        result = subprocess.run(["/bin/bash", "-e", "-o", "pipefail", "-c", command],
+                                cwd=ROOT, env=env)
     if result.returncode:
         raise SystemExit(result.returncode)
     step_id = step.get("id")
