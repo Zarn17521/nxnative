@@ -1,4 +1,4 @@
-name: Skyward Sword HD Myanmar RomFS Scan
+name: Skyward Sword HD Myanmar Zawgyi - GitHub Actions
 
 on:
   workflow_dispatch:
