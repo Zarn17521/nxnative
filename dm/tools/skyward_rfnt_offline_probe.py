@@ -10,10 +10,7 @@ sys.path.insert(0, str(HERE))
 from skyward_rfnt_myanmar_coverage import inspect_font
 from skyward_rfnt_synthetic_writer_probe import decode_i4_tiles
 
-PUA_START, PUA_END = 0xE000, 0xE239
-EXPECTED_PUA_COUNT = PUA_END - PUA_START + 1
 EXPECTED_FONTS = 8  # 3 direct locale fonts + 5 archive-local fonts, including 2 diagnostic aliases
-PREVIEW_CODEPOINTS = {PUA_START, 0xE11C, PUA_END}
 
 
 def sections(data):
@@ -72,7 +69,7 @@ def decode_sheet(blob, width, height):
     return pixels
 
 
-def probe(path, romfs_path, preview_dir):
+def probe(path, romfs_path, preview_dir, pua_start, pua_end, zero_advance):
     data = path.read_bytes()
     meta = inspect_font(data, romfs_path)
     a = meta["glyph_atlas"]
@@ -95,7 +92,7 @@ def probe(path, romfs_path, preview_dir):
     results = []
     failures = []
     seen_glyphs = set()
-    for cp in range(PUA_START, PUA_END + 1):
+    for cp in range(pua_start, pua_end + 1):
         glyph = pua.get(cp)
         expected = base + cp - PUA_START if base is not None else None
         cmap_ok = glyph is not None and glyph == expected
@@ -106,7 +103,7 @@ def probe(path, romfs_path, preview_dir):
             seen_glyphs.add(glyph)
             try:
                 metric = cwdh_metric(data, glyph)
-                metric_ok = metric["glyph_width"] > 0 and metric["char_width"] > 0
+                expected_zero = cp in zero_advance\n                metric_ok = metric["glyph_width"] > 0 and (metric["char_width"] == 0 if expected_zero else metric["char_width"] > 0)
             except Exception as exc:
                 metric = {"error": f"{type(exc).__name__}: {exc}"}
             si, local = divmod(glyph, per_sheet)
@@ -121,7 +118,7 @@ def probe(path, romfs_path, preview_dir):
                 vals = [sheets[si][y][x] for y in range(y0, y1) for x in range(x0, x1)]
                 nz, maximum = sum(v > 0 for v in vals), max(vals, default=0)
                 ink_ok = nz > 0
-                if cp in PREVIEW_CODEPOINTS:
+                if cp in {pua_start, (pua_start + pua_end) // 2, pua_end}:
                     name = f"{path.stem}_U+{cp:04X}.png"
                     image = Image.new("L", (cw, ch))
                     image.putdata([v*17 for v in vals])
@@ -138,10 +135,10 @@ def probe(path, romfs_path, preview_dir):
                         "tglp_in_bounds": bounds_ok, "has_ink": ink_ok,
                         "preview": pixel_info})
     summary = {
-        "expected_pua_count": EXPECTED_PUA_COUNT,
-        "mapped_pua_count": sum(1 for cp in range(PUA_START, PUA_END + 1) if cp in pua),
+        "expected_pua_count": pua_end - pua_start + 1,
+        "mapped_pua_count": sum(1 for cp in range(pua_start, pua_end + 1) if cp in pua),
         "unique_glyph_indices": len(seen_glyphs),
-        "duplicate_glyph_indices": len(seen_glyphs) != EXPECTED_PUA_COUNT,
+        "duplicate_glyph_indices": len(seen_glyphs) != (pua_end - pua_start + 1),
         "cmap_pass_count": sum(x["cmap_match"] for x in results),
         "cwdh_pass_count": sum(x["cwdh_valid"] for x in results),
         "tglp_bounds_pass_count": sum(x["tglp_in_bounds"] for x in results),
@@ -175,7 +172,7 @@ def main():
             if not path.is_absolute():
                 path = args.font_set_dir / path
             try:
-                item = probe(path, source, previews)
+                item = probe(path, source, previews, pua_start, pua_end, zero_advance)
             except Exception as exc:
                 item = {"font_file": path.name, "romfs_path": source, "status": "FAIL",
                         "error": f"{type(exc).__name__}: {exc}"}
@@ -185,13 +182,13 @@ def main():
     except Exception as exc:
         errors.append({"error": f"{type(exc).__name__}: {exc}"})
         passed = False
-    report = {"schema_version": 1, "probe_range": "U+E000..U+E239",
+    report = {"schema_version": 1, "probe_range": f"U+{pua_start:04X}..U+{pua_end:04X}",
               "expected_font_count": EXPECTED_FONTS, "font_count": len(fonts),
-              "expected_checks_per_font": EXPECTED_PUA_COUNT,
+              "expected_checks_per_font": pua_end - pua_start + 1,
               "probe_count": sum(len(x.get("probes", [])) for x in fonts),
               "overall_status": "PASS" if passed and len(fonts) == EXPECTED_FONTS else "FAIL",
               "fonts": fonts, "errors": errors, "private_font_bytes_exported": False,
-              "note": "Exhaustive offline checks for every PUA glyph: CMAP sequence, unique glyph index, CWDH metrics, TGLP bounds, and non-zero I4 pixels. Runtime font selection/rendering remains unverified."}
+              "note": "Exhaustive offline checks for every codepoint PUA glyph: CMAP sequence, unique glyph index, zero/positive CWDH advances as mapped, TGLP bounds, and non-zero I4 pixels. Runtime font selection/rendering remains unverified."}
     target = args.output_dir / "rfnt_offline_probe_report.json"
     target.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     print(json.dumps({"overall_status": report["overall_status"], "font_count": len(fonts),
