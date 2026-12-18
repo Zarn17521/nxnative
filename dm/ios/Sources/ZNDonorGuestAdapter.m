@@ -9,6 +9,7 @@
 
 extern void *dm_guest_donor_attach(int fd, size_t size);
 extern int dm_guest_donor_detach(void);
+extern int dm_guest_donor_telemetry(uint64_t *mappedBytes, uint64_t *dirtyBytes);
 
 @protocol ZNNxDonorGuestBridge
 - (void)openDonorSessionForGuestBundleID:(NSString *)guestBundleID
@@ -38,6 +39,45 @@ static void *gZNDonorMapping;
 static size_t gZNDonorMappingSize;
 static NSString *gZNDonorSessionToken;
 static NSString *gZNDonorRegionID;
+static dispatch_source_t gZNDonorTelemetryTimer;
+
+static void ZNStartDonorTelemetryWriter(NSString *groupID) {
+    if (!groupID.length) return;
+    @synchronized ([NSProcessInfo processInfo]) {
+        if (gZNDonorTelemetryTimer) return;
+        dispatch_source_t timer = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0,
+                                                           dispatch_get_global_queue(QOS_CLASS_UTILITY, 0));
+        gZNDonorTelemetryTimer = timer;
+        dispatch_source_set_timer(timer, dispatch_time(DISPATCH_TIME_NOW, 2 * NSEC_PER_SEC),
+                                  10 * NSEC_PER_SEC, NSEC_PER_SEC);
+        dispatch_source_set_event_handler(timer, ^{
+            @autoreleasepool {
+                uint64_t mappedBytes = 0, dirtyBytes = 0;
+                int valid = dm_guest_donor_telemetry(&mappedBytes, &dirtyBytes);
+                NSURL *root = [NSFileManager.defaultManager
+                    containerURLForSecurityApplicationGroupIdentifier:groupID];
+                if (!root) return;
+                NSURL *directory = [root URLByAppendingPathComponent:@"Library/StrataDiagnostics"
+                                                         isDirectory:YES];
+                if (![NSFileManager.defaultManager createDirectoryAtURL:directory
+                                             withIntermediateDirectories:YES attributes:nil error:nil]) return;
+                NSDictionary *report = @{
+                    @"schemaVersion": @1,
+                    @"sampledAt": @(NSDate.date.timeIntervalSince1970),
+                    @"telemetryValid": @(valid == 1),
+                    @"mappedBytes": @(mappedBytes),
+                    @"dirtyBytes": @(dirtyBytes),
+                    @"measurement": @"mincore modified pages within the Donor-backed guest heap window; not allocator live-bytes"
+                };
+                NSData *data = [NSJSONSerialization dataWithJSONObject:report
+                                                               options:NSJSONWritingPrettyPrinted error:nil];
+                if (data) [data writeToURL:[directory URLByAppendingPathComponent:@"donor-guest-memory.json"]
+                                   options:NSDataWritingAtomic error:nil];
+            }
+        });
+        dispatch_resume(timer);
+    }
+}
 
 static BOOL ZNWait(dispatch_semaphore_t semaphore, NSTimeInterval seconds) {
     return dispatch_semaphore_wait(semaphore,
@@ -355,6 +395,7 @@ int ZNNxDonorGuestAdapterRequestBacking(size_t requestedHeapBytes) {
     }
     NSLog(@"[ZN Donor] On-demand heap backing attached: %@ MiB for first SetHeapSize request %@ bytes at %p.",
           @(regionBytes / MiB), @(requestedHeapBytes), mapping);
+    ZNStartDonorTelemetryWriter(groupID);
     ZNDonorRequestFinished();
     return 1;
     }
