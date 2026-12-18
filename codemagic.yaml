@@ -1,0 +1,44 @@
+workflows:
+  skyward-sword-hd-myanmar-ipa:
+    name: Skyward Sword HD Myanmar Zawgyi IPA (Mac)
+    max_build_duration: 360
+    instance_type: mac_mini_m2
+    environment:
+      xcode: "27.2"
+      groups:
+        - sshd-private
+    triggering:
+      events:
+        - push
+      branch_patterns:
+        - pattern: SSHD_MMSub_Translation
+          include: true
+          source: true
+    scripts:
+      - name: Verify Xcode and Metal toolchain
+        script: |
+          set -euo pipefail
+          xcodebuild -version
+          METAL_VERSION="$(xcrun metal --version 2>&1)"
+          printf '%s\n' "$METAL_VERSION"
+          if ! printf '%s' "$METAL_VERSION" | grep -Fq '32023.922'; then
+            echo "Required Metal compiler 32023.922 is unavailable; stopping before IPA build."
+            exit 1
+          fi
+          echo "Required Xcode/Metal preflight: PASS"
+      - name: Install workflow runner dependencies
+        script: |
+          set -euo pipefail
+          python3 -m pip install --user PyYAML
+          brew list --versions xcodegen >/dev/null 2>&1 || brew install xcodegen
+          brew list --versions zstd >/dev/null 2>&1 || brew install zstd
+          brew list --versions glslang >/dev/null 2>&1 || brew install glslang
+          brew list --versions python@3.13 >/dev/null 2>&1 || brew install python@3.13
+      - name: Run the existing private localization and IPA pipeline
+        script: |
+          set -euo pipefail
+          python3 scripts/codemagic_run_skyward_workflow.py
+    artifacts:
+      - codemagic-artifacts/**/*.ipa
+      - codemagic-artifacts/**/*.json
+      - codemagic-artifacts/**/*.md
