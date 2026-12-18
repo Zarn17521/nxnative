@@ -802,7 +802,7 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
-      - name: Estimate Myanmar grapheme-cluster glyph demand
+      - name: Measure per-codepoint Zawgyi glyph demand
         if: ${{ inputs.probe_only != true }}
         shell: bash
         run: |
@@ -1043,7 +1043,6 @@ jobs:
             ${{ runner.temp }}/skyward-myanmar-pua-map-report.json
             ${{ runner.temp }}/skyward-myanmar-pua-audit.json
             ${{ runner.temp }}/skyward-archive-rfnt-atlas-slots.json
-            ${{ runner.temp }}/skyward-myanmar-glyph-demand.json
           if-no-files-found: error
           retention-days: 7
 
