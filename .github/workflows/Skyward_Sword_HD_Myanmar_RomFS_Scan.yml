@@ -635,13 +635,13 @@ jobs:
               pua_sections = [
                   row for row in meta.get("cmap_sections", [])
                   if row.get("code_begin") == "U+E000"
-                  and row.get("code_end") == f"U+{0xE000 + font_set['pua_cluster_count'] - 1:04X}"
+                  and row.get("code_end") == f"U+{0xE000 + font_set['codepoint_glyph_count'] - 1:04X}"
               ]
               pua_count = sum(row.get("entry_count", 0) for row in pua_sections)
-              if pua_count != font_set["pua_cluster_count"]:
+              if pua_count != font_set["codepoint_glyph_count"]:
                   raise SystemExit(f"PUA CMAP read-back mismatch: {source_file}")
               pua_mappings = meta.get("pua_mappings", [])
-              expected_pua = [f"U+{0xE000 + i:04X}" for i in range(font_set["pua_cluster_count"])]
+              expected_pua = [f"U+{0xE000 + i:04X}" for i in range(font_set["codepoint_glyph_count"])]
               actual_pua = [row.get("codepoint") for row in pua_mappings]
               glyph_indices = [row.get("glyph_index") for row in pua_mappings]
               if actual_pua != expected_pua:
@@ -679,7 +679,7 @@ jobs:
               "romfs_entry_count": image.count,
               "translated_msbt_files": apply_report["translated_msbt_count"],
               "expanded_rfnt_files": apply_report["replaced_rfnt_count"],
-              "pua_cluster_count": font_set["pua_cluster_count"],
+              "codepoint_glyph_count": font_set["codepoint_glyph_count"],
               "fonts": fonts,
               "private_output_only": True,
               "note": "All direct and nested localized RFNTs were read back from the rebuilt RomFS. Structural read-back does not prove in-game PUA rendering."
