@@ -92,10 +92,11 @@ jobs:
           fi
           xcodebuild -version
           echo "Selected developer directory: $(xcode-select -p)"
-          METAL_VERSION="$(xcrun metal --version 2>&1)"
+          METAL_VERSION="$(xcrun -sdk macosx metal --version 2>&1)"
           printf '%s\n' "$METAL_VERSION"
           if ! printf '%s' "$METAL_VERSION" | grep -Fq '32023.922'; then
             echo "Required Metal compiler 32023.922 is not selected; stopping before IPA build."
+            xcodebuild -showComponent MetalToolchain || true
             exit 1
           fi
           echo "Required Metal compiler version check: PASS"
@@ -1002,15 +1003,16 @@ jobs:
           echo "PRIVATE_MYANMAR_IPA_BUILD_AND_VERIFY=PASS"
           echo "built=true" >> "$GITHUB_OUTPUT"
 
-      - name: Do not publish verified release Myanmar IPA from this public repository
-        if: ${{ steps.build_ipa.outputs.built == 'true' && steps.build_ipa.outputs.diagnostic != 'true' }}
-        shell: bash
-        run: echo "IPA retained only in the ephemeral runner; no public artifact upload."
-
-      - name: Do not publish diagnostic Myanmar IPA from this public repository
-        if: ${{ steps.build_ipa.outputs.built == 'true' && steps.build_ipa.outputs.diagnostic == 'true' }}
-        shell: bash
-        run: echo "Diagnostic IPA retained only in the ephemeral runner; no public artifact upload."
+      - name: Upload private Myanmar IPA artifact
+        if: ${{ steps.build_ipa.outputs.built == 'true' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: Skyward-Sword-HD-Myanmar-Zawgyi-IPA
+          path: |
+            ${{ runner.temp }}/private-ipa/TheLegendOfZeldaSkywardSwordHd.ipa
+            ${{ runner.temp }}/skyward-myanmar-ipa-build-report.json
+          if-no-files-found: error
+          retention-days: 7
 
       - name: Record IPA build as intentionally skipped
         if: ${{ always() && inputs.probe_only != true && steps.build_ipa.outputs.built != 'true' }}
