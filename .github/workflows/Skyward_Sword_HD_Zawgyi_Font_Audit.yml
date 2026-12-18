@@ -2,6 +2,11 @@ name: Skyward Sword HD Zawgyi Font Metrics Audit
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - SSHD_MMSub_Translation
+    paths:
+      - .github/workflows/Skyward_Sword_HD_Zawgyi_Font_Audit.yml
 
 permissions:
   contents: read
