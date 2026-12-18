@@ -42,6 +42,9 @@ on:
       - dm/tools/skyward_myanmar_build_font_set.py
       - dm/tools/skyward_u8_rebuild.py
       - dm/tools/skyward_myanmar_glyph_demand.py
+      - dm/tools/skyward_myanmar_rebuild_batch.py
+      - dm/tools/skyward_myanmar_rebuild_msbt.py
+      - dm/tools/skyward_myanmar_zawgyi_glyph_builder.py
       - dm/tools/skyward_myanmar_build_draft.py
       - docs/skyward-sword-hd-myanmar-unicode/**/*.json
       - dm/tools/skyward_arc_scan.py
