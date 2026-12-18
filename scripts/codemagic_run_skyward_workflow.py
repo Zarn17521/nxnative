@@ -18,8 +18,8 @@ artifacts.mkdir(exist_ok=True)
 env = os.environ.copy()
 env.update({
     "GAME": "01002DA013484000",
-    "BASE_URL": os.environ.get("SSHD_BASE_URL", ""),
-    "KEYS_URL": os.environ.get("SSHD_KEYS_URL", ""),
+    "BASE_URL": "https://drive.google.com/uc?id=1i6Yk3UVE59uqhZgAFSBZwte6fakC9cgl",
+    "KEYS_URL": "https://drive.google.com/uc?id=1GS873X74-d__0JdCdIC3Nt0Lf1t1yeQr",
     "RUNNER_TEMP": str(tmp),
     "GITHUB_WORKSPACE": str(ROOT),
     "GITHUB_REF": "refs/heads/SSHD_MMSub_Translation",
@@ -82,8 +82,8 @@ for n, step in enumerate(job.get("steps", []), 1):
         download_script = """set -euo pipefail
 mkdir -p "$RUNNER_TEMP/input" "$RUNNER_TEMP/keys"
 "$CM_BUILD_DIR/.cm-venv/bin/python" -m pip install gdown
-gdown --fuzzy "$BASE_URL" -O "$RUNNER_TEMP/input/base.nsp"
-gdown --fuzzy "$KEYS_URL" -O "$RUNNER_TEMP/keys/prod.keys"
+"$CM_BUILD_DIR/.cm-venv/bin/gdown" "$BASE_URL" -O "$RUNNER_TEMP/input/base.nsp"
+"$CM_BUILD_DIR/.cm-venv/bin/gdown" "$KEYS_URL" -O "$RUNNER_TEMP/keys/prod.keys"
 test -s "$RUNNER_TEMP/input/base.nsp"
 test -s "$RUNNER_TEMP/keys/prod.keys"
 """
