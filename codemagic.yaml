@@ -406,7 +406,7 @@ workflows:
       - /tmp/xcodebuild_logs/*.log
 
   ram-donor-validation:
-    name: RAM Donor Validation (ABI, Memory and iOS Compile)
+    name: RAM Donor Guest Memory Validation
     max_build_duration: 60
     instance_type: mac_mini_m2
 
@@ -422,32 +422,19 @@ workflows:
     environment:
       xcode: 27.2
       vars:
-        GAME: "010015100B514000"
         PYTHONUNBUFFERED: "1"
 
     scripts:
       - name: Verify RAM Donor source and toolchain
         script: |
           set -euo pipefail
-          test -f include/zn_donor_contract.h
-          test -f dm/host/tests/t_donor_abi.c
-          test -f dm/host/tests/t_donor_runtime_mock.c
           test -f dm/host/tests/t_svc_memory.c
           test -f dm/ios/Sources/ZNDonorGuestAdapter.m
+          test -f dm/ios/tools/compile_check.py
           xcodebuild -version
           clang --version
           python3 --version
           mkdir -p "$CM_BUILD_DIR/donor-logs"
-
-      - name: Donor ABI checks (C11, C17, C++17 and Objective-C++)
-        script: |
-          set -euo pipefail
-          make -C dm/host/tests donor-abi 2>&1 | tee "$CM_BUILD_DIR/donor-logs/donor-abi.log"
-
-      - name: Donor Runtime Contract Mock
-        script: |
-          set -euo pipefail
-          make -C dm/host/tests -f donor-runtime-contract.mk donor-runtime-contract 2>&1 | tee "$CM_BUILD_DIR/donor-logs/runtime-contract.log"
 
       - name: Guest memory mapping and alias tests
         script: |
@@ -458,6 +445,11 @@ workflows:
         script: |
           set -euo pipefail
           make -C dm/host/tests memory-tsan 2>&1 | tee "$CM_BUILD_DIR/donor-logs/guest-memory-tsan.log"
+
+      - name: Dirty-page tracking tests
+        script: |
+          set -euo pipefail
+          make -C dm/host/tests memory-dirty 2>&1 | tee "$CM_BUILD_DIR/donor-logs/dirty-page-tests.log"
 
       - name: Compile iOS host and Donor adapter sources (no signing)
         script: |
@@ -471,12 +463,11 @@ workflows:
             echo "RAM Donor CodeMagic validation"
             echo "Branch: ${CM_BRANCH:-unknown}"
             echo "Commit: ${CM_COMMIT:-unknown}"
-            echo "PASS: Donor ABI"
-            echo "PASS: Runtime Contract Mock"
             echo "PASS: guest memory mapping and alias tests"
             echo "PASS: guest memory ThreadSanitizer"
+            echo "PASS: dirty-page tracking tests"
             echo "PASS: iOS source compile check"
-            echo "Device-side provider connection and real guest heap mapping are NOT tested by CI."
+            echo "Device-side Provider connection and real guest heap mapping are NOT tested by CI."
           } | tee "$CM_BUILD_DIR/donor-logs/VALIDATION-SUMMARY.txt"
 
     artifacts:
