@@ -290,6 +290,9 @@ int ZNNxDonorGuestAdapterRequestBacking(size_t requestedHeapBytes) {
     ZNWriteAdapterDiagnostic(groupID, gZNDonorGuestBundleID, @"REGION_REQUESTING", nil,
                              requestedHeapBytes, 0);
     if (!connection || !sessionToken.length || !groupID.length) {
+        ZNWriteAdapterDiagnostic(groupID, gZNDonorGuestBundleID, @"REGION_REQUEST_SKIPPED",
+                                 @"Provider session, connection, or App Group is unavailable.",
+                                 requestedHeapBytes, 0);
         NSLog(@"[ZN Donor] On-demand request skipped: Provider capacity %@ bytes; first guest heap request %@ bytes.",
               @(maximumBytes), @(requestedHeapBytes));
         ZNDonorCloseFailedSession(connection, sessionToken);
@@ -458,7 +461,9 @@ int ZNNxDonorGuestAdapterRequestBacking(size_t requestedHeapBytes) {
     }
     NSLog(@"[ZN Donor] On-demand heap backing attached: %@ MiB for first SetHeapSize request %@ bytes at %p.",
           @(regionBytes / MiB), @(requestedHeapBytes), mapping);
-    ZNWriteAdapterDiagnostic(groupID, gZNDonorGuestBundleID, @"HEAP_BACKING_MAPPED", nil,
+    ZNWriteAdapterDiagnostic(groupID, gZNDonorGuestBundleID,
+                             mapAccepted ? @"HEAP_BACKING_MAPPED" : @"HEAP_BACKING_ATTACHED_ACK_UNCONFIRMED",
+                             mapAccepted ? nil : (mapError ?: @"Provider map acknowledgement was not confirmed; the live mapping was retained for safety."),
                              requestedHeapBytes, regionBytes);
     ZNStartDonorTelemetryWriter(groupID, gZNDonorGuestBundleID);
     ZNDonorRequestFinished();
