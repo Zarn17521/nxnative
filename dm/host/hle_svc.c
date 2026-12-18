@@ -112,15 +112,33 @@ static void guest_file_punch(uintptr_t lo, uintptr_t hi) {
 // it needs the room (0 GB allocated after 30 minutes of Zelda), so there this is what the files hold in effect; the iPad wrote 4 GB out within 10 s of the game touching them.
 // mincore costs about 20 ms a gigabyte of address space on an M4 Mac, touched or not (259 ms for 12.5 GB), so only what the game has opened is asked: the block up to the largest heap
 // so far, the stack region and the alias region up to its high-water mark; the rest of vec reads 0. vec: one byte per host page of the block. -1 when mincore fails
+// Donor dirty bytes are a page-level estimate inside the Donor-backed window, not allocator usage.
+static _Atomic uint64_t g_donor_dirty_bytes;
+static _Atomic int g_donor_dirty_valid;
+
 static double guest_file_dirty(char *vec, size_t pg) {
-    size_t np = g_reserve / pg, all = 0;
-    struct { uint8_t *a; size_t n; } r[3] = {{g_as, (size_t)(g_heap - g_as) + g_heap_seen}, {g_stack, g_stack_cap}, {g_alias, (size_t)atomic_load(&g_alias_hw)}};
+    size_t np = g_reserve / pg, all = 0, donorDirtyPages = 0;
+    int donorFD = atomic_load(&g_donor_heap_fd);
+    size_t donorSize = atomic_load(&g_donor_heap_size);
+    uintptr_t donorStart = (uintptr_t)g_heap;
     memset(vec, 0, np);
+    struct { uint8_t *a; size_t n; } r[3] = {{g_as, (size_t)(g_heap - g_as) + g_heap_seen}, {g_stack, g_stack_cap}, {g_alias, (size_t)atomic_load(&g_alias_hw)}};
     for (int i = 0; i < 3; i++) {
         size_t lo = (size_t)(r[i].a - g_as) / pg, hi = ((size_t)(r[i].a - g_as) + r[i].n + pg - 1) / pg; if (hi > np) hi = np;
-        if (hi > lo && mincore(g_as + lo * pg, (hi - lo) * pg, vec + lo)) return -1;
+        if (hi > lo && mincore(g_as + lo * pg, (hi - lo) * pg, vec + lo)) {
+            atomic_store(&g_donor_dirty_valid, 0);
+            return -1;
+        }
     }
-    for (size_t i = 0; i < np; i++) all += (vec[i] & MINCORE_MODIFIED) != 0;
+    for (size_t i = 0; i < np; i++) {
+        if (!(vec[i] & MINCORE_MODIFIED)) continue;
+        all++;
+        uintptr_t address = (uintptr_t)g_as + i * pg;
+        if (donorFD >= 0 && donorSize && address >= donorStart &&
+            address - donorStart < donorSize) donorDirtyPages++;
+    }
+    atomic_store(&g_donor_dirty_bytes, (uint64_t)donorDirtyPages * pg);
+    atomic_store(&g_donor_dirty_valid, donorFD >= 0 && donorSize > 0);
     return (double)all * pg;
 }
 // DM_GUEST_FILE_SCAN=1 (a diagnostic): every 30 s, the dirty pages by region and how many of them read all 0 (read with pread from the files, so a PROT_NONE page needs no access): a zero page
@@ -205,9 +223,13 @@ static void *guest_file_thread(void *arg) {
         if (donorFD >= 0 && !fstat(donorFD, &st)) held += st.st_blocks * 512.0;
         int ru_ok = !proc_pid_rusage(getpid(), RUSAGE_INFO_V4, (rusage_info_t *)&ru);
         if (task_info(mach_task_self(), TASK_VM_INFO, (task_info_t)&vi, &n) != KERN_SUCCESS) memset(&vi, 0, sizeof vi);
-        LOG("%s[mem] guest file: %.2f GB allocated on disk, %.2f GB dirty in memory (%.0f ms to count, every 10 s), %.2f GB given back as holes; process read %.2f GB, %llu page-ins, logical writes %.2f GB; "
+        int donorTelemetryValid = atomic_load(&g_donor_dirty_valid);
+        uint64_t donorDirtyBytes = atomic_load(&g_donor_dirty_bytes);
+        size_t donorMappedBytes = atomic_load(&g_donor_heap_size);
+        LOG("%s[mem] guest file: %.2f GB allocated on disk, %.2f GB dirty in memory (%.0f ms to count, every 10 s), Donor window %zu MB, Donor dirty pages %s%.1f MB, %.2f GB given back as holes; process read %.2f GB, %llu page-ins, logical writes %.2f GB; "
             "footprint %.2f GB (internal %.2f, compressed %.2f, peak so far %.2f), file pages mapped (external) %.2f GB; %.1f GB free on its disk (%.1f with what the system can purge)",
-            g_gf_min_free && fs_ok && (imp > avail ? imp : avail) - need < g_gf_min_free + G ? "[RED] " : "", held / G, dirty / G, count_ms, atomic_load(&g_gf_punched) / G,
+            g_gf_min_free && fs_ok && (imp > avail ? imp : avail) - need < g_gf_min_free + G ? "[RED] " : "", held / G, dirty / G, count_ms,
+            donorMappedBytes >> 20, donorTelemetryValid ? "" : "unavailable/", donorTelemetryValid ? donorDirtyBytes / 1048576.0 : 0.0, atomic_load(&g_gf_punched) / G,
             ru_ok ? ru.ri_diskio_bytesread / G : -1, ru_ok ? (unsigned long long)ru.ri_pageins : 0ull,
             ru_ok ? ru.ri_logical_writes / G : -1, vi.phys_footprint / G, vi.internal / G, vi.compressed / G, ru_ok ? ru.ri_lifetime_max_phys_footprint / G : -1, vi.external / G, avail / G, imp / G);
     }
