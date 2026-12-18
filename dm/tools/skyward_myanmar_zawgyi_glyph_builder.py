@@ -127,7 +127,7 @@ def render(mapping: dict, font_path: Path, out_dir: Path, metrics_path: Path,
     cells_per_sheet = cols * rows
     sheets_needed = (len(entries) + cells_per_sheet - 1) // cells_per_sheet
     out_dir.mkdir(parents=True, exist_ok=True)
-    metric_rows, empty, clipped, hashes = [], 0, 0, []
+    metric_rows, empty, clipped, hashes, clipped_details = [], 0, 0, [], []
     for si in range(sheets_needed):
         sheet = Image.new("L", (sheet_w, sheet_h), 0)
         for idx in range(si * cells_per_sheet, min(len(entries), (si + 1) * cells_per_sheet)):
@@ -142,6 +142,20 @@ def render(mapping: dict, font_path: Path, out_dir: Path, metrics_path: Path,
             y_top, y_bottom = baseline * supersample + top, baseline * supersample + bottom
             if x + right > cell_w * supersample or y_top < 0 or y_bottom > cell_h * supersample:
                 clipped += 1
+                clipped_details.append({
+                    "source": entry["source"],
+                    "font_source": entry.get("font_source", "primary"),
+                    "bbox": [left, top, right, bottom],
+                    "cell_px": [cell_w, cell_h],
+                    "baseline_px": baseline,
+                    "font_size": font_size,
+                    "supersample": supersample,
+                    "overflow_hi_res": {
+                        "right": max(0, x + right - cell_w * supersample),
+                        "top": max(0, -y_top),
+                        "bottom": max(0, y_bottom - cell_h * supersample)
+                    }
+                })
             cell_hi = Image.new("L", (cell_w * supersample, cell_h * supersample), 0)
             ImageDraw.Draw(cell_hi).text((x, baseline * supersample), ch, font=font,
                                          fill=255, anchor="ls")
@@ -169,7 +183,7 @@ def render(mapping: dict, font_path: Path, out_dir: Path, metrics_path: Path,
         target.write_bytes(data)
         hashes.append(hashlib.sha256(data).hexdigest())
     if empty or clipped:
-        raise ValueError(f"glyph raster validation failed: empty={empty}, clipped={clipped}")
+        raise ValueError(f"glyph raster validation failed: empty={empty}, clipped={clipped}, details={json.dumps(clipped_details, ensure_ascii=False)}")
     metrics_path.parent.mkdir(parents=True, exist_ok=True)
     metrics_path.write_text(json.dumps({"schema_version": 1, "glyph_base": glyph_base,
                                         "entries": metric_rows}, indent=2) + "\n")
