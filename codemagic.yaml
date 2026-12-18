@@ -1,7 +1,7 @@
 workflows:
   skyward-sword-hd-myanmar-ipa:
     name: Skyward Sword HD Myanmar Zawgyi IPA (Mac)
-    max_build_duration: 360
+    max_build_duration: 120
     instance_type: mac_mini_m2
     environment:
       xcode: "27.2"
