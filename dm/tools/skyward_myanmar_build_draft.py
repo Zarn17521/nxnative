@@ -142,7 +142,20 @@ def main():
     print(f"INTEGRITY_VALIDATION passed={validation['passed']} errors={validation['error_count']} warnings={validation['warning_count']}")
     # Emit diagnostic metadata only; never print translated/source text.
     if validation.get("errors"):
-        print("INTEGRITY_ERROR_DETAILS=" + json.dumps(validation["errors"][:50], ensure_ascii=False))
+        source_lookup={(r.get("source_file"),r.get("string_index")):r for r in subset}
+        translated_lookup={(r.get("source_file"),r.get("string_index")):r for r in ordered}
+        details=[]
+        for error in validation["errors"][:50]:
+            item=dict(error); key=tuple(error.get("key", []))
+            src=source_lookup.get(key, {}); dst=translated_lookup.get(key, {})
+            item["labels"]=src.get("labels", [])
+            if error.get("code") == "control_tags_changed":
+                import re
+                tag_re=re.compile(r"⟦(?:CTRL|END)(?::[^⟧]*)?⟧")
+                item["source_control_tags"]=tag_re.findall(src.get("source_text", ""))
+                item["translation_control_tags"]=tag_re.findall(dst.get("translation_text", ""))
+            details.append(item)
+        print("INTEGRITY_ERROR_DETAILS=" + json.dumps(details, ensure_ascii=False))
     if problems: print("\n".join(problems[:100]))
     return 0 if report["passed"] else 1
 
