@@ -33,6 +33,8 @@ jobs:
           set -euo pipefail
           curl --fail --location --silent --show-error https://raw.githubusercontent.com/yathit/waitzar/master/release_1.5/Zawgyi-One.ttf -o "$RUNNER_TEMP/Zawgyi-One.ttf"
           test "$(git hash-object "$RUNNER_TEMP/Zawgyi-One.ttf")" = "4af41074416a50a615d6f8d31ae65cd0faf24338"
+          curl --fail --location --silent --show-error "https://raw.githubusercontent.com/google/fonts/main/ofl/notosansmyanmar/NotoSansMyanmar%5Bwdth%2Cwght%5D.ttf" -o "$RUNNER_TEMP/NotoSansMyanmar.ttf"
+          test "$(git hash-object "$RUNNER_TEMP/NotoSansMyanmar.ttf")" = "a7af8e405d24076f2930c0840523110b3236560b"
       - name: Convert translations and audit actual codepoints privately
         env:
           PRIVATE_FONT: ${{ runner.temp }}/Zawgyi-One.ttf
@@ -60,7 +62,7 @@ jobs:
               reports_data.append(json.loads(report.read_text()))
           if not all(r.get("control_tags_and_placeholders_preserved") for r in reports_data):
               raise SystemExit("MSBT markup preservation check failed")
-          cmd = [sys.executable, "dm/tools/skyward_myanmar_zawgyi_glyph_builder.py", "--font", os.environ["PRIVATE_FONT"], "--mapping-out", str(root / "private-map.json"), "--translations-out", str(root / "private-pua.jsonl"), "--report", str(root / "aggregate-report.json"), "--mapping-only"]
+          cmd = [sys.executable, "dm/tools/skyward_myanmar_zawgyi_glyph_builder.py", "--font", os.environ["PRIVATE_FONT"], "--fallback-font", str(pathlib.Path(os.environ["PRIVATE_FONT"]).with_name("NotoSansMyanmar.ttf")), "--mapping-out", str(root / "private-map.json"), "--translations-out", str(root / "private-pua.jsonl"), "--report", str(root / "aggregate-report.json"), "--mapping-only"]
           for output in outputs:
               cmd += ["--translations", str(output)]
           subprocess.run(cmd, check=True)
