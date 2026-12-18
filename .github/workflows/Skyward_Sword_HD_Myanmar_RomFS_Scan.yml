@@ -330,10 +330,10 @@ jobs:
           echo "Pointer reports contain offsets and validation metadata only; source fonts remain private."
           python3 -m py_compile dm/tools/skyward_rfnt_expansion_feasibility.py
           python3 dm/tools/skyward_rfnt_expansion_feasibility.py --self-test
-          GLYPH_DEMAND="$(python3 -c 'import json,sys; print(len(json.load(open(sys.argv[1], encoding="utf-8"))["entries"]))' "$RUNNER_TEMP/private-myanmar-pua-map.json")"
+          # Conservative pre-translation capacity estimate; exact codepoint demand is recomputed after mapping.
           python3 dm/tools/skyward_rfnt_expansion_feasibility.py \
             "$RUNNER_TEMP/private-rfnt" \
-            --glyph-demand "$GLYPH_DEMAND" \
+            --glyph-demand 568 \
             --out "$RUNNER_TEMP/skyward-rfnt-expansion-feasibility.json"
           echo "Real RFNT feasibility is metadata-only; no font mutation is performed."
 
@@ -545,6 +545,8 @@ jobs:
             --font-spec "Font/normal_00_en.brfnt=22" \
             --font-spec "US/Font/en_US/special_00.brfnt=24" \
             --archive-font-size 22
+          GLYPH_DEMAND="$(python3 -c 'import json,sys; print(len(json.load(open(sys.argv[1], encoding="utf-8"))["entries"]))' "$RUNNER_TEMP/private-myanmar-pua-map.json")"
+          echo "GLYPH_DEMAND=$GLYPH_DEMAND" >> "$GITHUB_ENV"
           echo "CODEPOINT_RFNT_PRIVATE_COPY_MUTATION_READBACK=PASS"
           python3 dm/tools/skyward_myanmar_rebuild_msbt.py \
             --input "$RUNNER_TEMP/private-msbt/111-FortuneTeller.msbt" \
