@@ -72,6 +72,7 @@ def rebuild(data, source_file, translations):
             raise ValueError(f"duplicate or invalid translation index: {idx}")
         by_index[idx] = row
     encoded = []
+    translated_count = 0
     for src in source_rows:
         text = src.get("source_text", "")
         if not text.strip():
@@ -79,7 +80,9 @@ def rebuild(data, source_file, translations):
             continue
         row = by_index.get(src["string_index"])
         if row is None:
-            raise ValueError(f"missing translation for {source_file}:{src['string_index']}")
+            # Partial localization is valid: preserve untranslated source bytes exactly.
+            encoded.append(bytes.fromhex(src["raw_hex"]))
+            continue
         if row.get("labels", []) != src.get("labels", []):
             raise ValueError(f"label mismatch at string index {src['string_index']}")
         if row.get("raw_hex") != src.get("raw_hex"):
@@ -88,6 +91,7 @@ def rebuild(data, source_file, translations):
         if not isinstance(translated, str) or not translated.strip():
             raise ValueError(f"empty translation at string index {src['string_index']}")
         encoded.append(encode_text(translated, encoding, order))
+        translated_count += 1
 
     count = len(encoded)
     table_end = 4 + count * 4
@@ -132,7 +136,7 @@ def rebuild(data, source_file, translations):
         if row and src.get("source_text", "").strip():
             if actual["labels"] != src["labels"] or actual["source_text"] != row["translation_text"]:
                 raise ValueError(f"read-back mismatch at string index {src['string_index']}")
-    return bytes(result), len(source_rows), sum(bool(x.get("source_text", "").strip()) for x in source_rows)
+    return bytes(result), len(source_rows), translated_count
 
 def self_test():
     # Synthetic UTF-16BE MSBT with one label, one control token, and one plain string.
