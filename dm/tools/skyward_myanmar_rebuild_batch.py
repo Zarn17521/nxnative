@@ -81,6 +81,7 @@ def main():
     file_results = []
     total_strings = 0
     total_translated = 0
+    total_untranslated = 0
     total_bytes = 0
 
     for source_file in sorted(expected_files):
@@ -99,12 +100,13 @@ def main():
             if str(row.get("source_text", "")).strip()
         }
         actual_indices = {row.get("string_index") for row in translations}
-        if expected_indices != actual_indices:
+        extra_indices = actual_indices - expected_indices
+        if extra_indices:
             raise ValueError(
-                f"translation index coverage mismatch for {source_file}: "
-                f"missing={sorted(expected_indices-actual_indices)[:20]} "
-                f"extra={sorted(actual_indices-expected_indices)[:20]}"
+                f"translation index mismatch for {source_file}: "
+                f"unexpected={sorted(extra_indices)[:20]}"
             )
+        missing_indices = expected_indices - actual_indices
         rebuilt, string_count, translated_count = rebuild(binary, source_file, translations)
         output_name = input_name[:-5] + ".my-MM.msbt"
         output_path = args.output_dir / output_name
@@ -113,10 +115,13 @@ def main():
             "source_file": source_file,
             "strings": string_count,
             "translated_nonblank": translated_count,
+            "untranslated_nonblank": len(missing_indices),
+            "untranslated_index_sample": sorted(missing_indices)[:20],
             "output_bytes": len(rebuilt),
         })
         total_strings += string_count
         total_translated += translated_count
+        total_untranslated += len(missing_indices)
         total_bytes += len(rebuilt)
 
     report = {
@@ -125,6 +130,7 @@ def main():
         "msbt_files_rebuilt": len(file_results),
         "source_strings": total_strings,
         "translated_nonblank_strings": total_translated,
+        "untranslated_nonblank_strings_preserved_from_source": total_untranslated,
         "rebuilt_bytes_total": total_bytes,
         "private_outputs_only": True,
         "files": file_results,
