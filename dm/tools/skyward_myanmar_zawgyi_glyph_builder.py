@@ -101,7 +101,7 @@ def transform(paths: list[Path], output: Path, mapping: dict) -> dict:
                     else:
                         converted.append(ch)
                 row["translation_text"] = "".join(converted)
-                dst.write(json.dumps(row, ensure_ascii=False) + "\\n")
+                dst.write(json.dumps(row, ensure_ascii=False) + "\n")
     if remaining:
         raise ValueError("unmapped Myanmar codepoints remain: " +
                          ", ".join(f"U+{cp:04X}" for cp in sorted(remaining)))
@@ -172,7 +172,7 @@ def render(mapping: dict, font_path: Path, out_dir: Path, metrics_path: Path,
         raise ValueError(f"glyph raster validation failed: empty={empty}, clipped={clipped}")
     metrics_path.parent.mkdir(parents=True, exist_ok=True)
     metrics_path.write_text(json.dumps({"schema_version": 1, "glyph_base": glyph_base,
-                                        "entries": metric_rows}, indent=2) + "\\n")
+                                        "entries": metric_rows}, indent=2) + "\n")
     report = {
         "status": "PASS", "glyph_count": len(entries), "sheet_count": sheets_needed,
         "zero_advance_count": sum(x["zero_advance"] for x in entries),
@@ -182,7 +182,7 @@ def render(mapping: dict, font_path: Path, out_dir: Path, metrics_path: Path,
         "note": "Per-codepoint atlas and metrics remain private; mark placement still requires in-game validation."
     }
     report_path.parent.mkdir(parents=True, exist_ok=True)
-    report_path.write_text(json.dumps(report, indent=2) + "\\n")
+    report_path.write_text(json.dumps(report, indent=2) + "\n")
     return report
 
 
@@ -233,7 +233,7 @@ def main() -> int:
         ap.error("atlas, metrics and TGLP geometry options are required unless --mapping-only is set")
     mapping = build_mapping(read_texts(args.translations), args.font, args.fallback_font)
     args.mapping_out.parent.mkdir(parents=True, exist_ok=True)
-    args.mapping_out.write_text(json.dumps(mapping, indent=2) + "\\n")
+    args.mapping_out.write_text(json.dumps(mapping, indent=2) + "\n")
     transformed = transform(args.translations, args.translations_out, mapping)
     if args.mapping_only:
         report = {
@@ -250,7 +250,7 @@ def main() -> int:
                         args.baseline, args.font_size, args.supersample, args.glyph_base,
                         args.fallback_font)
     args.report.parent.mkdir(parents=True, exist_ok=True)
-    args.report.write_text(json.dumps(report, indent=2) + "\\n")
+    args.report.write_text(json.dumps(report, indent=2) + "\n")
     print(json.dumps({"status": "PASS", "mapping": len(mapping["entries"]),
                       "transform": transformed, "audit": report}, indent=2))
     return 0
