@@ -140,6 +140,9 @@ def main():
     a.report.write_text(json.dumps(report,ensure_ascii=False,indent=2)+"\n",encoding="utf-8")
     print(json.dumps({k:v for k,v in report.items() if k not in ("integrity_validation",)},ensure_ascii=False,indent=2))
     print(f"INTEGRITY_VALIDATION passed={validation['passed']} errors={validation['error_count']} warnings={validation['warning_count']}")
+    # Emit diagnostic metadata only; never print translated/source text.
+    if validation.get("errors"):
+        print("INTEGRITY_ERROR_DETAILS=" + json.dumps(validation["errors"][:50], ensure_ascii=False))
     if problems: print("\n".join(problems[:100]))
     return 0 if report["passed"] else 1
 
