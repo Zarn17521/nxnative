@@ -38,6 +38,6 @@ workflows:
           set -euo pipefail
           "$CM_BUILD_DIR/.cm-venv/bin/python" scripts/codemagic_run_skyward_workflow.py
     artifacts:
-      - codemagic-artifacts/**/*.ipa
+      - codemagic-artifacts/**/*.zip
       - codemagic-artifacts/**/*.json
       - codemagic-artifacts/**/*.md
