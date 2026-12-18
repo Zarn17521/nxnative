@@ -43,6 +43,7 @@ on:
       - dm/tools/skyward_u8_rebuild.py
       - dm/tools/skyward_myanmar_glyph_demand.py
       - dm/tools/skyward_myanmar_build_draft.py
+      - docs/skyward-sword-hd-myanmar-unicode/**/*.json
       - dm/tools/skyward_arc_scan.py
       - dm/tools/skyward_message_window_probe.py
       - scripts/build_ipa_from_nsp.py
