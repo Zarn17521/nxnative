@@ -39,7 +39,7 @@ def read_texts(paths: list[Path]) -> list[str]:
     return texts
 
 
-def build_mapping(texts: list[str], font_path: Path) -> dict:
+def build_mapping(texts: list[str], font_path: Path, fallback_font_path: Path | None = None) -> dict:
     used = sorted({ord(ch) for text in texts for ch in text if MYANMAR(ord(ch))})
     if not used:
         raise ValueError("no Myanmar codepoints found in converted Zawgyi translations")
@@ -47,20 +47,27 @@ def build_mapping(texts: list[str], font_path: Path) -> dict:
         raise ValueError("PUA capacity exceeded")
     font = TTFont(font_path, lazy=False)
     cmap = font.getBestCmap() or {}
-    missing = [f"U+{cp:04X}" for cp in used if cp not in cmap]
+    fallback = TTFont(fallback_font_path, lazy=False) if fallback_font_path else None
+    fallback_cmap = fallback.getBestCmap() or {} if fallback else {}
+    missing = [f"U+{cp:04X}" for cp in used if cp not in cmap and cp not in fallback_cmap]
     if missing:
-        raise ValueError("source font cmap lacks used Zawgyi codepoints: " + ", ".join(missing))
+        raise ValueError("primary and fallback font cmaps lack used codepoints: " + ", ".join(missing))
     order, hmtx = font.getGlyphOrder(), font["hmtx"].metrics
+    fallback_order = fallback.getGlyphOrder() if fallback else []
+    fallback_hmtx = fallback["hmtx"].metrics if fallback else {}
     entries = []
     for i, cp in enumerate(used):
-        glyph_name = cmap[cp]
-        if glyph_name not in order or glyph_name not in hmtx:
+        source_font = "primary" if cp in cmap else "fallback"
+        glyph_name = cmap[cp] if source_font == "primary" else fallback_cmap[cp]
+        active_order = order if source_font == "primary" else fallback_order
+        active_hmtx = hmtx if source_font == "primary" else fallback_hmtx
+        if glyph_name not in active_order or glyph_name not in active_hmtx:
             raise ValueError(f"font glyph metrics missing for U+{cp:04X}")
-        advance, lsb = hmtx[glyph_name]
+        advance, lsb = active_hmtx[glyph_name]
         entries.append({
             "source_codepoint": cp, "source": f"U+{cp:04X}",
             "pua_codepoint": PUA_START + i, "pua": f"U+{PUA_START + i:04X}",
-            "glyph_name": glyph_name, "zero_advance": cp in ZERO_ADVANCE,
+            "glyph_name": glyph_name, "font_source": source_font, "zero_advance": cp in ZERO_ADVANCE,
             "source_advance_units": advance, "source_lsb_units": lsb,
         })
     return {
@@ -104,7 +111,7 @@ def transform(paths: list[Path], output: Path, mapping: dict) -> dict:
 def render(mapping: dict, font_path: Path, out_dir: Path, metrics_path: Path,
            report_path: Path, cell_w: int, cell_h: int, cols: int, rows: int,
            sheet_w: int, sheet_h: int, baseline: int, font_size: int,
-           supersample: int, glyph_base: int) -> dict:
+           supersample: int, glyph_base: int, fallback_font_path: Path | None = None) -> dict:
     entries = mapping["entries"]
     if cell_w * cols > sheet_w or cell_h * rows > sheet_h:
         raise ValueError("cell grid exceeds TGLP sheet geometry")
@@ -112,8 +119,11 @@ def render(mapping: dict, font_path: Path, out_dir: Path, metrics_path: Path,
         raise ValueError("I4 atlas dimensions must be multiples of 8")
     if baseline < 0 or baseline >= cell_h:
         raise ValueError("baseline is outside glyph cell")
-    font = ImageFont.truetype(str(font_path), font_size * supersample,
-                              layout_engine=ImageFont.Layout.BASIC)
+    primary_font = ImageFont.truetype(str(font_path), font_size * supersample,
+                                      layout_engine=ImageFont.Layout.BASIC)
+    fallback_font = (ImageFont.truetype(str(fallback_font_path), font_size * supersample,
+                                        layout_engine=ImageFont.Layout.BASIC)
+                     if fallback_font_path else None)
     cells_per_sheet = cols * rows
     sheets_needed = (len(entries) + cells_per_sheet - 1) // cells_per_sheet
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -123,6 +133,9 @@ def render(mapping: dict, font_path: Path, out_dir: Path, metrics_path: Path,
         for idx in range(si * cells_per_sheet, min(len(entries), (si + 1) * cells_per_sheet)):
             entry = entries[idx]
             ch = chr(entry["source_codepoint"])
+            font = fallback_font if entry.get("font_source") == "fallback" else primary_font
+            if font is None:
+                raise ValueError(f"fallback font required for {entry['source']}")
             left, top, right, bottom = font.getbbox(ch, anchor="ls")
             ink_w = max(0, right - left)
             x = max(0, -left)
@@ -190,6 +203,8 @@ def main() -> int:
     ap.add_argument("--mapping-only", action="store_true",
                     help="audit cmap coverage and create private mapping without rasterizing")
     ap.add_argument("--font", type=Path)
+    ap.add_argument("--fallback-font", type=Path,
+                    help="optional openly licensed font used only for missing primary cmap codepoints")
     ap.add_argument("--translations", action="append", type=Path)
     ap.add_argument("--mapping-out", type=Path)
     ap.add_argument("--translations-out", type=Path)
@@ -216,7 +231,7 @@ def main() -> int:
     if not args.mapping_only and not all((args.atlas_dir, args.metrics_out, args.cells_per_row,
                                            args.cells_per_column, args.sheet_width, args.sheet_height)):
         ap.error("atlas, metrics and TGLP geometry options are required unless --mapping-only is set")
-    mapping = build_mapping(read_texts(args.translations), args.font)
+    mapping = build_mapping(read_texts(args.translations), args.font, args.fallback_font)
     args.mapping_out.parent.mkdir(parents=True, exist_ok=True)
     args.mapping_out.write_text(json.dumps(mapping, indent=2) + "\\n")
     transformed = transform(args.translations, args.translations_out, mapping)
@@ -232,7 +247,8 @@ def main() -> int:
         report = render(mapping, args.font, args.atlas_dir, args.metrics_out, args.report,
                         args.cell_width, args.cell_height, args.cells_per_row,
                         args.cells_per_column, args.sheet_width, args.sheet_height,
-                        args.baseline, args.font_size, args.supersample, args.glyph_base)
+                        args.baseline, args.font_size, args.supersample, args.glyph_base,
+                        args.fallback_font)
     args.report.parent.mkdir(parents=True, exist_ok=True)
     args.report.write_text(json.dumps(report, indent=2) + "\\n")
     print(json.dumps({"status": "PASS", "mapping": len(mapping["entries"]),
