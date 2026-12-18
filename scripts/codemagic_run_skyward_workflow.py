@@ -54,7 +54,7 @@ def condition_ok(cond, outputs):
         c = c.replace(expr, str(value).lower())
     c = c.replace("always()", "true").replace("${{", "").replace("}}", "")
     c = c.replace("&&", " and ").replace("||", " or ").strip()
-    if not re.fullmatch(r"[\\s()a-z]+", c) or any(x not in {"true","false","and","or"} for x in c.split()):
+    if not re.fullmatch(r"[\s()a-z]+", c) or any(x not in {"true","false","and","or"} for x in c.split()):
         raise SystemExit("Unsupported workflow condition; refusing to guess: " + cond)
     return bool(eval(c.replace("true", "True").replace("false", "False"),
                      {"__builtins__": {}}, {}))
