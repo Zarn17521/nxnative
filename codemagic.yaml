@@ -669,8 +669,7 @@ workflows:
       - skyward-message-window-source-zip-validation.json
       - skyward-message-window-source-assets.zip
       - skyward-myanmar-draft-validation.json
-      - skyward-myanmar-pua-map-report.json
-      - skyward-myanmar-pua-audit.json
+      - skyward-myanmar-zawgyi-conversion.json
       - skyward-myanmar-real-font-set.json
       - skyward-msbt-batch-rebuild-report.json
       - skyward-myanmar-localized-romfs-report.json
