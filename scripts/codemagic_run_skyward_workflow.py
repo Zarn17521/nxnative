@@ -1,0 +1,116 @@
+#!/usr/bin/env python3
+import os, shutil, subprocess, tempfile
+from pathlib import Path
+import yaml
+
+ROOT = Path(os.environ.get("CM_BUILD_DIR", Path.cwd())).resolve()
+WF = ROOT / ".github/workflows/Skyward_Sword_HD_Myanmar_RomFS_Scan.yml"
+doc = yaml.load(WF.read_text(encoding="utf-8"), Loader=yaml.BaseLoader)
+job = doc.get("jobs", {}).get("scan")
+if not job:
+    raise SystemExit("Missing scan job in source workflow")
+
+tmp = Path(tempfile.mkdtemp(prefix="skyward-codemagic-"))
+outdir = tmp / "outputs"
+outdir.mkdir()
+artifacts = ROOT / "codemagic-artifacts"
+artifacts.mkdir(exist_ok=True)
+env = os.environ.copy()
+env.update({
+    "GAME": "01002DA013484000",
+    "BASE_URL": os.environ.get("SSHD_BASE_URL", ""),
+    "KEYS_URL": os.environ.get("SSHD_KEYS_URL", ""),
+    "GDRIVE_SERVICE_ACCOUNT_JSON": os.environ.get("GDRIVE_SERVICE_ACCOUNT_JSON", ""),
+    "RUNNER_TEMP": str(tmp),
+    "GITHUB_WORKSPACE": str(ROOT),
+    "GITHUB_REF": "refs/heads/SSHD_MMSub_Translation",
+    "GITHUB_EVENT_NAME": "workflow_dispatch",
+    "GITHUB_ENV": str(tmp / "github-env"),
+    "GITHUB_STEP_SUMMARY": str(tmp / "summary.md"),
+    "BUILD_IPA": "true",
+    "BUILD_DIAGNOSTIC_IPA": "false",
+    "PROBE_ONLY": "false",
+    "DIAGNOSTIC_IPA": "false",
+})
+for secret in ("BASE_URL", "KEYS_URL", "GDRIVE_SERVICE_ACCOUNT_JSON"):
+    if not env.get(secret):
+        raise SystemExit("Missing CodeMagic secret for " + secret)
+
+def condition_ok(cond, outputs):
+    if not cond:
+        return True
+    c = cond.strip()
+    if "inputs.probe_only != true" in c:
+        c = c.replace("inputs.probe_only != true", "true")
+    c = c.replace("github.event_name == 'workflow_dispatch'", "true")
+    c = c.replace("inputs.build_ipa == true", "true")
+    c = c.replace("inputs.build_diagnostic_ipa == true", "false")
+    for expr, value in [
+        ("steps.build_ipa.outputs.built == 'true'", outputs.get("build_ipa", {}).get("built") == "true"),
+        ("steps.build_ipa.outputs.built != 'true'", outputs.get("build_ipa", {}).get("built") != "true"),
+        ("steps.build_ipa.outputs.diagnostic == 'true'", outputs.get("build_ipa", {}).get("diagnostic") == "true"),
+        ("steps.build_ipa.outputs.diagnostic != 'true'", outputs.get("build_ipa", {}).get("diagnostic") != "true"),
+    ]:
+        c = c.replace(expr, str(value).lower())
+    c = c.replace("always()", "true").replace("&&", " and ").replace("||", " or ")
+    c = c.replace("(", " ").replace(")", " ").strip()
+    if c in ("true", "true and true", "true or false", "false or true"):
+        return True
+    if c in ("false", "false and true", "true and false", "false or false"):
+        return False
+    raise SystemExit("Unsupported workflow condition; refusing to guess: " + cond)
+
+outputs = {}
+for n, step in enumerate(job.get("steps", []), 1):
+    name = step.get("name", "step-" + str(n))
+    if step.get("uses"):
+        print("Skipping GitHub-only action: " + name, flush=True)
+        continue
+    if not condition_ok(step.get("if"), outputs):
+        print("Condition skipped: " + name, flush=True)
+        continue
+    command = step.get("run")
+    if not command:
+        continue
+    print("\n===== " + name + " =====", flush=True)
+    output_file = outdir / (str(n) + ".txt")
+    env["GITHUB_OUTPUT"] = str(output_file)
+    for k, v in (step.get("env") or {}).items():
+        if k == "DIAGNOSTIC_IPA":
+            env[k] = "false"
+        elif isinstance(v, str) and "${{" not in v:
+            env[k] = v
+    result = subprocess.run(["/bin/bash", "-e", "-o", "pipefail", "-c", command],
+                            cwd=ROOT, env=env)
+    if result.returncode:
+        raise SystemExit(result.returncode)
+    step_id = step.get("id")
+    if step_id:
+        parsed = {}
+        if output_file.exists():
+            for line in output_file.read_text(encoding="utf-8").splitlines():
+                if "=" in line:
+                    k, v = line.split("=", 1)
+                    parsed[k] = v
+        outputs[step_id] = parsed
+    genv = tmp / "github-env"
+    if genv.exists():
+        for line in genv.read_text(encoding="utf-8").splitlines():
+            if "=" in line:
+                k, v = line.split("=", 1)
+                env[k] = v
+        genv.unlink()
+
+ipa = tmp / "private-ipa" / "TheLegendOfZeldaSkywardSwordHd.ipa"
+if not ipa.is_file() or not ipa.stat().st_size:
+    report = tmp / "skyward-myanmar-ipa-build-report.json"
+    if report.exists():
+        print(report.read_text(encoding="utf-8"))
+    raise SystemExit("IPA was not produced; build is not successful")
+shutil.copy2(ipa, artifacts / ipa.name)
+for p in tmp.glob("skyward-*.json"):
+    shutil.copy2(p, artifacts / p.name)
+checklist = tmp / "Skyward-Sword-HD-Myanmar-Runtime-Test-Checklist.md"
+if checklist.exists():
+    shutil.copy2(checklist, artifacts / checklist.name)
+print("CODEMAGIC_SKYWARD_IPA_BUILD=PASS")
