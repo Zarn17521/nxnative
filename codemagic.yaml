@@ -248,7 +248,7 @@ workflows:
               "sha256": hashlib.sha256(archive_path.read_bytes()).hexdigest(),
               "status": "PASS"
           }
-          report_path.write_text(json.dumps(report, indent=2) + "\\n", encoding="utf-8")
+          report_path.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
           print(json.dumps(report, indent=2))
           print("SKYWARD_COMMITTED_SOURCE_ZIP_MATCH=PASS")
           PY
@@ -566,7 +566,7 @@ workflows:
                     "codepoint_glyph_count": count, "fonts": validated,
                     "runtime_rendering_verified": False, "runtime_test_required": True}
           (root / "skyward-myanmar-final-romfs-validation.json").write_text(
-              json.dumps(report, ensure_ascii=False, indent=2) + "\\n", encoding="utf-8")
+              json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
           print(json.dumps(report, ensure_ascii=False))
           print("CODEPOINT_RFNT_ROMFS_READBACK=PASS")
           PY
