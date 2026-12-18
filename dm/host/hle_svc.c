@@ -141,6 +141,15 @@ static double guest_file_dirty(char *vec, size_t pg) {
     atomic_store(&g_donor_dirty_valid, donorFD >= 0 && donorSize > 0);
     return (double)all * pg;
 }
+
+// Read-only bridge for the Objective-C diagnostics writer. Returns 1 only after
+// mincore successfully sampled the mapped Donor window; bytes are dirty pages,
+// not allocator live-bytes or total guest heap usage.
+int dm_guest_donor_telemetry(uint64_t *mappedBytes, uint64_t *dirtyBytes) {
+    if (mappedBytes) *mappedBytes = atomic_load(&g_donor_heap_size);
+    if (dirtyBytes) *dirtyBytes = atomic_load(&g_donor_dirty_bytes);
+    return atomic_load(&g_donor_dirty_valid);
+}
 // DM_GUEST_FILE_SCAN=1 (a diagnostic): every 30 s, the dirty pages by region and how many of them read all 0 (read with pread from the files, so a PROT_NONE page needs no access): a zero page
 // written by the game or the host takes a block for nothing
 static void guest_file_scan(const char *vec, size_t pg) {
