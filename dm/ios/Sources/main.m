@@ -29,6 +29,7 @@ void front_ios_focus_event(int ev);
 
 static char *g_argv[4]; static int g_argc;
 static dispatch_once_t g_runtime_prepare_once;
+static BOOL g_runtime_prepared;
 static NSString *g_runtime_resource_root;
 static NSString *g_runtime_documents_root;
 static NSString *dm_resource_root(void) { return g_runtime_resource_root ?: NSBundle.mainBundle.resourcePath; }
@@ -328,7 +329,7 @@ int front_ios_boot_ok(void) { return g_boot_ok; }
 // Resource root contains NxNative runtime assets (romfs.id, dm/, aoc/, etc.);
 // Documents root contains writable game data, saves and logs.
 int dm_ios_runtime_set_paths(NSString *resourceRoot, NSString *documentsRoot) {
-    if (g_runtime_prepare_once != 0) return 0;
+    if (g_runtime_prepared) return 0;
     if (resourceRoot.length == 0 || documentsRoot.length == 0) return 0;
     BOOL isDir = NO;
     if (![NSFileManager.defaultManager fileExistsAtPath:resourceRoot isDirectory:&isDir] || !isDir) return 0;
@@ -343,7 +344,7 @@ int dm_ios_runtime_set_paths(NSString *resourceRoot, NSString *documentsRoot) {
 // scenes and windows; this runtime supplies only its game view controller.
 int dm_ios_runtime_prepare(void) {
     dispatch_once(&g_runtime_prepare_once, ^{
-        @autoreleasepool { g_boot_ok = boot_env(); }
+        @autoreleasepool { g_runtime_prepared = YES; g_boot_ok = boot_env(); }
     });
     return g_boot_ok;
 }
