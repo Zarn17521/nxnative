@@ -330,9 +330,10 @@ jobs:
           echo "Pointer reports contain offsets and validation metadata only; source fonts remain private."
           python3 -m py_compile dm/tools/skyward_rfnt_expansion_feasibility.py
           python3 dm/tools/skyward_rfnt_expansion_feasibility.py --self-test
+          GLYPH_DEMAND="$(python3 -c 'import json,sys; print(len(json.load(open(sys.argv[1], encoding="utf-8"))["entries"]))' "$RUNNER_TEMP/private-myanmar-pua-map.json")"
           python3 dm/tools/skyward_rfnt_expansion_feasibility.py \
             "$RUNNER_TEMP/private-rfnt" \
-            --glyph-demand 568 \
+            --glyph-demand "$GLYPH_DEMAND" \
             --out "$RUNNER_TEMP/skyward-rfnt-expansion-feasibility.json"
           echo "Real RFNT feasibility is metadata-only; no font mutation is performed."
 
@@ -498,18 +499,6 @@ jobs:
             --catalog docs/skyward-sword-hd-myanmar-unicode \
             --output "$RUNNER_TEMP/skyward-us-myanmar-draft.jsonl" \
             --report "$RUNNER_TEMP/skyward-myanmar-draft-validation.json"
-          python3 dm/tools/skyward_myanmar_pua_map.py \
-            --catalog docs/skyward-sword-hd-myanmar-unicode \
-            --mapping-out "$RUNNER_TEMP/private-myanmar-pua-map.json" \
-            --report "$RUNNER_TEMP/skyward-myanmar-pua-map-report.json" \
-            --translations-in "$RUNNER_TEMP/skyward-us-myanmar-draft.jsonl" \
-            --translations-out "$RUNNER_TEMP/skyward-us-myanmar-pua-draft.jsonl"
-          test -s "$RUNNER_TEMP/skyward-us-myanmar-pua-draft.jsonl"
-          python3 dm/tools/skyward_myanmar_pua_audit.py \
-            --mapping "$RUNNER_TEMP/private-myanmar-pua-map.json" \
-            --translations "$RUNNER_TEMP/skyward-us-myanmar-pua-draft.jsonl" \
-            --report "$RUNNER_TEMP/skyward-myanmar-pua-audit.json"
-          echo "PRIVATE_MSBT_PUA_OFFLINE_AUDIT=PASS"
           # Prepare isolated archive-local font aliases. Each copy is independently
           # expanded with the Myanmar PUA atlas; the source RFNTs remain unchanged.
           python3 dm/tools/skyward_myanmar_prepare_font_aliases.py \
@@ -780,7 +769,7 @@ jobs:
           echo "Nested archive RFNT binaries remain private; only metadata coverage is retained."
           python3 dm/tools/skyward_rfnt_expansion_feasibility.py \
             "$RUNNER_TEMP/private-archive-rfnt/fonts" \
-            --glyph-demand 568 \
+            --glyph-demand "$GLYPH_DEMAND" \
             --out "$RUNNER_TEMP/skyward-archive-rfnt-expansion-feasibility.json"
           python3 -m py_compile dm/tools/skyward_rfnt_atlas_slots.py
           python3 dm/tools/skyward_rfnt_atlas_slots.py --self-test
