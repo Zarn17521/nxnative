@@ -327,7 +327,9 @@ int dm_ios_runtime_prepare(void) {
     return g_boot_ok;
 }
 UIViewController *dm_ios_runtime_create_view_controller(void) {
-    if (!dm_ios_runtime_prepare()) return nil;
+    (void)dm_ios_runtime_prepare();
+    // Keep the diagnostic screen available when boot prerequisites fail, as in
+    // the standalone app; DmRootVC renders the specific boot message.
     return front_ios_root();
 }
 pid_t dm_ios_runtime_process_id(void) { return getpid(); }
