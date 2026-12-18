@@ -23,7 +23,7 @@ class Startup(unittest.TestCase):
         locator = main[main.index('static int romfs_image_complete'):main.index('// Add-on content (DLC)')]
         source = root / 'locator.m'
         source.write_text('#import <Foundation/Foundation.h>\n#include <stdio.h>\n#include "romfs_image.h"\n#include "romfs_identity.h"\n'
-                          'static NSString *fixture_doc, *fixture_tmp, *fixture_bundle;\n#define DM_GAME_ROMFS_MARKER "marker"\n'
+                          'static NSString *fixture_doc, *fixture_tmp, *fixture_bundle;\nstatic NSString *dm_documents_root(void) { return fixture_doc; }\nstatic NSString *dm_resource_root(void) { return fixture_bundle; }\n#define DM_GAME_ROMFS_MARKER "marker"\n'
                           '@interface FixtureBundle : NSObject\n+ (instancetype)mainBundle;\n- (NSString *)resourcePath;\n@end\n'
                           '@implementation FixtureBundle\n+ (instancetype)mainBundle { return [self new]; }\n'
                           '- (NSString *)resourcePath { return fixture_bundle; }\n@end\n#define NSBundle FixtureBundle\n'
