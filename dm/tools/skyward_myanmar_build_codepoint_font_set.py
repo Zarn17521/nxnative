@@ -71,7 +71,7 @@ def build_font_set(font_dir: Path, mapping: dict, primary: Path, fallback: Path,
         after_ptr = audit_pointers(rebuilt, romfs_path)
         pua = [x for x in after.get("cmap_sections", [])
                if x.get("code_begin") == "U+E000"
-               and x.get("code_end") == f"U+{0xDFFF + len(mapping['entries']) + 1:04X}"]
+               and x.get("code_end") == f"U+{0xDFFF + len(mapping['entries']):04X}"]
         pua_count = sum(x.get("entry_count", 0) for x in pua)
         if (after_ptr.get("all_pointer_checks_pass") is not True
             or after.get("invalid_glyph_index_count") != 0
