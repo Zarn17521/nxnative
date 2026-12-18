@@ -108,6 +108,31 @@ def transform(paths: list[Path], output: Path, mapping: dict) -> dict:
     return {"records_written": count, "unmapped_codepoint_count": 0}
 
 
+def _fit_glyph_font(path: Path, ch: str, max_px: int, supersample: int,
+                    cell_w: int, cell_h: int, baseline: int):
+    """Choose the largest per-glyph raster size that fits the immutable RFNT cell."""
+    low, high, best = 1, max_px * supersample, None
+    while low <= high:
+        candidate = (low + high) // 2
+        font = ImageFont.truetype(str(path), candidate,
+                                  layout_engine=ImageFont.Layout.BASIC)
+        left, top, right, bottom = font.getbbox(ch, anchor="ls")
+        width = max(0, right - left)
+        fits = (
+            width <= cell_w * supersample
+            and top >= -baseline * supersample
+            and bottom <= (cell_h - baseline) * supersample
+        )
+        if fits:
+            best = (font, (left, top, right, bottom), candidate)
+            low = candidate + 1
+        else:
+            high = candidate - 1
+    if best is None:
+        raise ValueError(f"glyph cannot fit RFNT cell even at 1px: U+{ord(ch):04X}")
+    return best
+
+
 def render(mapping: dict, font_path: Path, out_dir: Path, metrics_path: Path,
            report_path: Path, cell_w: int, cell_h: int, cols: int, rows: int,
            sheet_w: int, sheet_h: int, baseline: int, font_size: int,
@@ -119,11 +144,6 @@ def render(mapping: dict, font_path: Path, out_dir: Path, metrics_path: Path,
         raise ValueError("I4 atlas dimensions must be multiples of 8")
     if baseline < 0 or baseline >= cell_h:
         raise ValueError("baseline is outside glyph cell")
-    primary_font = ImageFont.truetype(str(font_path), font_size * supersample,
-                                      layout_engine=ImageFont.Layout.BASIC)
-    fallback_font = (ImageFont.truetype(str(fallback_font_path), font_size * supersample,
-                                        layout_engine=ImageFont.Layout.BASIC)
-                     if fallback_font_path else None)
     cells_per_sheet = cols * rows
     sheets_needed = (len(entries) + cells_per_sheet - 1) // cells_per_sheet
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -133,10 +153,12 @@ def render(mapping: dict, font_path: Path, out_dir: Path, metrics_path: Path,
         for idx in range(si * cells_per_sheet, min(len(entries), (si + 1) * cells_per_sheet)):
             entry = entries[idx]
             ch = chr(entry["source_codepoint"])
-            font = fallback_font if entry.get("font_source") == "fallback" else primary_font
-            if font is None:
+            active_path = fallback_font_path if entry.get("font_source") == "fallback" else font_path
+            if active_path is None:
                 raise ValueError(f"fallback font required for {entry['source']}")
-            left, top, right, bottom = font.getbbox(ch, anchor="ls")
+            font, (left, top, right, bottom), raster_size = _fit_glyph_font(
+                active_path, ch, font_size, supersample, cell_w, cell_h, baseline
+            )
             ink_w = max(0, right - left)
             x = max(0, -left)
             y_top, y_bottom = baseline * supersample + top, baseline * supersample + bottom
@@ -173,6 +195,7 @@ def render(mapping: dict, font_path: Path, out_dir: Path, metrics_path: Path,
                 "pua_codepoint": entry["pua_codepoint"], "glyph_index": glyph_base + idx,
                 "left": left_px, "glyph_width": width_px, "char_width": advance,
                 "zero_advance": entry["zero_advance"], "source_codepoint": entry["source_codepoint"],
+                "raster_font_size_hi_res": raster_size,
             })
         from skyward_myanmar_glyph_atlas import i4_sheet
         data = i4_sheet(sheet)
@@ -193,7 +216,10 @@ def render(mapping: dict, font_path: Path, out_dir: Path, metrics_path: Path,
         "positive_advance_count": sum(not x["zero_advance"] for x in entries),
         "empty_glyph_count": empty, "clipped_glyph_count": clipped,
         "sheet_sha256": hashes, "private_outputs_only": True,
-        "note": "Per-codepoint atlas and metrics remain private; mark placement still requires in-game validation."
+        "per_glyph_fit": True,
+        "minimum_raster_font_size_hi_res": min(row["raster_font_size_hi_res"] for row in metric_rows),
+        "maximum_raster_font_size_hi_res": max(row["raster_font_size_hi_res"] for row in metric_rows),
+        "note": "Oversized glyphs are individually reduced to fit the unchanged RFNT cell; zero-advance marks remain zero advance. Mark placement still requires in-game validation."
     }
     report_path.parent.mkdir(parents=True, exist_ok=True)
     report_path.write_text(json.dumps(report, indent=2) + "\n")
