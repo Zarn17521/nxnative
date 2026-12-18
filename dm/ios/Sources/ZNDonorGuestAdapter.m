@@ -41,6 +41,9 @@ static NSString *gZNDonorSessionToken;
 static NSString *gZNDonorRegionID;
 static dispatch_source_t gZNDonorTelemetryTimer;
 static NSString *gZNDonorGuestBundleID;
+static uint64_t gZNDonorMaximumBytes;
+static NSString *gZNDonorGroupID;
+static BOOL gZNDonorRequestInFlight;
 
 static void ZNWriteAdapterDiagnostic(NSString *groupID, NSString *guestBundleID,
                                      NSString *stage, NSString *errorMessage,
@@ -151,10 +154,6 @@ void ZNNxDonorGuestAdapterPrepare(void) {
         NSLog(@"[ZN Donor] Enabled DM_GUEST_FILE before host preload so on-demand Donor heap backing has safe file-backed release and disk-pressure monitoring.");
     }
 }
-
-static uint64_t gZNDonorMaximumBytes;
-static NSString *gZNDonorGroupID;
-static BOOL gZNDonorRequestInFlight;
 
 static void ZNDonorRequestFinished(void) {
     @synchronized ([NSProcessInfo processInfo]) {
