@@ -18,6 +18,10 @@
 extern "C" {
 #endif
 
+/// Set explicit resource and writable Documents roots before prepare. Both paths must exist.
+/// Returns 1 when accepted; returns 0 if either path is invalid or preparation has begun.
+int dm_ios_runtime_set_paths(NSString *resourceRoot, NSString *documentsRoot);
+
 /// Run the existing NxNative boot/environment preparation once.
 /// Returns 1 when the selected game's runtime prerequisites are ready.
 int dm_ios_runtime_prepare(void);
