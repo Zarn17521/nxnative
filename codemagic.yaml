@@ -5,8 +5,6 @@ workflows:
     instance_type: mac_mini_m2
     environment:
       xcode: "27.2"
-      groups:
-        - sshd-private
     triggering:
       events:
         - push
