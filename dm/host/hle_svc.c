@@ -20,6 +20,13 @@
 #include <os/proc.h>   // os_proc_available_memory
 #endif
 __attribute__((weak)) void dm_session_events_end_crash_exit(int exit_code) { (void)exit_code; }   // session_events.c provides the strong definition (standalone tests include hle_svc.c alone)
+// Optional SideStore Donor adapter. The iOS app supplies the strong implementation;
+// Mac host builds and standalone SVC fixtures keep the ordinary anonymous-heap path.
+__attribute__((weak)) int ZNNxDonorGuestAdapterRequestBacking(size_t requestedHeapBytes) {
+    (void)requestedHeapBytes;
+    return 0;
+}
+
 
 #define SWITCH_ALIAS  DM_SWITCH_ALIAS    // a Switch's alias region: 64 GB
 #define SWITCH2_ALIAS DM_SWITCH2_ALIAS   // a Switch 2's alias region on Mac: 128 GB
@@ -1297,7 +1304,6 @@ uint64_t svc_dispatch(int num, uint64_t *regs, uint64_t orig_addr) {
         // first opens its heap. This must happen before mprotect/SetHeapSize
         // exposes pages, because the donor mapping replaces the unopened heap
         // reservation and must never overwrite live guest allocations.
-        extern int ZNNxDonorGuestAdapterRequestBacking(size_t requestedHeapBytes) __attribute__((weak));
         if (size && atomic_load(&g_donor_heap_fd) < 0 &&
             !atomic_load(&g_heap_cur) && !g_heap_seen &&
             ZNNxDonorGuestAdapterRequestBacking) {

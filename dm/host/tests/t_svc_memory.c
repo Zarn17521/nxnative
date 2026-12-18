@@ -33,6 +33,13 @@ static int memory_getpagesize(void) {
 #undef mmap
 #undef getpagesize
 
+// The host-only SVC fixture has no SideStore provider. Keep the production
+// weak hook unresolved at runtime while providing a linkable no-op for tests.
+int ZNNxDonorGuestAdapterRequestBacking(size_t requestedHeapBytes) {
+    (void)requestedHeapBytes;
+    return 0;
+}
+
 static int file_worker_starts;
 static int memory_pthread_create(pthread_t *thread, const pthread_attr_t *attr, void *(*entry)(void *), void *arg) {
     if (entry == guest_file_thread) {

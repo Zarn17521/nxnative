@@ -40,8 +40,51 @@ static size_t gZNDonorMappingSize;
 static NSString *gZNDonorSessionToken;
 static NSString *gZNDonorRegionID;
 static dispatch_source_t gZNDonorTelemetryTimer;
+static NSString *gZNDonorGuestBundleID;
+static uint64_t gZNDonorMaximumBytes;
+static NSString *gZNDonorGroupID;
+static BOOL gZNDonorRequestInFlight;
 
-static void ZNStartDonorTelemetryWriter(NSString *groupID) {
+static void ZNWriteAdapterDiagnostic(NSString *groupID, NSString *guestBundleID,
+                                     NSString *stage, NSString *errorMessage,
+                                     uint64_t requestedHeapBytes, uint64_t regionBytes) {
+    if (!groupID.length) return;
+    BOOL sessionEstablished = NO, regionMapped = NO;
+    uint64_t mappedBytes = 0, capacityBytes = 0;
+    @synchronized ([NSProcessInfo processInfo]) {
+        sessionEstablished = gZNDonorConnection != nil && gZNDonorSessionToken.length > 0;
+        regionMapped = gZNDonorMapping != NULL;
+        mappedBytes = gZNDonorMappingSize;
+        capacityBytes = gZNDonorMaximumBytes;
+    }
+    NSURL *root = [NSFileManager.defaultManager
+        containerURLForSecurityApplicationGroupIdentifier:groupID];
+    if (!root) return;
+    NSURL *directory = [root URLByAppendingPathComponent:@"Library/StrataDiagnostics"
+                                             isDirectory:YES];
+    if (![NSFileManager.defaultManager createDirectoryAtURL:directory
+                                 withIntermediateDirectories:YES attributes:nil error:nil]) return;
+    NSMutableDictionary *report = [@{
+        @"schemaVersion": @1,
+        @"sampledAt": @(NSDate.date.timeIntervalSince1970),
+        @"pid": @(getpid()),
+        @"guestBundleID": guestBundleID ?: @"",
+        @"stage": stage ?: @"UNKNOWN",
+        @"sessionEstablished": @(sessionEstablished),
+        @"regionMapped": @(regionMapped),
+        @"mappedBytes": @(mappedBytes),
+        @"providerCapacityBytes": @(capacityBytes),
+        @"requestedHeapBytes": @(requestedHeapBytes),
+        @"regionBytes": @(regionBytes)
+    } mutableCopy];
+    if (errorMessage.length) report[@"lastError"] = errorMessage;
+    NSData *data = [NSJSONSerialization dataWithJSONObject:report
+                                                   options:NSJSONWritingPrettyPrinted error:nil];
+    if (data) [data writeToURL:[directory URLByAppendingPathComponent:@"donor-guest-adapter-status.json"]
+                       options:NSDataWritingAtomic error:nil];
+}
+
+static void ZNStartDonorTelemetryWriter(NSString *groupID, NSString *guestBundleID) {
     if (!groupID.length) return;
     @synchronized ([NSProcessInfo processInfo]) {
         if (gZNDonorTelemetryTimer) return;
@@ -64,6 +107,8 @@ static void ZNStartDonorTelemetryWriter(NSString *groupID) {
                 NSDictionary *report = @{
                     @"schemaVersion": @1,
                     @"sampledAt": @(NSDate.date.timeIntervalSince1970),
+                    @"pid": @(getpid()),
+                    @"guestBundleID": guestBundleID ?: @"",
                     @"telemetryValid": @(valid == 1),
                     @"mappedBytes": @(mappedBytes),
                     @"dirtyBytes": @(dirtyBytes),
@@ -100,16 +145,15 @@ void ZNNxDonorGuestAdapterPrepare(void) {
     BOOL enabled = [info[@"enabled"] boolValue];
     if (!enabled || ![endpoint isKindOfClass:NSXPCListenerEndpoint.class] ||
         !groupID.length || !guestBundleID.length) return;
+    gZNDonorGroupID = [groupID copy];
+    gZNDonorGuestBundleID = [guestBundleID copy];
+    ZNWriteAdapterDiagnostic(groupID, guestBundleID, @"BOOTSTRAP_READY", nil, 0, 0);
     const char *fileMode = getenv("DM_GUEST_FILE");
     if (!fileMode || !*fileMode) {
         setenv("DM_GUEST_FILE", "1", 0);
         NSLog(@"[ZN Donor] Enabled DM_GUEST_FILE before host preload so on-demand Donor heap backing has safe file-backed release and disk-pressure monitoring.");
     }
 }
-
-static uint64_t gZNDonorMaximumBytes;
-static NSString *gZNDonorGroupID;
-static BOOL gZNDonorRequestInFlight;
 
 static void ZNDonorRequestFinished(void) {
     @synchronized ([NSProcessInfo processInfo]) {
@@ -153,6 +197,9 @@ void ZNNxDonorGuestAdapterStart(void) {
             BOOL enabled = [info[@"enabled"] boolValue];
             if (!enabled || ![endpoint isKindOfClass:NSXPCListenerEndpoint.class] ||
                 !groupID.length || !guestBundleID.length) return;
+            gZNDonorGroupID = [groupID copy];
+            gZNDonorGuestBundleID = [guestBundleID copy];
+            ZNWriteAdapterDiagnostic(groupID, guestBundleID, @"SESSION_CONNECTING", nil, 0, 0);
 
             NSXPCConnection *connection =
                 [[NSXPCConnection alloc] initWithListenerEndpoint:endpoint];
@@ -189,6 +236,8 @@ void ZNNxDonorGuestAdapterStart(void) {
             if (!ZNWait(opened, 12.0) || !sessionAccepted) {
                 NSLog(@"[ZN Donor] Provider session was not established: %@",
                       sessionError ?: @"timeout or protocol mismatch");
+                ZNWriteAdapterDiagnostic(groupID, guestBundleID, @"SESSION_FAILED",
+                                         sessionError ?: @"timeout or protocol mismatch", 0, 0);
                 [connection invalidate];
                 return;
             }
@@ -202,7 +251,9 @@ void ZNNxDonorGuestAdapterStart(void) {
                 gZNDonorSessionToken = sessionToken;
                 gZNDonorMaximumBytes = maximumBytes;
                 gZNDonorGroupID = [groupID copy];
+                gZNDonorGuestBundleID = [guestBundleID copy];
             }
+            ZNWriteAdapterDiagnostic(groupID, guestBundleID, @"SESSION_ESTABLISHED", nil, 0, 0);
             NSLog(@"[ZN Donor] Provider session ready; capacity %@ bytes. Region request is deferred until the guest first grows its heap.",
                   @(maximumBytes));
         }
@@ -236,7 +287,12 @@ int ZNNxDonorGuestAdapterRequestBacking(size_t requestedHeapBytes) {
     // Ask for the Provider's current Auto quota at request time, not the
     // possibly stale capacity snapshot returned when the session was opened.
     const uint64_t preferredBytes = UINT64_MAX;
+    ZNWriteAdapterDiagnostic(groupID, gZNDonorGuestBundleID, @"REGION_REQUESTING", nil,
+                             requestedHeapBytes, 0);
     if (!connection || !sessionToken.length || !groupID.length) {
+        ZNWriteAdapterDiagnostic(groupID, gZNDonorGuestBundleID, @"REGION_REQUEST_SKIPPED",
+                                 @"Provider session, connection, or App Group is unavailable.",
+                                 requestedHeapBytes, 0);
         NSLog(@"[ZN Donor] On-demand request skipped: Provider capacity %@ bytes; first guest heap request %@ bytes.",
               @(maximumBytes), @(requestedHeapBytes));
         ZNDonorCloseFailedSession(connection, sessionToken);
@@ -282,6 +338,8 @@ int ZNNxDonorGuestAdapterRequestBacking(size_t requestedHeapBytes) {
         regionBytes > preferredBytes || (regionBytes % MiB) != 0) {
         NSLog(@"[ZN Donor] On-demand region request failed: %@",
               regionError ?: @"timeout or invalid region response");
+        ZNWriteAdapterDiagnostic(groupID, gZNDonorGuestBundleID, @"REGION_REQUEST_FAILED",
+                                 regionError ?: @"timeout or invalid region response", requestedHeapBytes, 0);
         ZNDonorCloseFailedSession(connection, sessionToken);
         @synchronized ([NSProcessInfo processInfo]) {
             if (gZNDonorConnection == connection) {
@@ -295,6 +353,8 @@ int ZNNxDonorGuestAdapterRequestBacking(size_t requestedHeapBytes) {
         return 0;
     }
 
+    ZNWriteAdapterDiagnostic(groupID, gZNDonorGuestBundleID, @"REGION_RECEIVED", nil,
+                             requestedHeapBytes, regionBytes);
     NSURL *root = [NSFileManager.defaultManager
         containerURLForSecurityApplicationGroupIdentifier:
             groupID];
@@ -320,8 +380,10 @@ int ZNNxDonorGuestAdapterRequestBacking(size_t requestedHeapBytes) {
     if (fd >= 0) close(fd);
 
     if (!mapping) {
-        NSLog(@"[ZN Donor] On-demand heap backing attach failed: %@",
-              pathError ?: @"file validation, file-backed guest memory, or unopened-heap attachment failed");
+        NSString *attachError = pathError ?: @"file validation, file-backed guest memory, or unopened-heap attachment failed";
+        NSLog(@"[ZN Donor] On-demand heap backing attach failed: %@", attachError);
+        ZNWriteAdapterDiagnostic(groupID, gZNDonorGuestBundleID, @"HEAP_ATTACH_FAILED",
+                                 attachError, requestedHeapBytes, regionBytes);
         dispatch_semaphore_t released = dispatch_semaphore_create(0);
         proxy = [connection remoteObjectProxyWithErrorHandler:^(NSError *error) {
             (void)error; dispatch_semaphore_signal(released);
@@ -344,6 +406,8 @@ int ZNNxDonorGuestAdapterRequestBacking(size_t requestedHeapBytes) {
         return 0;
     }
 
+    ZNWriteAdapterDiagnostic(groupID, gZNDonorGuestBundleID, @"HEAP_ATTACHED_WAITING_FOR_ACK", nil,
+                             requestedHeapBytes, regionBytes);
     dispatch_semaphore_t confirmed = dispatch_semaphore_create(0);
     __block BOOL mapAccepted = NO;
     __block NSString *mapError = nil;
@@ -362,6 +426,8 @@ int ZNNxDonorGuestAdapterRequestBacking(size_t requestedHeapBytes) {
         BOOL detached = dm_guest_donor_detach();
         NSLog(@"[ZN Donor] Provider rejected the on-demand heap map: %@ (detached: %@)",
               mapError ?: @"timeout", detached ? @"YES" : @"NO");
+        ZNWriteAdapterDiagnostic(groupID, gZNDonorGuestBundleID, @"MAP_ACK_FAILED",
+                                 mapError ?: @"timeout", requestedHeapBytes, regionBytes);
         if (detached) {
             dispatch_semaphore_t released = dispatch_semaphore_create(0);
             proxy = [connection remoteObjectProxyWithErrorHandler:^(NSError *error) {
@@ -395,7 +461,11 @@ int ZNNxDonorGuestAdapterRequestBacking(size_t requestedHeapBytes) {
     }
     NSLog(@"[ZN Donor] On-demand heap backing attached: %@ MiB for first SetHeapSize request %@ bytes at %p.",
           @(regionBytes / MiB), @(requestedHeapBytes), mapping);
-    ZNStartDonorTelemetryWriter(groupID);
+    ZNWriteAdapterDiagnostic(groupID, gZNDonorGuestBundleID,
+                             mapAccepted ? @"HEAP_BACKING_MAPPED" : @"HEAP_BACKING_ATTACHED_ACK_UNCONFIRMED",
+                             mapAccepted ? nil : (mapError ?: @"Provider map acknowledgement was not confirmed; the live mapping was retained for safety."),
+                             requestedHeapBytes, regionBytes);
+    ZNStartDonorTelemetryWriter(groupID, gZNDonorGuestBundleID);
     ZNDonorRequestFinished();
     return 1;
     }

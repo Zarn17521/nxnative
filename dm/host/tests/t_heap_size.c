@@ -22,6 +22,12 @@ static _Noreturn void heap_abort(void);
 #undef mprotect
 #undef mmap
 
+// Host-only SVC fixture has no SideStore provider; satisfy the weak Donor hook.
+int ZNNxDonorGuestAdapterRequestBacking(size_t requestedHeapBytes) {
+    (void)requestedHeapBytes;
+    return 0;
+}
+
 module_t *g_mod;
 int g_nmod;
 struct dm_flags g_flag;
