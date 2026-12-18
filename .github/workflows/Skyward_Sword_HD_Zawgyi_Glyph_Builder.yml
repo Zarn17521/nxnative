@@ -1,0 +1,40 @@
+name: Skyward Sword HD Zawgyi Glyph Builder Self Test
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - SSHD_MMSub_Translation
+    paths:
+      - dm/tools/skyward_myanmar_zawgyi_glyph_builder.py
+      - .github/workflows/Skyward_Sword_HD_Zawgyi_Glyph_Builder.yml
+
+permissions:
+  contents: read
+
+jobs:
+  glyph-builder-self-test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Checkout translation experiment branch
+        uses: actions/checkout@v4
+        with:
+          ref: SSHD_MMSub_Translation
+          persist-credentials: false
+
+      - name: Install pinned raster dependencies
+        run: |
+          set -euo pipefail
+          python3 -m pip install --disable-pip-version-check Pillow==11.3.0 fonttools==4.59.0
+
+      - name: Compile and run glyph mapping tests
+        run: |
+          set -euo pipefail
+          python3 -m py_compile dm/tools/skyward_myanmar_zawgyi_glyph_builder.py
+          python3 dm/tools/skyward_myanmar_zawgyi_glyph_builder.py --self-test
+
+      - name: Confirm private artifact boundary
+        run: |
+          set -euo pipefail
+          echo "SELF_TEST_ONLY: no source game files, RFNT, LayeredFS, or IPA were produced."
