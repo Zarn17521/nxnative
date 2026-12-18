@@ -80,7 +80,8 @@ def build_font_set(font_dir: Path, mapping: dict, primary: Path, fallback: Path,
             or sheet_report.get("clipped_glyph_count") != 0):
             raise ValueError(f"codepoint RFNT read-back failed: {romfs_path}")
         replacements.append({"source_file": romfs_path, "replacement_path": str(out)})
-        rows.append({"source_file": romfs_path, "glyph_count": len(mapping["entries"]),
+        rows.append({"source_file": romfs_path, "romfs_path": romfs_path,
+                     "glyph_count": len(mapping["entries"]),
                      "zero_advance_count": sheet_report["zero_advance_count"],
                      "positive_advance_count": sheet_report["positive_advance_count"],
                      "atlas_sheets_added": len(sheet_blobs), "pua_cmap_count": pua_count,
