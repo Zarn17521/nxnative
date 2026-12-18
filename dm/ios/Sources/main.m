@@ -28,6 +28,13 @@ UIInterfaceOrientationMask front_ios_app_orientations(void);   // front_ios.m: t
 void front_ios_focus_event(int ev);
 
 static char *g_argv[4]; static int g_argc;
+static NSString *g_runtime_resource_root;
+static NSString *g_runtime_documents_root;
+static NSString *dm_resource_root(void) { return g_runtime_resource_root ?: NSBundle.mainBundle.resourcePath; }
+static NSString *dm_documents_root(void) {
+    return g_runtime_documents_root ?: NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES)[0];
+}
+
 
 // Documents/romfs.img, one RomFS image file (dm/tools/romfs_image.py, scripts/push_romfs.sh): only a complete one counts. Its index is written last and ends the file, so a copy cut off partway is skipped
 static int romfs_image_complete(NSString *path) {
@@ -315,6 +322,20 @@ void front_ios_boot(void) {   // Called by front_ios.m once the window and Metal
 }
 int front_ios_boot_ok(void) { return g_boot_ok; }
 
+
+// Public host API. Paths may be supplied by the embedding app before prepare.
+// Resource root contains NxNative runtime assets (romfs.id, dm/, aoc/, etc.);
+// Documents root contains writable game data, saves and logs.
+int dm_ios_runtime_set_paths(NSString *resourceRoot, NSString *documentsRoot) {
+    if (g_runtime_prepare_once != 0) return 0;
+    if (resourceRoot.length == 0 || documentsRoot.length == 0) return 0;
+    BOOL isDir = NO;
+    if (![NSFileManager.defaultManager fileExistsAtPath:resourceRoot isDirectory:&isDir] || !isDir) return 0;
+    if (![NSFileManager.defaultManager fileExistsAtPath:documentsRoot isDirectory:&isDir] || !isDir) return 0;
+    g_runtime_resource_root = [resourceRoot stringByStandardizingPath];
+    g_runtime_documents_root = [documentsRoot stringByStandardizingPath];
+    return 1;
+}
 
 // Public host API. Compile this source with DM_IOS_EMBEDDED_RUNTIME=1 when it is
 // linked into another iOS application's process. The host owns UIApplication,
