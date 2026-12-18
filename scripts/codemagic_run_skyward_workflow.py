@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-import os, shutil, subprocess, tempfile
+import os, re, shutil, subprocess, tempfile
 from pathlib import Path
 import yaml
 
@@ -52,13 +52,12 @@ def condition_ok(cond, outputs):
         ("steps.build_ipa.outputs.diagnostic != 'true'", outputs.get("build_ipa", {}).get("diagnostic") != "true"),
     ]:
         c = c.replace(expr, str(value).lower())
-    c = c.replace("always()", "true").replace("&&", " and ").replace("||", " or ")
-    c = c.replace("(", " ").replace(")", " ").strip()
-    if c in ("true", "true and true", "true or false", "false or true"):
-        return True
-    if c in ("false", "false and true", "true and false", "false or false"):
-        return False
-    raise SystemExit("Unsupported workflow condition; refusing to guess: " + cond)
+    c = c.replace("always()", "true").replace("${{", "").replace("}}", "")
+    c = c.replace("&&", " and ").replace("||", " or ").strip()
+    if not re.fullmatch(r"[\\s()a-z]+", c) or any(x not in {"true","false","and","or"} for x in c.split()):
+        raise SystemExit("Unsupported workflow condition; refusing to guess: " + cond)
+    return bool(eval(c.replace("true", "True").replace("false", "False"),
+                     {"__builtins__": {}}, {}))
 
 outputs = {}
 for n, step in enumerate(job.get("steps", []), 1):
