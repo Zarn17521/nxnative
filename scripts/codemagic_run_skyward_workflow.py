@@ -117,7 +117,9 @@ if not ipa.is_file() or not ipa.stat().st_size:
     if report.exists():
         print(report.read_text(encoding="utf-8"))
     raise SystemExit("IPA was not produced; build is not successful")
-shutil.copy2(ipa, artifacts / ipa.name)
+zip_path = shutil.make_archive(str(artifacts / ipa.stem), "zip", root_dir=ipa.parent, base_dir=ipa.name)
+if not Path(zip_path).is_file() or not Path(zip_path).stat().st_size:
+    raise SystemExit("IPA ZIP artifact was not created")
 for p in tmp.glob("skyward-*.json"):
     shutil.copy2(p, artifacts / p.name)
 checklist = tmp / "Skyward-Sword-HD-Myanmar-Runtime-Test-Checklist.md"
