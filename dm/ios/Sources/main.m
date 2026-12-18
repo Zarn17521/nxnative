@@ -315,6 +315,24 @@ void front_ios_boot(void) {   // Called by front_ios.m once the window and Metal
 }
 int front_ios_boot_ok(void) { return g_boot_ok; }
 
+
+// Public host API. Compile this source with DM_IOS_EMBEDDED_RUNTIME=1 when it is
+// linked into another iOS application's process. The host owns UIApplication,
+// scenes and windows; this runtime supplies only its game view controller.
+static dispatch_once_t g_runtime_prepare_once;
+int dm_ios_runtime_prepare(void) {
+    dispatch_once(&g_runtime_prepare_once, ^{
+        @autoreleasepool { g_boot_ok = boot_env(); }
+    });
+    return g_boot_ok;
+}
+UIViewController *dm_ios_runtime_create_view_controller(void) {
+    if (!dm_ios_runtime_prepare()) return nil;
+    return front_ios_root();
+}
+pid_t dm_ios_runtime_process_id(void) { return getpid(); }
+
+#if !defined(DM_IOS_EMBEDDED_RUNTIME)
 @interface App : UIResponder <UIApplicationDelegate>
 @end
 @implementation App
@@ -343,6 +361,7 @@ int front_ios_boot_ok(void) { return g_boot_ok; }
 @end
 
 int main(int argc, char **argv) {
-    @autoreleasepool { g_boot_ok = boot_env(); }
+    (void)dm_ios_runtime_prepare();
     @autoreleasepool { return UIApplicationMain(argc, argv, nil, NSStringFromClass(App.class)); }
 }
+#endif // !DM_IOS_EMBEDDED_RUNTIME
