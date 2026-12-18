@@ -226,10 +226,10 @@ static void *guest_file_thread(void *arg) {
         int donorTelemetryValid = atomic_load(&g_donor_dirty_valid);
         uint64_t donorDirtyBytes = atomic_load(&g_donor_dirty_bytes);
         size_t donorMappedBytes = atomic_load(&g_donor_heap_size);
-        LOG("%s[mem] guest file: %.2f GB allocated on disk, %.2f GB dirty in memory (%.0f ms to count, every 10 s), Donor window %zu MB, Donor dirty pages %s%.1f MB, %.2f GB given back as holes; process read %.2f GB, %llu page-ins, logical writes %.2f GB; "
+        LOG("%s[mem] guest file: %.2f GB allocated on disk, %.2f GB dirty in memory (%.0f ms to count, every 10 s), Donor window %zu MB, Donor dirty pages %.1f MB (valid=%d), %.2f GB given back as holes; process read %.2f GB, %llu page-ins, logical writes %.2f GB; "
             "footprint %.2f GB (internal %.2f, compressed %.2f, peak so far %.2f), file pages mapped (external) %.2f GB; %.1f GB free on its disk (%.1f with what the system can purge)",
             g_gf_min_free && fs_ok && (imp > avail ? imp : avail) - need < g_gf_min_free + G ? "[RED] " : "", held / G, dirty / G, count_ms,
-            donorMappedBytes >> 20, donorTelemetryValid ? "" : "unavailable/", donorTelemetryValid ? donorDirtyBytes / 1048576.0 : 0.0, atomic_load(&g_gf_punched) / G,
+            donorMappedBytes >> 20, donorTelemetryValid ? donorDirtyBytes / 1048576.0 : 0.0, donorTelemetryValid, atomic_load(&g_gf_punched) / G,
             ru_ok ? ru.ri_diskio_bytesread / G : -1, ru_ok ? (unsigned long long)ru.ri_pageins : 0ull,
             ru_ok ? ru.ri_logical_writes / G : -1, vi.phys_footprint / G, vi.internal / G, vi.compressed / G, ru_ok ? ru.ri_lifetime_max_phys_footprint / G : -1, vi.external / G, avail / G, imp / G);
     }
