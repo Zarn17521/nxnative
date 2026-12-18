@@ -17,10 +17,15 @@ workflows:
         script: |
           set -euo pipefail
           xcodebuild -version
-          METAL_VERSION="$(xcrun metal --version 2>&1)"
+          # Xcode 27.2 ships Metal as a separate cryptex toolchain.
+          # Calling "xcrun metal" can resolve to the XcodeDefault stub;
+          # explicitly select the macOS SDK to resolve the real compiler.
+          METAL_VERSION="$(xcrun -sdk macosx metal --version 2>&1)"
           printf '%s\n' "$METAL_VERSION"
           if ! printf '%s' "$METAL_VERSION" | grep -Fq '32023.922'; then
             echo "Required Metal compiler 32023.922 is unavailable; stopping before IPA build."
+            echo "Metal toolchain component status:"
+            xcodebuild -showComponent MetalToolchain || true
             exit 1
           fi
           echo "Required Xcode/Metal preflight: PASS"
