@@ -45,6 +45,7 @@ on:
       - dm/tools/skyward_myanmar_rebuild_batch.py
       - dm/tools/skyward_myanmar_rebuild_msbt.py
       - dm/tools/skyward_myanmar_zawgyi_glyph_builder.py
+      - dm/tools/skyward_myanmar_zawgyi_convert.py
       - dm/tools/skyward_myanmar_build_codepoint_font_set.py
       - dm/tools/skyward_myanmar_build_draft.py
       - docs/skyward-sword-hd-myanmar-unicode/**/*.json
@@ -499,6 +500,13 @@ jobs:
             --catalog docs/skyward-sword-hd-myanmar-unicode \
             --output "$RUNNER_TEMP/skyward-us-myanmar-draft.jsonl" \
             --report "$RUNNER_TEMP/skyward-myanmar-draft-validation.json"
+          python3 -m py_compile dm/tools/skyward_myanmar_zawgyi_convert.py
+          python3 dm/tools/skyward_myanmar_zawgyi_convert.py --self-test
+          python3 dm/tools/skyward_myanmar_zawgyi_convert.py \
+            --input "$RUNNER_TEMP/skyward-us-myanmar-draft.jsonl" \
+            --output "$RUNNER_TEMP/skyward-us-myanmar-zawgyi-draft.jsonl" \
+            --report "$RUNNER_TEMP/skyward-myanmar-zawgyi-conversion.json"
+          test -s "$RUNNER_TEMP/skyward-us-myanmar-zawgyi-draft.jsonl"
           # Prepare isolated archive-local font aliases. Each copy is independently
           # expanded with the Myanmar PUA atlas; the source RFNTs remain unchanged.
           python3 dm/tools/skyward_myanmar_prepare_font_aliases.py \
@@ -531,7 +539,7 @@ jobs:
           # One PUA glyph per used Zawgyi codepoint; combining marks retain zero advance.
           FONT_FILE="$(cat "$RUNNER_TEMP/noto-font-path.txt")"
           python3 dm/tools/skyward_myanmar_build_codepoint_font_set.py \
-            --translations "$RUNNER_TEMP/skyward-us-myanmar-draft.jsonl" \
+            --translations "$RUNNER_TEMP/skyward-us-myanmar-zawgyi-draft.jsonl" \
             --zawgyi-font "$RUNNER_TEMP/Zawgyi-One.ttf" \
             --fallback-font "$FONT_FILE" \
             --mapping-out "$RUNNER_TEMP/private-myanmar-pua-map.json" \
