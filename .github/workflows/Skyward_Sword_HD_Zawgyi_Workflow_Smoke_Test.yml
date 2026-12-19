@@ -1,0 +1,18 @@
+name: Zawgyi Workflow Smoke Test
+
+on:
+  push:
+    branches:
+      - SSHD_MMSub_Translation
+    paths:
+      - .github/workflows/Skyward_Sword_HD_Zawgyi_Workflow_Smoke_Test.yml
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Confirm Actions job registration
+        run: echo "WORKFLOW_SMOKE_TEST_JOB_STARTED"
