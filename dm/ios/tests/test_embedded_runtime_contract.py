@@ -58,6 +58,21 @@ class EmbeddedRuntimeContract(unittest.TestCase):
         self.assertIn("return front_ios_root();", controller)
         self.assertIn("return getpid();", pid)
 
+    def test_xcodegen_exports_a_separate_host_linkable_framework(self):
+        project = (REPO / "dm/ios/project.yml").read_text()
+        runtime = project[project.index("  DmRuntime:"):project.index("schemes:")]
+        self.assertIn("type: framework", runtime)
+        self.assertIn("DM_IOS_EMBEDDED_RUNTIME=1", runtime)
+        self.assertIn("path: Gen/embed.S", runtime)
+        self.assertIn("path: Gen/src", runtime)
+        self.assertIn("path: Gen/main/main.c", runtime)
+        self.assertIn("type: folder", runtime)
+        self.assertIn("path: Gen/dm", runtime)
+        self.assertIn("DEFINES_MODULE: YES", runtime)
+        self.assertIn("DmRuntime:", project[project.index("schemes:"):])
+        self.assertNotIn("Gen/Assets.xcassets", runtime)
+        self.assertNotIn("stage_resources.sh", runtime)
+
     def test_boot_uses_host_supplied_resource_and_documents_roots(self):
         boot = self.main[self.main.index("static int boot_env(void)"):
                          self.main.index("// Started from the record", self.main.index("static int boot_env(void)"))]
