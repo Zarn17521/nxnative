@@ -93,7 +93,53 @@ targets:
       SWIFT_OBJC_BRIDGING_HEADER: Sources/DmIOS-Bridging-Header.h   # CloudSaves.h (the cloud-save folder pick)
       DEBUG_INFORMATION_FORMAT: dwarf
       GCC_WARN_INHIBIT_ALL_WARNINGS: YES
+  # Host-linkable runtime product. Unlike DmIOS, this target has no app lifecycle,
+  # app icon, app Info.plist, or game-resource staging script. Gen/dm and Gen/embed.S
+  # remain part of the runtime product so the host can pass the framework resourcePath
+  # to dm_ios_runtime_set_paths without copying BOTW ROMFS/ExeFS into its own bundle.
+  DmRuntime:
+    type: framework
+    platform: iOS
+    sources:
+      - path: Sources
+        excludes: [Info.plist]
+      - path: Gen/embed.S
+      - path: Gen/dm
+        type: folder
+        buildPhase: resources
+      - path: Gen/src
+      - path: Gen/main/main.c
+        compilerFlags: "-Dmain=dm_main"
+    dependencies:
+      - sdk: Photos.framework
+    settings:
+      PRODUCT_BUNDLE_IDENTIFIER: ${DM_BUNDLE_ID}.runtime
+      PRODUCT_NAME: DmRuntime
+      GENERATE_INFOPLIST_FILE: YES
+      DEFINES_MODULE: YES
+      SKIP_INSTALL: NO
+      APPLICATION_EXTENSION_API_ONLY: NO
+      DM_COPY_GAME_RESOURCES: NO
+      TARGETED_DEVICE_FAMILY: "1,2"
+      ENABLE_BITCODE: NO
+      GCC_C_LANGUAGE_STANDARD: gnu11
+      OTHER_CFLAGS: $(inherited) -mcpu=apple-m1
+      CLANG_ENABLE_OBJC_ARC: YES
+      SWIFT_VERSION: "5.0"
+      SWIFT_OBJC_BRIDGING_HEADER: Sources/DmIOS-Bridging-Header.h
+      DEBUG_INFORMATION_FORMAT: dwarf
+      GCC_WARN_INHIBIT_ALL_WARNINGS: YES
 schemes:
+  DmRuntime:
+    build:
+      targets:
+        DmRuntime: all
+    run:
+      config: Release
+    profile:
+      config: Release
+    archive:
+      config: Release
   ${DM_SCHEME_NAME}:
     build:
       targets:
