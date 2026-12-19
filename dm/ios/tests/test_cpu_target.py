@@ -29,14 +29,14 @@ class CpuTarget(unittest.TestCase):
         # Both the standalone app and the host-linkable framework must target the
         # same oldest supported CPU. A second target is intentional, not a duplicate.
         found = {}
-        targets = re.findall(r'(?ms)^  (DmIOS|DmRuntime):\\n(.*?)(?=^  [A-Za-z][A-Za-z0-9_]*:\\n|^schemes:)', project)
+        targets = re.findall(r'(?ms)^  (DmIOS|DmRuntime):\n(.*?)(?=^  [A-Za-z][A-Za-z0-9_]*:\n|^schemes:)', project)
         self.assertEqual({name for name, _ in targets}, {'DmIOS', 'DmRuntime'},
                          f'project.yml: expected DmIOS and DmRuntime targets, found {[name for name, _ in targets]}')
         for name, body in targets:
-            cpus = re.findall(r'-mcpu=([\\w-]+)', body)
+            cpus = re.findall(r'-mcpu=([\w-]+)', body)
             self.assertEqual(len(cpus), 1, f'project.yml:{name}: one -mcpu, found {cpus}')
             found[f'project.yml:{name}'] = cpus[0]
-        cpus = re.findall(r"-mcpu=([\\w-]+)", check)
+        cpus = re.findall(r"-mcpu=([\w-]+)", check)
         self.assertEqual(len(cpus), 1, f'compile_check.py: one -mcpu, found {cpus}')
         found['compile_check.py'] = cpus[0]
         return found
