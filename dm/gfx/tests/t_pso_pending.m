@@ -78,6 +78,9 @@ static int pending_cond_wait(pthread_cond_t *cv, pthread_mutex_t *mu) {
 @end
 
 @implementation GateDevice
+// The renderer's texture-format selection queries this Metal capability even in CPU-only PSO tests.
+// Model the conservative no-BC device path; this fake device does not expose hardware compression.
+- (BOOL)supportsBCTextureCompression { return NO; }
 - (instancetype)initBlockingThrough:(int)call nilCall:(int)nilCall {
     if ((self = [super init])) {
         pthread_mutex_init(&_mu, NULL); pthread_cond_init(&_cv, NULL);

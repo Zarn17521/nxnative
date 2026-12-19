@@ -19,7 +19,7 @@ class AocStartup(unittest.TestCase):
         locator = main[main.index('static void aoc_locate'):main.index('// Boot prerequisites')]
         source = root / 'aoc.m'
         source.write_text('#import <Foundation/Foundation.h>\n#include <stdio.h>\n#include <stdlib.h>\n'
-                          'static NSString *fixture_doc, *fixture_bundle;\n'
+                          'static NSString *fixture_doc, *fixture_bundle;\nstatic NSString *dm_documents_root(void) { return fixture_doc; }\nstatic NSString *dm_resource_root(void) { return fixture_bundle; }\n'
                           '@interface FixtureBundle : NSObject\n+ (instancetype)mainBundle;\n- (NSString *)resourcePath;\n@end\n'
                           '@implementation FixtureBundle\n+ (instancetype)mainBundle { return [self new]; }\n'
                           '- (NSString *)resourcePath { return fixture_bundle; }\n@end\n#define NSBundle FixtureBundle\n'

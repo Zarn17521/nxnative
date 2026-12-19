@@ -71,7 +71,7 @@ static BOOL DMZNDonorCallOpen(NSXPCConnection *connection, NSString *guest,
         NSSet *required = [NSSet setWithArray:@[@"shared-region-v1", @"explicit-map-ack", @"explicit-release-ack"]];
         accepted = ok && token.length && version == DMZNDonorProtocolVersion &&
                    maximumBytes >= DMZNDonorSmokeBytes &&
-                   [[NSSet setWithArray:features ?: @[]] isSupersetOfSet:required];
+                   [required isSubsetOfSet:[NSSet setWithArray:features ?: @[]]];
         session = [token copy];
         message = [why copy];
         dispatch_semaphore_signal(done);
@@ -109,7 +109,8 @@ void dm_zn_donor_transport_smoke_test(void) {
             [NSXPCInterface interfaceWithProtocol:@protocol(DMZNDonorGuestBridgeV1)];
         [connection resume];
 
-        NSString *session = nil, *regionID = nil, *relativePath = nil, *error = nil;
+        __block NSString *session = nil, *regionID = nil, *relativePath = nil;
+        NSString *error = nil;
         int regionFD = -1;
         void *mapping = MAP_FAILED;
         size_t mappingSize = 0;

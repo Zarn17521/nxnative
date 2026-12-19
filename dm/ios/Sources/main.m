@@ -28,6 +28,15 @@ UIInterfaceOrientationMask front_ios_app_orientations(void);   // front_ios.m: t
 void front_ios_focus_event(int ev);
 
 static char *g_argv[4]; static int g_argc;
+static dispatch_once_t g_runtime_prepare_once;
+static BOOL g_runtime_prepared;
+static NSString *g_runtime_resource_root;
+static NSString *g_runtime_documents_root;
+static NSString *dm_resource_root(void) { return g_runtime_resource_root ?: NSBundle.mainBundle.resourcePath; }
+static NSString *dm_documents_root(void) {
+    return g_runtime_documents_root ?: NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES)[0];
+}
+
 
 // Documents/romfs.img, one RomFS image file (dm/tools/romfs_image.py, scripts/push_romfs.sh): only a complete one counts. Its index is written last and ends the file, so a copy cut off partway is skipped
 static int romfs_image_complete(NSString *path) {
@@ -41,7 +50,7 @@ static int romfs_image_complete(NSString *path) {
 // A build made with DM_COPY_ROMFS=NO carries <App>/romfs.id (dm/host/romfs_identity.h): only a Documents/romfs.img with that identity is used. No romfs.id (the default build): any complete image
 static int romfs_identity_accepts(NSString *img) {
     romfs_id want, got;
-    int rc = romfs_id_check([NSBundle.mainBundle.resourcePath stringByAppendingPathComponent:@"romfs.id"].fileSystemRepresentation, img.fileSystemRepresentation, &want, &got);
+    int rc = romfs_id_check([dm_resource_root() stringByAppendingPathComponent:@"romfs.id"].fileSystemRepresentation, img.fileSystemRepresentation, &want, &got);
     if (rc != ROMFS_ID_OK && rc != ROMFS_ID_NONE) fprintf(stderr, "[RED] boot: Documents/%s is not the image this build needs (verdict %d); not used\n", img.lastPathComponent.UTF8String, rc);
     return rc == ROMFS_ID_OK || rc == ROMFS_ID_NONE;
 }
@@ -59,9 +68,9 @@ static NSArray<NSString *> *romfs_document_images(NSString *doc) {
 }
 static NSString *romfs_locate(NSString *prog) {   // prog: a game of several programs, the running program's folder in the app (p<N>); nil otherwise
     NSFileManager *fm = NSFileManager.defaultManager;
-    NSString *doc = NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES)[0];
+    NSString *doc = dm_documents_root();
     if (prog) {   // the program's files are in the app (Documents holds one image, one program's)
-        NSString *p = [NSBundle.mainBundle.resourcePath stringByAppendingPathComponent:prog], *img = [p stringByAppendingPathComponent:@"romfs.img"], *d = [p stringByAppendingPathComponent:@"romfs"];
+        NSString *p = [dm_resource_root() stringByAppendingPathComponent:prog], *img = [p stringByAppendingPathComponent:@"romfs.img"], *d = [p stringByAppendingPathComponent:@"romfs"];
         if (romfs_image_complete(img)) return img;
         return [fm fileExistsAtPath:[d stringByAppendingPathComponent:@(DM_GAME_ROMFS_MARKER)]] ? d : nil;
     }
@@ -78,11 +87,11 @@ static NSString *romfs_locate(NSString *prog) {   // prog: a game of several pro
         });
         return img;
     }
-    NSString *bundledImage = [NSBundle.mainBundle.resourcePath stringByAppendingPathComponent:@"romfs.img"];
+    NSString *bundledImage = [dm_resource_root() stringByAppendingPathComponent:@"romfs.img"];
     NSString *documentFolder = [doc stringByAppendingPathComponent:@"romfs"];
     if ([fm fileExistsAtPath:[documentFolder stringByAppendingPathComponent:@(DM_GAME_ROMFS_MARKER)]]) return documentFolder;
     if (romfs_image_complete(bundledImage)) return bundledImage;
-    for (NSString *d in @[[doc stringByAppendingPathComponent:@"romfs"], [NSBundle.mainBundle.resourcePath stringByAppendingPathComponent:@"romfs"]])
+    for (NSString *d in @[[doc stringByAppendingPathComponent:@"romfs"], [dm_resource_root() stringByAppendingPathComponent:@"romfs"]])
         if ([fm fileExistsAtPath:[d stringByAppendingPathComponent:@(DM_GAME_ROMFS_MARKER)]]) return d;   // only a directory containing the game profile's romfs_marker path counts (Mario: System/Resource, the resource size table)
     return nil;
 }
@@ -92,8 +101,8 @@ static NSString *romfs_locate(NSString *prog) {   // prog: a game of several pro
 static void aoc_locate(void) {
     if (getenv("DM_AOC_DIR")) return;
     NSFileManager *fm = NSFileManager.defaultManager;
-    NSString *doc = NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES)[0];
-    for (NSString *d in @[[doc stringByAppendingPathComponent:@"aoc"], [NSBundle.mainBundle.resourcePath stringByAppendingPathComponent:@"aoc"]]) {
+    NSString *doc = dm_documents_root();
+    for (NSString *d in @[[doc stringByAppendingPathComponent:@"aoc"], [dm_resource_root() stringByAppendingPathComponent:@"aoc"]]) {
         BOOL dir = NO;
         if (![fm fileExistsAtPath:d isDirectory:&dir] || !dir) continue;
         setenv("DM_AOC_DIR", d.fileSystemRepresentation, 0);
@@ -115,7 +124,7 @@ bool front_ios_hud_enabled_from_saved_choice(void) { return g_hud_enabled_from_s
 const char *front_ios_device_check(void) { return NULL; }
 static void romfs_identity_report(NSString *doc) {
     romfs_id want, got;
-    int rc = romfs_id_check([NSBundle.mainBundle.resourcePath stringByAppendingPathComponent:@"romfs.id"].fileSystemRepresentation,
+    int rc = romfs_id_check([dm_resource_root() stringByAppendingPathComponent:@"romfs.id"].fileSystemRepresentation,
                             (romfs_document_images(doc).firstObject ?: [doc stringByAppendingPathComponent:@"romfs.img"]).fileSystemRepresentation, &want, &got);
     if (rc == ROMFS_ID_OK || rc == ROMFS_ID_NONE) return;
     romfs_id_message(rc, &want, &got, NSBundle.mainBundle.bundleIdentifier.UTF8String ?: "<bundle ID>", g_boot_message, sizeof g_boot_message);
@@ -184,8 +193,8 @@ static bool boot_switches(NSString *doc, NSString *res) {
 static NSString *program_env(void);
 static int boot_env(void) {
     NSFileManager *fm = NSFileManager.defaultManager;
-    NSString *doc = NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES)[0];
-    NSString *res = NSBundle.mainBundle.resourcePath;
+    NSString *doc = dm_documents_root();
+    NSString *res = dm_resource_root();
     for (NSString *d in @[@"save", @"temp"]) [fm createDirectoryAtPath:[doc stringByAppendingPathComponent:d] withIntermediateDirectories:YES attributes:nil error:nil];
     // Keep game files, scratch data and local save-backups out of device backups (Documents is backed up by default; a RomFS is many GB and APFS clones inside save-backups upload un-deduplicated). Live saves, logs and the pipeline list stay in the backup
     for (NSString *d in [@[@"romfs", @"aoc", @"temp", @"save-backups"] arrayByAddingObjectsFromArray:[romfs_document_images(doc) valueForKey:@"lastPathComponent"]]) {
@@ -241,7 +250,7 @@ static int boot_env(void) {
 // Started from the record, the settings screen stays away (DM_LAUNCHER=0): the player is on the way into a game. Returns the program's dm folder (the host's modules folder), nil when its game files are missing
 static NSString *program_env(void) {
     NSFileManager *fm = NSFileManager.defaultManager;
-    NSString *doc = NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES)[0], *res = NSBundle.mainBundle.resourcePath;
+    NSString *doc = dm_documents_root(), *res = dm_resource_root();
     NSString *dmdir = [res stringByAppendingPathComponent:@"dm"], *msl = [res stringByAppendingPathComponent:@"msl"], *prog = nil;
     NSString *plist = [NSString stringWithContentsOfFile:[dmdir stringByAppendingPathComponent:@"programs.txt"] encoding:NSUTF8StringEncoding error:nil];
     if (plist) {
@@ -288,7 +297,7 @@ static NSString *program_env(void) {
     setenv("DM_ROMFS", romfs.fileSystemRepresentation, 0);
     // The RomFS of the application's other programs (scripts/pack_nup.py, a Switch 2 Edition's Switch 1 program), which the game mounts by program index (hle_fs.c): in the app beside its
     // RomFS, also when that RomFS is Documents/romfs.img
-    NSString *sib = [(prog ? [NSBundle.mainBundle.resourcePath stringByAppendingPathComponent:prog] : NSBundle.mainBundle.resourcePath) stringByAppendingPathComponent:@"romfs_programs"];
+    NSString *sib = [(prog ? [dm_resource_root() stringByAppendingPathComponent:prog] : dm_resource_root()) stringByAppendingPathComponent:@"romfs_programs"];
     if ([fm fileExistsAtPath:sib]) setenv("DM_ROMFS_PROGRAMS", sib.fileSystemRepresentation, 0);
     setenv("DM_NVN_SHMAP", [dmdir stringByAppendingPathComponent:@"shader_map.tsv"].fileSystemRepresentation, 0);
     setenv("DM_MSL_DIR", msl.fileSystemRepresentation, 0);
@@ -315,6 +324,39 @@ void front_ios_boot(void) {   // Called by front_ios.m once the window and Metal
 }
 int front_ios_boot_ok(void) { return g_boot_ok; }
 
+
+// Public host API. Paths may be supplied by the embedding app before prepare.
+// Resource root contains NxNative runtime assets (romfs.id, dm/, aoc/, etc.);
+// Documents root contains writable game data, saves and logs.
+int dm_ios_runtime_set_paths(NSString *resourceRoot, NSString *documentsRoot) {
+    if (g_runtime_prepared) return 0;
+    if (resourceRoot.length == 0 || documentsRoot.length == 0) return 0;
+    BOOL isDir = NO;
+    if (![NSFileManager.defaultManager fileExistsAtPath:resourceRoot isDirectory:&isDir] || !isDir) return 0;
+    if (![NSFileManager.defaultManager fileExistsAtPath:documentsRoot isDirectory:&isDir] || !isDir) return 0;
+    g_runtime_resource_root = [resourceRoot stringByStandardizingPath];
+    g_runtime_documents_root = [documentsRoot stringByStandardizingPath];
+    return 1;
+}
+
+// Public host API. Compile this source with DM_IOS_EMBEDDED_RUNTIME=1 when it is
+// linked into another iOS application's process. The host owns UIApplication,
+// scenes and windows; this runtime supplies only its game view controller.
+int dm_ios_runtime_prepare(void) {
+    dispatch_once(&g_runtime_prepare_once, ^{
+        @autoreleasepool { g_runtime_prepared = YES; g_boot_ok = boot_env(); }
+    });
+    return g_boot_ok;
+}
+UIViewController *dm_ios_runtime_create_view_controller(void) {
+    (void)dm_ios_runtime_prepare();
+    // Keep the diagnostic screen available when boot prerequisites fail, as in
+    // the standalone app; DmRootVC renders the specific boot message.
+    return front_ios_root();
+}
+pid_t dm_ios_runtime_process_id(void) { return getpid(); }
+
+#if !defined(DM_IOS_EMBEDDED_RUNTIME)
 @interface App : UIResponder <UIApplicationDelegate>
 @end
 @implementation App
@@ -343,6 +385,7 @@ int front_ios_boot_ok(void) { return g_boot_ok; }
 @end
 
 int main(int argc, char **argv) {
-    @autoreleasepool { g_boot_ok = boot_env(); }
+    (void)dm_ios_runtime_prepare();
     @autoreleasepool { return UIApplicationMain(argc, argv, nil, NSStringFromClass(App.class)); }
 }
+#endif // !DM_IOS_EMBEDDED_RUNTIME

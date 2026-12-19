@@ -88,6 +88,24 @@ def main():
         f'DM_XCODE_OUTPUT_ROOT={derived}', f'SYMROOT={derived}/Build/Products',
         f'OBJROOT={derived}/Build/Intermediates.noindex', 'build')
 
+    # Build the host-linkable framework independently. Building DmIOS above does
+    # not exercise the DmRuntime scheme or prove that its embedded-only symbols link.
+    run('xcodebuild', '-project', project / 'DmIOS.xcodeproj', '-scheme', 'DmRuntime',
+        '-configuration', 'Release', '-destination', 'generic/platform=iOS',
+        '-derivedDataPath', derived, '-jobs', '3',
+        'CODE_SIGNING_ALLOWED=NO', 'CODE_SIGNING_REQUIRED=NO', 'CODE_SIGN_IDENTITY=',
+        f'DM_XCODE_OUTPUT_ROOT={derived}', f'SYMROOT={derived}/Build/Products',
+        f'OBJROOT={derived}/Build/Intermediates.noindex', 'build')
+
+    runtime = derived / 'Build/Products/Release-iphoneos/DmRuntime.framework'
+    runtime_binary = runtime / 'DmRuntime'
+    if not runtime_binary.is_file():
+        raise RuntimeError(f'No linked DmRuntime framework binary: {runtime_binary}')
+    if not (runtime / 'Modules/module.modulemap').is_file():
+        raise RuntimeError(f'DmRuntime framework has no module map: {runtime}')
+    if not (runtime / 'dm').is_dir():
+        raise RuntimeError(f'DmRuntime framework is missing its runtime resource folder: {runtime / "dm"}')
+
     app = derived / 'Build/Products/Release-iphoneos/DmIOS.app'
     info = plistlib.loads((app / 'Info.plist').read_bytes())
     executable = app / info['CFBundleExecutable']
