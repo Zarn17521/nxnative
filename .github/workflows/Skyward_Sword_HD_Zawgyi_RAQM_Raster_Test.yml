@@ -1,0 +1,106 @@
+name: Skyward Sword HD Zawgyi RAQM Font Raster Test
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - SSHD_MMSub_Translation
+    paths:
+      - dm/prototypes/skyward_zawgyi_cluster_raqm.py
+      - dm/tools/skyward_myanmar_zawgyi_convert.py
+      - docs/skyward-sword-hd-myanmar-unicode/translations/action-001-Action.my-MM.jsonl
+      - .github/workflows/Skyward_Sword_HD_Zawgyi_RAQM_Raster_Test.yml
+
+permissions:
+  contents: read
+
+jobs:
+  private-zawgyi-raqm-raster:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Checkout translation branch
+        uses: actions/checkout@v4
+        with:
+          ref: SSHD_MMSub_Translation
+          persist-credentials: false
+
+      - name: Install RAQM and FreeType build dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends \
+            libraqm-dev libfreetype-dev libharfbuzz-dev libfribidi-dev \
+            libjpeg-dev zlib1g-dev libpng-dev pkg-config
+          python3 -m venv "$RUNNER_TEMP/venv"
+          source "$RUNNER_TEMP/venv/bin/activate"
+          python -m pip install --upgrade pip
+          python -m pip install regex burmese-tools==0.1.2
+          python -m pip install --no-binary=Pillow pillow
+          python - <<'PY'
+          from PIL import features
+          assert features.check_feature("raqm"), "Pillow RAQM support is missing"
+          assert features.check_module("freetype2"), "Pillow FreeType support is missing"
+          print("PILLOW_RAQM=PASS")
+          print("FREETYPE=PASS")
+          PY
+
+      - name: Download and verify pinned Zawgyi-One font privately
+        shell: bash
+        run: |
+          set -euo pipefail
+          url="https://raw.githubusercontent.com/yathit/waitzar/master/release_1.5/Zawgyi-One.ttf"
+          curl --fail --location --retry 3 --silent --show-error "$url" -o "$RUNNER_TEMP/Zawgyi-One.ttf"
+          actual="$(git hash-object "$RUNNER_TEMP/Zawgyi-One.ttf")"
+          expected="4af41074416a50a615d6f8d31ae65cd0faf24338"
+          test "$actual" = "$expected"
+          test -s "$RUNNER_TEMP/Zawgyi-One.ttf"
+          echo "ZAWGYI_FONT_HASH=VERIFIED"
+          echo "ZAWGYI_FONT_BYTES=$(wc -c < "$RUNNER_TEMP/Zawgyi-One.ttf")"
+          echo "Font binary remains in runner temporary storage and is not uploaded."
+
+      - name: Convert a representative translation sample to Zawgyi
+        shell: bash
+        run: |
+          set -euo pipefail
+          source "$RUNNER_TEMP/venv/bin/activate"
+          python -m py_compile dm/tools/skyward_myanmar_zawgyi_convert.py
+          python dm/tools/skyward_myanmar_zawgyi_convert.py --self-test
+          python dm/tools/skyward_myanmar_zawgyi_convert.py \
+            --input docs/skyward-sword-hd-myanmar-unicode/translations/action-001-Action.my-MM.jsonl \
+            --output "$RUNNER_TEMP/skyward-action-zawgyi-private.jsonl" \
+            --report "$RUNNER_TEMP/zawgyi-conversion-report.json"
+          cat "$RUNNER_TEMP/zawgyi-conversion-report.json"
+
+      - name: Rasterize whole Zawgyi clusters with Pillow RAQM
+        shell: bash
+        run: |
+          set -euo pipefail
+          source "$RUNNER_TEMP/venv/bin/activate"
+          python -m py_compile dm/prototypes/skyward_zawgyi_cluster_raqm.py
+          python dm/prototypes/skyward_zawgyi_cluster_raqm.py \
+            --translations "$RUNNER_TEMP/skyward-action-zawgyi-private.jsonl" \
+            --font "$RUNNER_TEMP/Zawgyi-One.ttf" \
+            --out-dir "$RUNNER_TEMP/zawgyi-raqm-raster-private" \
+            --transformed-out "$RUNNER_TEMP/skyward-action-zawgyi-pua-private.jsonl" \
+            --font-px 28
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          report = json.loads(Path("$RUNNER_TEMP/zawgyi-raqm-raster-private/glyphs/cluster-raster-report.json").read_text())
+          assert report["raqm"] and report["freetype2"]
+          assert report["cluster_count"] > 0
+          assert all(glyph["bitmap_size"][0] > 0 and glyph["bitmap_size"][1] > 0 for glyph in report["glyphs"])
+          print("RAQM_FONT_RASTER=PASS")
+          print(f"RASTERIZED_CLUSTERS={report['cluster_count']}")
+          print("VISUAL_CORRECTNESS=NOT_VERIFIED")
+          print("RFNT_BUILD=NOT_RUN")
+          print("IPA_BUILD=NOT_RUN")
+          print("IN_GAME_VERIFICATION=NOT_RUN")
+          PY
+
+      - name: Confirm private-output boundary
+        run: |
+          echo "No font binary, converted text, PUA map, PNG atlas, RFNT, or IPA is uploaded."
+          echo "A passing raster test proves raster generation only; inspect real glyph appearance before RFNT integration."
