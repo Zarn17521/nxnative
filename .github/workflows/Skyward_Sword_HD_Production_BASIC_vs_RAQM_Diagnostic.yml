@@ -94,7 +94,7 @@ jobs:
           p=Path(os.environ["RUNNER_TEMP"])/"production-basic-vs-raqm-summary.json"
           r=json.loads(p.read_text())
           assert r["glyph_count"] > 0
-          assert r["production_layout"] == "APPROXIMATED_NOT_GAME_RENDERED"
+          assert r["production_layout"] == "PRODUCTION_GLYPH_FIT_AND_ATLAS_CELL_APPROXIMATION_NOT_GAME_RENDERED"
           assert r["semantic_correctness"] == "NOT_VERIFIED"
           assert r["rfnt"] == "NOT_RUN" and r["ipa"] == "NOT_RUN"
           print("DIAGNOSTIC_ARTIFACTS=PASS")
