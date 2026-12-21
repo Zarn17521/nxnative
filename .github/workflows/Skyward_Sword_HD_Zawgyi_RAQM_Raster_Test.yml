@@ -70,8 +70,10 @@ jobs:
           python dm/tools/skyward_myanmar_zawgyi_convert.py \
             --input docs/skyward-sword-hd-myanmar-unicode/translations/action-001-Action.my-MM.jsonl \
             --output "$RUNNER_TEMP/skyward-action-zawgyi-private.jsonl" \
-            --report "$RUNNER_TEMP/zawgyi-conversion-report.json"
-          cat "$RUNNER_TEMP/zawgyi-conversion-report.json"
+            --report "$RUNNER_TEMP/zawgyi-conversion-report.json" \
+            > "$RUNNER_TEMP/zawgyi-conversion-private.log" 2>&1
+          echo "ZAWGYI_CONVERSION=PASS"
+          echo "CONVERSION_REPORT=PRIVATE"
 
       - name: Rasterize whole Zawgyi clusters with Pillow RAQM
         shell: bash
@@ -84,7 +86,8 @@ jobs:
             --font "$RUNNER_TEMP/Zawgyi-One.ttf" \
             --out-dir "$RUNNER_TEMP/zawgyi-raqm-raster-private" \
             --transformed-out "$RUNNER_TEMP/skyward-action-zawgyi-pua-private.jsonl" \
-            --font-px 28
+            --font-px 28 \
+            > "$RUNNER_TEMP/zawgyi-raqm-private.log" 2>&1
           python - <<'PY'
           import json
           import os
@@ -106,6 +109,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          source "$RUNNER_TEMP/venv/bin/activate"
           python - <<'PY'
           import os
           from pathlib import Path
