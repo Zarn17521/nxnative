@@ -208,6 +208,62 @@ jobs:
           print("IN_GAME_VERIFICATION=NOT_RUN")
           PY
 
+      - name: Build private side-by-side source-to-PUA raster comparison
+        shell: bash
+        run: |
+          set -euo pipefail
+          source "$RUNNER_TEMP/venv/bin/activate"
+          python - <<'PY'
+          import hashlib
+          import json
+          import os
+          from pathlib import Path
+          from PIL import Image, ImageChops, ImageDraw, ImageFont
+
+          temp = Path(os.environ["RUNNER_TEMP"])
+          root = temp / "zawgyi-raqm-raster-private"
+          glyph_root = root / "glyphs"
+          report = json.loads((glyph_root / "cluster-raster-report.json").read_text(encoding="utf-8"))
+          font_path = temp / "Zawgyi-One.ttf"
+          font = ImageFont.truetype(str(font_path), report["font_px"], layout_engine=ImageFont.Layout.RAQM)
+          entries = report["glyphs"]
+          cols, cell_w, cell_h = 4, 260, 116
+          rows = (len(entries) + cols - 1) // cols
+          sheet = Image.new("RGB", (cols * cell_w, rows * cell_h), "white")
+          draw = ImageDraw.Draw(sheet)
+          label_font = ImageFont.load_default()
+          for index, entry in enumerate(entries):
+              original = entry["cluster"]
+              bbox = font.getbbox(original, anchor="ls")
+              left, top, right, bottom = bbox
+              w, h = max(1, right-left), max(1, bottom-top)
+              rerendered = Image.new("L", (w+4, h+4), 0)
+              ImageDraw.Draw(rerendered).text((2-left, 2-top), original, font=font, fill=255, anchor="ls")
+              generated = Image.open(glyph_root / entry["png"]).convert("L")
+              assert rerendered.size == generated.size, f"size mismatch for {entry['pua']}"
+              assert ImageChops.difference(rerendered, generated).getbbox() is None, f"rerender mismatch for {entry['pua']}"
+              x, y = (index % cols) * cell_w, (index // cols) * cell_h
+              for image, offset in ((rerendered, 18), (generated, 148)):
+                  image.thumbnail((104, 76))
+                  sheet.paste(image.convert("RGB"), (x + offset, y + 5))
+              draw.text((x + 18, y + 88), "SOURCE CLUSTER", fill="black", font=label_font)
+              draw.text((x + 148, y + 88), "PUA BITMAP", fill="black", font=label_font)
+              draw.text((x + 18, y + 101), entry["pua"], fill="black", font=label_font)
+          out = temp / "zawgyi-source-to-pua-comparison.png"
+          sheet.save(out, optimize=True)
+          print("SOURCE_TO_PUA_RASTER_REPRODUCIBILITY=PASS")
+          print(f"SOURCE_TO_PUA_COMPARISON_SHEET=CREATED count={len(entries)} size={sheet.width}x{sheet.height}")
+          print("VISUAL_SEMANTICS=NOT_VERIFIED")
+          PY
+
+      - name: Upload source-to-PUA comparison sheet
+        uses: actions/upload-artifact@v4
+        with:
+          name: zawgyi-source-to-pua-comparison
+          path: ${{ runner.temp }}/zawgyi-source-to-pua-comparison.png
+          if-no-files-found: error
+          retention-days: 3
+
       - name: Build glyph-only visual contact sheet
         shell: bash
         run: |
