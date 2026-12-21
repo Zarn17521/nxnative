@@ -59,7 +59,7 @@ def main() -> int:
         generated_origin = (pad - gen_bbox[0], pad - gen_bbox[1])
         # Re-render is intentionally avoided: translate the existing bitmap from
         # its original canvas coordinates into the shared origin/baseline frame.
-        generated.paste(generated_src, (generated_origin[0] - 2, generated_origin[1] - 2))
+        generated.paste(generated_src, (pad - 2 + gen_bbox[0] - min_left, pad - 2 + gen_bbox[1] - min_top))
 
         diff = ImageChops.difference(ref, generated)
         changed = diff.getbbox() is not None
