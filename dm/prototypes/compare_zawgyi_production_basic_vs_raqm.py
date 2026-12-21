@@ -70,7 +70,7 @@ def main():
         d.text((x+306,y+162),"RAQM whole cluster",fill="black",font=label)
         details.append({"pua":e["pua"],"source_codepoints":[f"U+{ord(c):04X}" for c in text],
           "production_style_bbox":list(prod.getbbox() or (0,0,0,0)),
-          "raqm_bbox":list(shaped.getbbox() or (0,0,0,0)),"pixel_exact":not changed})
+          "raqm_bbox":list(rb),"pixel_exact":not changed})
     a.out.parent.mkdir(parents=True,exist_ok=True); sheet.save(a.out,optimize=True)
     summary={"comparison":"BASIC per-codepoint composition with production ZERO_ADVANCE rules vs RAQM whole grapheme cluster",
       "glyph_count":len(entries),"pixel_exact_matches":exact,"pixel_differing_glyphs":differing,
