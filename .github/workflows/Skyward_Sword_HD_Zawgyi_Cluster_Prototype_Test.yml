@@ -1,0 +1,47 @@
+name: Skyward Sword HD Zawgyi Cluster Prototype Test
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - SSHD_MMSub_Translation
+    paths:
+      - dm/prototypes/skyward_zawgyi_cluster_raqm.py
+      - .github/workflows/Skyward_Sword_HD_Zawgyi_Cluster_Prototype_Test.yml
+
+permissions:
+  contents: read
+
+jobs:
+  prototype-self-test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Checkout translation branch
+        uses: actions/checkout@v4
+        with:
+          ref: SSHD_MMSub_Translation
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install isolated test dependencies
+        run: python -m pip install --disable-pip-version-check Pillow regex
+
+      - name: Check Python syntax
+        run: python -m py_compile dm/prototypes/skyward_zawgyi_cluster_raqm.py
+
+      - name: Run grapheme segmentation self-test
+        run: python dm/prototypes/skyward_zawgyi_cluster_raqm.py --self-test
+
+      - name: Report test boundary
+        run: |
+          echo "PROTOTYPE_SYNTAX=CHECKED"
+          echo "GRAPHEME_SEGMENTATION=SELF_TESTED"
+          echo "RAQM_FONT_RASTER=NOT_RUN"
+          echo "RFNT_BUILD=NOT_RUN"
+          echo "IPA_BUILD=NOT_RUN"
+          echo "IN_GAME_VERIFICATION=NOT_RUN"
