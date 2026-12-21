@@ -33,7 +33,7 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/venv"
           source "$RUNNER_TEMP/venv/bin/activate"
           python -m pip install --upgrade pip
-          python -m pip install regex burmese-tools==0.1.2
+          python -m pip install regex burmese-tools==0.1.2 fonttools
           python -m pip install --no-binary=Pillow pillow
           python - <<'PY'
           from PIL import features
