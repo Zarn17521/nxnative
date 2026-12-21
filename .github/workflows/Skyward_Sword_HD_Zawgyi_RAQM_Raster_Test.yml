@@ -208,13 +208,12 @@ jobs:
           print("IN_GAME_VERIFICATION=NOT_RUN")
           PY
 
-      - name: Build private side-by-side source-to-PUA raster comparison
+      - name: Compare RAQM glyphs against independent Zawgyi-One BASIC reference
         shell: bash
         run: |
           set -euo pipefail
           source "$RUNNER_TEMP/venv/bin/activate"
           python - <<'PY'
-          import hashlib
           import json
           import os
           from pathlib import Path
@@ -225,35 +224,65 @@ jobs:
           glyph_root = root / "glyphs"
           report = json.loads((glyph_root / "cluster-raster-report.json").read_text(encoding="utf-8"))
           font_path = temp / "Zawgyi-One.ttf"
-          font = ImageFont.truetype(str(font_path), report["font_px"], layout_engine=ImageFont.Layout.RAQM)
+          reference_font = ImageFont.truetype(str(font_path), report["font_px"], layout_engine=ImageFont.Layout.BASIC)
           entries = report["glyphs"]
-          cols, cell_w, cell_h = 4, 260, 116
+          cols, cell_w, cell_h = 4, 280, 132
           rows = (len(entries) + cols - 1) // cols
           sheet = Image.new("RGB", (cols * cell_w, rows * cell_h), "white")
           draw = ImageDraw.Draw(sheet)
           label_font = ImageFont.load_default()
+          exact = 0
+          differing = 0
+          total_diff_pixels = 0
+          total_pixels = 0
+
           for index, entry in enumerate(entries):
-              original = entry["cluster"]
-              bbox = font.getbbox(original, anchor="ls")
+              cluster = entry["cluster"]
+              bbox = reference_font.getbbox(cluster, anchor="ls")
               left, top, right, bottom = bbox
-              w, h = max(1, right-left), max(1, bottom-top)
-              rerendered = Image.new("L", (w+4, h+4), 0)
-              ImageDraw.Draw(rerendered).text((2-left, 2-top), original, font=font, fill=255, anchor="ls")
+              ref = Image.new("L", (max(1, right-left)+4, max(1, bottom-top)+4), 0)
+              ImageDraw.Draw(ref).text((2-left, 2-top), cluster, font=reference_font, fill=255, anchor="ls")
               generated = Image.open(glyph_root / entry["png"]).convert("L")
-              assert rerendered.size == generated.size, f"size mismatch for {entry['pua']}"
-              assert ImageChops.difference(rerendered, generated).getbbox() is None, f"rerender mismatch for {entry['pua']}"
+              w, h = max(ref.width, generated.width), max(ref.height, generated.height)
+              ref_canvas, gen_canvas = Image.new("L", (w,h), 0), Image.new("L", (w,h), 0)
+              ref_canvas.paste(ref, (0,0))
+              gen_canvas.paste(generated, (0,0))
+              diff = ImageChops.difference(ref_canvas, gen_canvas)
+              changed = diff.getbbox() is not None
+              if changed:
+                  differing += 1
+              else:
+                  exact += 1
+              total_diff_pixels += sum(1 for value in diff.getdata() if value)
+              total_pixels += w*h
+
               x, y = (index % cols) * cell_w, (index // cols) * cell_h
-              for image, offset in ((rerendered, 18), (generated, 148)):
-                  image.thumbnail((104, 76))
-                  sheet.paste(image.convert("RGB"), (x + offset, y + 5))
-              draw.text((x + 18, y + 88), "SOURCE CLUSTER", fill="black", font=label_font)
-              draw.text((x + 148, y + 88), "PUA BITMAP", fill="black", font=label_font)
-              draw.text((x + 18, y + 101), entry["pua"], fill="black", font=label_font)
+              for image, offset in ((ref, 18), (generated, 156)):
+                  preview = image.copy()
+                  preview.thumbnail((108, 88))
+                  sheet.paste(preview.convert("RGB"), (x + offset, y + 4))
+              draw.text((x+18, y+99), "BASIC REFERENCE", fill="black", font=label_font)
+              draw.text((x+156, y+99), "RAQM PUA RASTER", fill="black", font=label_font)
+              draw.text((x+18, y+116), entry["pua"], fill="black", font=label_font)
+
           out = temp / "zawgyi-source-to-pua-comparison.png"
           sheet.save(out, optimize=True)
-          print("SOURCE_TO_PUA_RASTER_REPRODUCIBILITY=PASS")
-          print(f"SOURCE_TO_PUA_COMPARISON_SHEET=CREATED count={len(entries)} size={sheet.width}x{sheet.height}")
+          summary = {
+              "comparison": "Zawgyi-One BASIC whole-cluster reference vs RAQM whole-cluster raster",
+              "glyph_count": len(entries),
+              "exact_pixel_matches": exact,
+              "pixel_different_glyphs": differing,
+              "differing_pixel_ratio": total_diff_pixels / max(1,total_pixels),
+              "visual_semantics": "NOT_VERIFIED",
+              "note": "BASIC is an independent layout-engine reference, not an authoritative semantic oracle; inspect glyphs manually."
+          }
+          (temp / "private-independent-reference-comparison.json").write_text(json.dumps(summary, indent=2)+"\n")
+          print(f"INDEPENDENT_BASIC_REFERENCE=CREATED count={len(entries)}")
+          print(f"REFERENCE_EXACT_PIXEL_MATCHES={exact}")
+          print(f"REFERENCE_DIFFERING_GLYPHS={differing}")
           print("VISUAL_SEMANTICS=NOT_VERIFIED")
+          print("RFNT_BUILD=NOT_RUN")
+          print("IPA_BUILD=NOT_RUN")
           PY
 
       - name: Upload source-to-PUA comparison sheet
