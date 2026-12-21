@@ -102,7 +102,49 @@ jobs:
           print("IN_GAME_VERIFICATION=NOT_RUN")
           PY
 
+      - name: Build glyph-only visual contact sheet
+        shell: bash
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import os
+          from pathlib import Path
+          from PIL import Image, ImageDraw, ImageFont
+          root = Path(os.environ["RUNNER_TEMP"]) / "zawgyi-raqm-raster-private" / "glyphs"
+          files = sorted(root.glob("[0-9A-F][0-9A-F][0-9A-F][0-9A-F].png"))
+          if not files:
+              raise SystemExit("No PUA glyph PNGs found")
+          cols, cell_w, cell_h = 9, 112, 104
+          rows = (len(files) + cols - 1) // cols
+          sheet = Image.new("RGB", (cols * cell_w, rows * cell_h), "white")
+          draw = ImageDraw.Draw(sheet)
+          label_font = ImageFont.load_default()
+          for index, path in enumerate(files):
+              glyph = Image.open(path).convert("L")
+              glyph.thumbnail((88, 72))
+              x = (index % cols) * cell_w
+              y = (index // cols) * cell_h
+              gx = x + (cell_w - glyph.width) // 2
+              gy = y + 4 + (72 - glyph.height) // 2
+              sheet.paste(glyph.convert("RGB"), (gx, gy))
+              # ASCII PUA identifier only; no source text or font data is included.
+              draw.text((x + 8, y + 80), path.stem, fill="black", font=label_font)
+          out = Path(os.environ["RUNNER_TEMP"]) / "zawgyi-glyph-only-contact-sheet.png"
+          sheet.save(out, optimize=True)
+          print(f"GLYPH_CONTACT_SHEET=CREATED count={len(files)} size={sheet.width}x{sheet.height}")
+          print("CONTACT_SHEET_CONTENT=GLYPHS_AND_PUA_LABELS_ONLY")
+          PY
+
+      - name: Upload glyph-only contact sheet
+        uses: actions/upload-artifact@v4
+        with:
+          name: zawgyi-glyph-only-contact-sheet
+          path: ${{ runner.temp }}/zawgyi-glyph-only-contact-sheet.png
+          if-no-files-found: error
+          retention-days: 3
+
       - name: Confirm private-output boundary
         run: |
-          echo "No font binary, converted text, PUA map, PNG atlas, RFNT, or IPA is uploaded."
-          echo "A passing raster test proves raster generation only; inspect real glyph appearance before RFNT integration."
+          echo "Only the glyph-only contact sheet with PUA labels is uploaded."
+          echo "Font binary, converted text, PUA map, raster report, RFNT, and IPA remain private."
+          echo "A passing raster test proves raster generation only; inspect glyph appearance before RFNT integration."
