@@ -49,15 +49,13 @@ def main():
             if ord(c) not in ZERO_ADVANCE:
                 pen += round(basic.getlength(c))
         rb=raqm.getbbox(text,anchor="ls")
-        rw=max(1,rb[2]-rb[0]); rh=max(1,rb[3]-rb[1])
-        shaped=Image.new("L",(rw+pad*2,rh+pad*2),0)
-        ImageDraw.Draw(shaped).text((pad-rb[0],pad-rb[1]),text,font=raqm,fill=255,anchor="ls")
-        # Align each bitmap to its text origin/baseline, not its canvas bbox.
-        # Both were drawn with baseline at pad-miny / pad respectively.
-        canvas_w=max(prod.width,shaped.width)
-        canvas_h=max(prod.height,shaped.height)
+        # Render RAQM onto the same text-origin and baseline as the
+        # per-codepoint composition; do not align by ink bbox/top.
+        canvas_w=max(prod.width, pad-minx+rb[2]+pad, pad-minx+rb[0]+pad)
+        canvas_h=max(prod.height, baseline+rb[3]+pad, baseline+rb[1]+pad)
         pc=Image.new("L",(canvas_w,canvas_h),0); rc=Image.new("L",(canvas_w,canvas_h),0)
-        pc.paste(prod,(0,0)); rc.paste(shaped,(0,0))
+        pc.paste(prod,(0,0))
+        ImageDraw.Draw(rc).text((pad-minx,baseline),text,font=raqm,fill=255,anchor="ls")
         diff=ImageChops.difference(pc,rc)
         changed=diff.getbbox() is not None
         exact += int(not changed); differing += int(changed)
