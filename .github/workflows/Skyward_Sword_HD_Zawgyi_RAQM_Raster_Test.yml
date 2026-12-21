@@ -87,8 +87,10 @@ jobs:
             --font-px 28
           python - <<'PY'
           import json
+          import os
           from pathlib import Path
-          report = json.loads(Path("$RUNNER_TEMP/zawgyi-raqm-raster-private/glyphs/cluster-raster-report.json").read_text())
+          report_path = Path(os.environ["RUNNER_TEMP"]) / "zawgyi-raqm-raster-private" / "glyphs" / "cluster-raster-report.json"
+          report = json.loads(report_path.read_text())
           assert report["raqm"] and report["freetype2"]
           assert report["cluster_count"] > 0
           assert all(glyph["bitmap_size"][0] > 0 and glyph["bitmap_size"][1] > 0 for glyph in report["glyphs"])
