@@ -1,0 +1,123 @@
+name: Skyward Sword HD Production BASIC vs RAQM Diagnostic
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - SSHD_MMSub_Translation
+    paths:
+      - dm/prototypes/compare_zawgyi_production_basic_vs_raqm.py
+      - dm/prototypes/skyward_zawgyi_cluster_raqm.py
+      - .github/workflows/Skyward_Sword_HD_Production_BASIC_vs_RAQM_Diagnostic.yml
+
+permissions:
+  contents: read
+
+jobs:
+  private-production-style-comparison:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Checkout translation branch
+        uses: actions/checkout@v4
+        with:
+          ref: SSHD_MMSub_Translation
+          persist-credentials: false
+
+      - name: Install private raster dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends libraqm-dev libfreetype-dev libharfbuzz-dev libfribidi-dev libjpeg-dev zlib1g-dev libpng-dev pkg-config
+          python3 -m venv "$RUNNER_TEMP/venv"
+          source "$RUNNER_TEMP/venv/bin/activate"
+          python -m pip install --upgrade pip
+          python -m pip install regex burmese-tools==0.1.2
+          python -m pip install --no-binary=Pillow pillow
+          python - <<'PY'
+          from PIL import features
+          assert features.check_feature("raqm")
+          assert features.check_module("freetype2")
+          print("RAQM_AND_FREETYPE=PASS")
+          PY
+
+      - name: Fetch pinned font privately
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --fail --location --retry 3 --silent --show-error "https://raw.githubusercontent.com/yathit/waitzar/master/release_1.5/Zawgyi-One.ttf" -o "$RUNNER_TEMP/Zawgyi-One.ttf"
+          actual="$(git hash-object "$RUNNER_TEMP/Zawgyi-One.ttf")"
+          test "$actual" = "4af41074416a50a615d6f8d31ae65cd0faf24338"
+          echo "PINNED_FONT_HASH=PASS"
+
+      - name: Convert representative subtitle sample privately
+        shell: bash
+        run: |
+          set -euo pipefail
+          source "$RUNNER_TEMP/venv/bin/activate"
+          python dm/tools/skyward_myanmar_zawgyi_convert.py --self-test
+          python dm/tools/skyward_myanmar_zawgyi_convert.py \
+            --input docs/skyward-sword-hd-myanmar-unicode/translations/action-001-Action.my-MM.jsonl \
+            --output "$RUNNER_TEMP/action-zawgyi-private.jsonl" \
+            --report "$RUNNER_TEMP/conversion-report-private.json" \
+            > "$RUNNER_TEMP/conversion-private.log" 2>&1
+          echo "ZAWGYI_CONVERSION=PASS"
+
+      - name: Rasterize clusters with RAQM privately
+        shell: bash
+        run: |
+          set -euo pipefail
+          source "$RUNNER_TEMP/venv/bin/activate"
+          python dm/prototypes/skyward_zawgyi_cluster_raqm.py \
+            --translations "$RUNNER_TEMP/action-zawgyi-private.jsonl" \
+            --font "$RUNNER_TEMP/Zawgyi-One.ttf" \
+            --out-dir "$RUNNER_TEMP/raqm-private" \
+            --transformed-out "$RUNNER_TEMP/action-pua-private.jsonl" \
+            --font-px 28 > "$RUNNER_TEMP/raqm-private.log" 2>&1
+          echo "RAQM_CLUSTER_RASTER=PASS"
+
+      - name: Compare production-style BASIC composition with RAQM
+        shell: bash
+        run: |
+          set -euo pipefail
+          source "$RUNNER_TEMP/venv/bin/activate"
+          python -m py_compile dm/prototypes/compare_zawgyi_production_basic_vs_raqm.py
+          python dm/prototypes/compare_zawgyi_production_basic_vs_raqm.py \
+            --report "$RUNNER_TEMP/raqm-private/glyphs/cluster-raster-report.json" \
+            --font "$RUNNER_TEMP/Zawgyi-One.ttf" \
+            --out "$RUNNER_TEMP/production-basic-vs-raqm.png" \
+            --summary "$RUNNER_TEMP/production-basic-vs-raqm-summary.json"
+          python - <<'PY'
+          import json, os
+          from pathlib import Path
+          p=Path(os.environ["RUNNER_TEMP"])/"production-basic-vs-raqm-summary.json"
+          r=json.loads(p.read_text())
+          assert r["glyph_count"] > 0
+          assert r["production_layout"] == "APPROXIMATED_NOT_GAME_RENDERED"
+          assert r["semantic_correctness"] == "NOT_VERIFIED"
+          assert r["rfnt"] == "NOT_RUN" and r["ipa"] == "NOT_RUN"
+          print("DIAGNOSTIC_ARTIFACTS=PASS")
+          print(f"COMPARED_CLUSTERS={r['glyph_count']}")
+          print(f"PIXEL_EXACT_MATCHES={r['pixel_exact_matches']}")
+          print(f"PIXEL_DIFFERING_GLYPHS={r['pixel_differing_glyphs']}")
+          print("SEMANTIC_CORRECTNESS=NOT_VERIFIED")
+          print("RFNT_BUILD=NOT_RUN")
+          print("IPA_BUILD=NOT_RUN")
+          PY
+
+      - name: Upload private-safe diagnostic images and summary
+        uses: actions/upload-artifact@v4
+        with:
+          name: production-basic-vs-raqm-diagnostic
+          path: |
+            ${{ runner.temp }}/production-basic-vs-raqm.png
+            ${{ runner.temp }}/production-basic-vs-raqm-summary.json
+          if-no-files-found: error
+          retention-days: 3
+
+      - name: Confirm private input boundary
+        run: |
+          echo "Font, converted subtitle text, PUA map, and raw glyph report remain private."
+          echo "Only raster comparison image and summary metadata are uploaded."
+          echo "This diagnostic is not an RFNT, IPA, or in-game verification."
