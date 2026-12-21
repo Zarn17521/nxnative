@@ -7,6 +7,7 @@ on:
       - SSHD_MMSub_Translation
     paths:
       - dm/prototypes/skyward_zawgyi_cluster_raqm.py
+      - dm/prototypes/compare_zawgyi_basic_raqm_baseline.py
       - dm/tools/skyward_myanmar_zawgyi_convert.py
       - docs/skyward-sword-hd-myanmar-unicode/translations/action-001-Action.my-MM.jsonl
       - .github/workflows/Skyward_Sword_HD_Zawgyi_RAQM_Raster_Test.yml
@@ -290,6 +291,29 @@ jobs:
         with:
           name: zawgyi-source-to-pua-comparison
           path: ${{ runner.temp }}/zawgyi-source-to-pua-comparison.png
+          if-no-files-found: error
+          retention-days: 3
+
+      - name: Compare BASIC and RAQM with shared baseline and text origin
+        shell: bash
+        run: |
+          set -euo pipefail
+          source "$RUNNER_TEMP/venv/bin/activate"
+          python -m py_compile dm/prototypes/compare_zawgyi_basic_raqm_baseline.py
+          python dm/prototypes/compare_zawgyi_basic_raqm_baseline.py \
+            --report "$RUNNER_TEMP/zawgyi-raqm-raster-private/glyphs/cluster-raster-report.json" \
+            --font "$RUNNER_TEMP/Zawgyi-One.ttf" \
+            --glyph-dir "$RUNNER_TEMP/zawgyi-raqm-raster-private/glyphs" \
+            --out "$RUNNER_TEMP/zawgyi-baseline-normalized-comparison.png" \
+            --summary "$RUNNER_TEMP/zawgyi-baseline-normalized-summary.json"
+
+      - name: Upload baseline-normalized comparison
+        uses: actions/upload-artifact@v4
+        with:
+          name: zawgyi-baseline-normalized-comparison
+          path: |
+            ${{ runner.temp }}/zawgyi-baseline-normalized-comparison.png
+            ${{ runner.temp }}/zawgyi-baseline-normalized-summary.json
           if-no-files-found: error
           retention-days: 3
 
