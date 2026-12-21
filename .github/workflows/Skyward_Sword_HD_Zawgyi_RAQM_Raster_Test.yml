@@ -105,6 +105,109 @@ jobs:
           print("IN_GAME_VERIFICATION=NOT_RUN")
           PY
 
+      - name: Run private glyph mapping and bitmap layout audit
+        shell: bash
+        run: |
+          set -euo pipefail
+          source "$RUNNER_TEMP/venv/bin/activate"
+          python - <<'PY'
+          import json
+          import os
+          import re
+          from pathlib import Path
+          from PIL import Image
+
+          temp = Path(os.environ["RUNNER_TEMP"])
+          converted_path = temp / "skyward-action-zawgyi-private.jsonl"
+          transformed_path = temp / "skyward-action-zawgyi-pua-private.jsonl"
+          root = temp / "zawgyi-raqm-raster-private"
+          mapping = json.loads((root / "cluster-pua-map.json").read_text(encoding="utf-8"))
+          raster = json.loads((root / "glyphs" / "cluster-raster-report.json").read_text(encoding="utf-8"))
+          entries = mapping["entries"]
+          assert len(entries) == mapping["cluster_count"] > 0
+          pua_values = [entry["pua_codepoint"] for entry in entries]
+          assert len(pua_values) == len(set(pua_values)), "duplicate PUA assignment"
+          assert all(0xE000 <= cp <= 0xF8FF for cp in pua_values), "PUA outside BMP private-use area"
+          cluster_to_pua = {entry["cluster"]: chr(entry["pua_codepoint"]) for entry in entries}
+          assert len(cluster_to_pua) == len(entries), "duplicate cluster mapping"
+          try:
+              import regex
+          except ImportError as exc:
+              raise SystemExit("regex dependency missing") from exc
+          myanmar_ranges = ((0x1000, 0x109F), (0xA9E0, 0xA9FF), (0xAA60, 0xAA7F))
+          def is_myanmar(cluster):
+              return any(lo <= ord(ch) <= hi for ch in cluster for lo, hi in myanmar_ranges)
+          protected = re.compile(r"⟦[^⟧]*⟧|%(?:\d+\$)?[-+#0 ]*(?:\d+|\*)?(?:\.(?:\d+|\*))?[sdif]|\{\d+\}")
+          def read_jsonl(path):
+              return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+          source_rows, output_rows = read_jsonl(converted_path), read_jsonl(transformed_path)
+          assert len(source_rows) == len(output_rows) > 0, "record count changed"
+          replaced_total = 0
+          for index, (source, output) in enumerate(zip(source_rows, output_rows)):
+              assert set(source) == set(output), f"record schema changed at row {index}"
+              for key in source:
+                  if key != "translation_text":
+                      assert source[key] == output[key], f"non-text field changed at row {index}"
+              src, dst = source["translation_text"], output["translation_text"]
+              assert protected.findall(src) == protected.findall(dst), f"control tag/placeholder changed at row {index}"
+              expected = []
+              for cluster in regex.findall(r"\X", src):
+                  if is_myanmar(cluster):
+                      assert cluster in cluster_to_pua, f"unmapped Myanmar cluster at row {index}"
+                      expected.append(cluster_to_pua[cluster])
+                      replaced_total += 1
+                  else:
+                      expected.append(cluster)
+              assert "".join(expected) == dst, f"unexpected text mutation at row {index}"
+              assert not any(is_myanmar(c) for c in regex.findall(r"\X", dst)), f"raw Myanmar cluster remains at row {index}"
+          assert len(raster["glyphs"]) == len(entries), "raster/map count mismatch"
+          glyph_root = root / "glyphs"
+          edge_touch_count = 0
+          polarity = {"black": 0, "gray": 0, "white": 0}
+          for glyph in raster["glyphs"]:
+              image_path = glyph_root / glyph["png"]
+              assert image_path.is_file(), f"missing raster {glyph['png']}"
+              with Image.open(image_path) as image:
+                  image = image.convert("L")
+                  assert image.getbbox() is not None, f"empty raster {glyph['pua']}"
+                  pixels = image.load()
+                  w, h = image.size
+                  edge = [pixels[x, y] for x in range(w) for y in range(h)
+                          if x < 2 or y < 2 or x >= w - 2 or y >= h - 2]
+                  assert edge and max(edge) == 0, f"glyph touches safety padding: {glyph['pua']}"
+                  lo, hi = image.getextrema()
+                  assert hi > 0, f"no ink pixels: {glyph['pua']}"
+                  if lo == 0: polarity["black"] += 1
+                  if hi < 255: polarity["gray"] += 1
+                  if hi == 255: polarity["white"] += 1
+          summary = {
+              "status": "PASS_PRIVATE_MAPPING_AND_BITMAP_LAYOUT",
+              "records_checked": len(source_rows),
+              "unique_cluster_mappings": len(entries),
+              "cluster_occurrences_replaced": replaced_total,
+              "control_tags_and_placeholders": "PRESERVED",
+              "non_myanmar_text_and_record_fields": "PRESERVED",
+              "raw_myanmar_left_in_transformed_text": False,
+              "raster_count_matches_mapping": True,
+              "glyphs_nonempty_and_inside_padding": True,
+              "bitmap_polarity": "white_ink_on_black_background_for_grayscale_source",
+              "polarity_sample_counts": polarity,
+              "visual_semantics": "NOT_VERIFIED",
+              "rfnt_build": "NOT_RUN",
+              "ipa_build": "NOT_RUN",
+              "in_game": "NOT_VERIFIED"
+          }
+          (temp / "private-glyph-layout-audit.json").write_text(json.dumps(summary, indent=2) + "\n")
+          print("GLYPH_MAPPING_AUDIT=PASS")
+          print("PLACEHOLDER_AND_CONTROL_TAG_PRESERVATION=PASS")
+          print("NON_MYANMAR_TEXT_PRESERVATION=PASS")
+          print("BITMAP_PADDING_AND_POLARITY_AUDIT=PASS")
+          print("VISUAL_SEMANTICS=NOT_VERIFIED")
+          print("RFNT_BUILD=NOT_RUN")
+          print("IPA_BUILD=NOT_RUN")
+          print("IN_GAME_VERIFICATION=NOT_RUN")
+          PY
+
       - name: Build glyph-only visual contact sheet
         shell: bash
         run: |
