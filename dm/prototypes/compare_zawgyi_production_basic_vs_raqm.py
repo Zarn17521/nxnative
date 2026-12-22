@@ -34,8 +34,10 @@ def production_cell(ch: str, font_path: Path, args):
     ImageDraw.Draw(high).text((x, args.baseline * args.supersample), ch,
                               font=font, fill=255, anchor="ls")
     cell = high.resize((args.cell_width, args.cell_height), Image.Resampling.LANCZOS)
-    if cell.getbbox() is None:
-        raise ValueError(f"empty production cell: U+{ord(ch):04X}")
+    # Whitespace (notably U+0020) has no ink by design; preserve its
+    # advance metric and let the CWDH composition move the pen normally.
+    if cell.getbbox() is None and not ch.isspace():
+        raise ValueError(f"unexpected empty production cell: U+{ord(ch):04X}")
     advance = 0 if ord(ch) in ZERO_ADVANCE else max(
         1, round(font.getlength(ch) / args.supersample)
     )
