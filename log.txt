@@ -1,0 +1,399 @@
+boot: env DM_NVN_SHDUMP=shdump (env.txt)
+boot: env DM_NO_BC_ASTC=bc1 (env.txt)
+boot: env DM_PSO_MTL4=0 (env.txt)
+boot: env DM_METAL_HUD=1 (env.txt)
+boot: game language en-US
+boot: game files /var/mobile/Containers/Data/Application/5574AC68-AAA8-42D6-8FF4-2A12262E2FF2/Documents/Applications/org.nxnative.0100d2d0190a4000.app/romfs.img
+boot: DLC from /var/mobile/Containers/Data/Application/5574AC68-AAA8-42D6-8FF4-2A12262E2FF2/Documents/Applications/org.nxnative.0100d2d0190a4000.app/aoc
+[dm] build: commit 634829096267+dirty, shader chain 81ba7c93c42d, profile 0100D2D0190A4000
+[dm] key numbers K18=273 KTLS=274 KTLR=275 KGATE=276
+[dm] main: gates 31 patch_off 0x44d0000 keys 273/274/275/276
+[dm] main: base 0x109a58000 size 0x4530000
+[dm] subsdk0: gates 17 patch_off 0x6a0000 keys 273/274/275/276
+[dm] subsdk0: base 0x10dfac000 size 0x70c000
+[dm] sdk: gates 129 patch_off 0xdd0000 keys 273/274/275/276
+[dm] sdk: base 0x10e718000 size 0xe64000
+[dm] main: undefined weak __rel_dyn_end bound to 0
+[dm] main: undefined weak __rel_dyn_start bound to 0
+[dm] main: undefined weak __rel_plt_end bound to 0
+[dm] main: undefined weak __rel_plt_start bound to 0
+[dm] main: reloc relative=286161 relr=0 abs/glob=2151 jump=661
+[dm] subsdk0: undefined weak __rel_dyn_end bound to 0
+[dm] subsdk0: undefined weak __rel_dyn_start bound to 0
+[dm] subsdk0: undefined weak __rel_plt_end bound to 0
+[dm] subsdk0: undefined weak __rel_plt_start bound to 0
+[dm] subsdk0: _ZNSt3__115basic_stringbufIcNS_11char_traitsIcEENS_9allocatorIcEEE7seekoffExNS_8ios_base7seekdirEj bound to an earlier module's definition (main)
+[dm] subsdk0: _ZNSt3__115basic_stringbufIcNS_11char_traitsIcEENS_9allocatorIcEEED2Ev bound to an earlier module's definition (main)
+[dm] subsdk0: _ZTTNSt3__118basic_stringstreamIcNS_11char_traitsIcEENS_9allocatorIcEEEE bound to an earlier module's definition (main)
+[dm] subsdk0: _ZTv0_n24_NSt3__118basic_stringstreamIcNS_11char_traitsIcEENS_9allocatorIcEEED0Ev bound to an earlier module's definition (main)
+[dm] subsdk0: _ZNSt3__118basic_stringstreamIcNS_11char_traitsIcEENS_9allocatorIcEEED0Ev bound to an earlier module's definition (main)
+[dm] subsdk0: _ZThn16_NSt3__118basic_stringstreamIcNS_11char_traitsIcEENS_9allocatorIcEEED0Ev bound to an earlier module's definition (main)
+[dm] subsdk0: _ZNSt3__115basic_stringbufIcNS_11char_traitsIcEENS_9allocatorIcEEED0Ev bound to an earlier module's definition (main)
+[dm] subsdk0: _ZNSt3__115basic_stringbufIcNS_11char_traitsIcEENS_9allocatorIcEEE9pbackfailEi bound to an earlier module's definition (main)
+[dm] subsdk0: reloc relative=1671 relr=0 abs/glob=13750 jump=3768 (some bound to an earlier module's definition)
+[dm] subsdk0: 28 bound to an earlier module's definition in all
+[dm] sdk: undefined weak __rel_dyn_end bound to 0
+[dm] sdk: undefined weak __rel_dyn_start bound to 0
+[dm] sdk: undefined weak __rel_plt_end bound to 0
+[dm] sdk: undefined weak __rel_plt_start bound to 0
+[dm] sdk: undefined weak nnosGetDefaultUserExceptionStackForApplication bound to 0
+[dm] sdk: silk_pitch_contour_NB_iCDF bound to an earlier module's definition (subsdk0)
+[dm] sdk: silk_uniform8_iCDF bound to an earlier module's definition (subsdk0)
+[dm] sdk: silk_lsb_iCDF bound to an earlier module's definition (subsdk0)
+[dm] sdk: _ZTSN2nn2sf14IServiceObjectE bound to an earlier module's definition (subsdk0)
+[dm] sdk: silk_LSFCosTab_FIX_Q12 bound to an earlier module's definition (subsdk0)
+[dm] sdk: _ZTIN2nn2sf4impl6detail22ServiceObjectImplBase2E bound to an earlier module's definition (subsdk0)
+[dm] sdk: _ZTIN2nn2sf4impl6detail22ServiceObjectImplBase2E bound to an earlier module's definition (subsdk0)
+[dm] sdk: _ZTIN2nn2sf4impl6detail22ServiceObjectImplBase2E bound to an earlier module's definition (subsdk0)
+[dm] sdk: undefined weak nnosGetDefaultUserExceptionStackForApplication bound to 0
+[dm] sdk: reloc relative=10751 relr=0 abs/glob=14698 jump=8822 (some bound to an earlier module's definition)
+[dm] sdk: 1056 bound to an earlier module's definition in all
+[dm] force: 393 entries hit, 971 not referenced by this game
+[dm] cheats: off (neither DM_CHEATS nor DM_ROOT is set)
+[dm] sdk: NintendoSDK nnSdk-14_3_0-Release (major 14)
+[dm] stubs=0
+[dm] front end: thermal state 1, brightness 0.05, Low Power Mode off, screen 60 Hz
+launcher: saved choice DM_PSO_MTL4=1 not used: DM_PSO_MTL4=0 is set (env file)
+launcher: saved choice DM_METAL_HUD=1 not used: DM_METAL_HUD=1 is set (env file)
+launcher: 18 settings shown
+[dm] front end: rotation auto (DM_ROTATION)
+launcher: DM_OPMODE=0 (changed)
+launcher: DM_PRESENT_UPSCALE=metalfx (changed)
+launcher: DM_LANG=en-US
+launcher: DM_PICTURE_FIT=fill (changed)
+launcher: DM_ROTATION=auto
+launcher: DM_SHOW_FPS=1
+launcher: DM_TOUCH_HAPTICS=1
+launcher: DM_MOTION=1
+launcher: DM_RUMBLE=1
+launcher: DM_RUMBLE_GAIN=1.0
+launcher: DM_RUMBLE_MIN=0
+launcher: DM_PAD_PRESS_TO_JOIN=0
+launcher: DM_SW2=0
+launcher: DM_PRESENT_SNAP=1 (changed)
+launcher: DM_PSO_MTL4 kept at 0 (env file)
+launcher: DM_PSO_PREBUILD=1
+launcher: DM_NVN_ENC_THREAD=1
+launcher: DM_METAL_HUD kept at 1 (env file)
+[dm] front end: picture Fill (DM_PICTURE_FIT=fill), the 16:9 picture covers the screen in landscape and its edges are cropped
+[dm] front end: Metal performance HUD on (DM_METAL_HUD)
+[dm] front end: each controller is a player of its own, the touch gamepad plays with player 1
+[dm] front end: motion controls: the phone is the controller's six-axis sensor (hold both sticks 1 s to recenter) (axis flip xy, reference frame xArbitraryCorrectedZVertical); shaking the phone shakes the controller (threshold 1.50 G)
+[dm] front end: frame-rate counter on
+[dm] front end: layout overlay, Fill, hinge 0, divisions (
+), picture {{0, -43.125}, {852, 479.25}}, controls {{0, 0}, {852, 393}}
+[dm] audio session: sample rate 48000 Hz, I/O buffer 5.00 ms (asked for 5 ms)
+[dm] audio session: route Speaker, output channels 2 (route maximum 2)
+[dm] host loading already finished early in the background (dm_host_preload_start)
+[dm] main guest thread QoS 0x21 (priority 44)
+[dm] >>> nnosInitialize
+[dm] [mem] guest memory: memory pool 3.21 GB and the host's margin 1.60 GB (half the pool), room to the memory limit 3.97 GB, DM_GUEST_FILE unset: in files
+[dm] [mem] guest memory: 5 files of 1.00 GB in /private/var/mobile/Containers/Data/Application/5574AC68-AAA8-42D6-8FF4-2A12262E2FF2/tmp/ (unlinked, sparse, shared), 5.00 GB in all, on the apfs volume, 19.0 GB free on it (22.4 with what the system can purge); holes punched where the game gives memory back: on
+[dm] guest AS 0x7000000000 +0x140000000  heap 0x7010000000 alias 0x70f0000000 stack 0x70e0000000
+[dm] >>> nninitInitializeSdkModule
+[dm] init takeover: nndiagStartup (no-op)
+[dm] init takeover: oe::Initialize (no-op)
+[dm] init takeover: aoc::Initialize (no-op)
+[dm] init takeover: err::InitializeContextWriterApi (no-op)
+[dm] init takeover: fs::InitializeForApplication (no-op)
+[dm] init takeover: pctl::Initialize (no-op)
+[dm] init takeover: diag::InitializeApplicationAbortObserver (no-op)
+[dm] >>> nninitStartup
+[dm] [mem] heap 3.14 GB (heap region 3.25 GB)
+[dm] front end: device motion at 100 Hz
+[dm] [mem] guest file: 0.18 GB allocated on disk, 0.50 GB dirty in memory (440 ms to count, every 10 s), 0.00 GB given back as holes; process read 0.01 GB, 45950 page-ins, logical writes 0.69 GB; footprint 0.03 GB (internal 0.03, compressed 0.00, peak so far 0.03), file pages mapped (external) 0.78 GB; 18.8 GB free on its disk (22.2 with what the system can purge)
+[dm] sdk: DT_INIT +0x30 (init_array 112 entries)
+[dm] subsdk0: DT_INIT +0x30 (init_array 45 entries)
+[dm] main: DT_INIT +0x30 (init_array 621 entries)
+[dm] >>> nnMain
+[dm] nv::InitializeGraphics: pool 8.00 MB, recorded (the host's graphics layer allocates its own)
+[dm] [nvn-mtl] Metal encoding runs on its own thread (DM_NVN_ENC_THREAD=0 turns it off)
+[dm] [msl] host shader libraries: 18, compiled for iphoneos by Apple metal version 32023.925 (metalfe-32023.925.10)
+[dm] [nvn-mtl] Metal device Apple A16 GPU
+[dm] [mem] guest file: 1.88 GB allocated on disk, 0.51 GB dirty in memory (531 ms to count, every 10 s), 0.00 GB given back as holes; process read 0.03 GB, 208066 page-ins, logical writes 3.15 GB; footprint 0.04 GB (internal 0.01, compressed 0.02, peak so far 0.04), file pages mapped (external) 2.65 GB; 17.1 GB free on its disk (20.5 with what the system can purge)
+[dm] [nvn-mtl] f16 ROP probe: hardware converts float32 -> RGBA16F not toward zero (DMSH_ROUND_F16 enabled) (got 0x3c01 0x400 0x1 0x7c00)
+[dm] [gl] Metal device Apple A16 GPU; 387 shader table entries
+[dm] [gl] EGL context: OpenGL ES 3.0
+[dm] oe::SetFocusHandlingMode 1 (focus notifications)
+[dm] fs RomFS image /var/mobile/Containers/Data/Application/5574AC68-AAA8-42D6-8FF4-2A12262E2FF2/Documents/Applications/org.nxnative.0100d2d0190a4000.app/romfs.img: 1547 entries
+[dm] fs mount ROM: → /var/mobile/Containers/Data/Application/5574AC68-AAA8-42D6-8FF4-2A12262E2FF2/Documents/Applications/org.nxnative.0100d2d0190a4000.app/romfs.img (read-only)
+[dm] vi::GetDisplayVsyncEvent: 0x7010785178 signalled by the host at 60 Hz
+[dm] [nvn] device API 55.15 (SDK 14)
+[dm] [nvn-mtl] window origin: lower left (GL: viewport flipped, winding reversed, present flipped)
+[dm] [nvn-mtl] window origin: upper left
+[dm] [nvn] window origin upper left (as D3D / Metal)
+[dm] [nvn-mtl] memory pool 0x70c7c9b000+269 MB: in chunks, wired as far as lookups reach
+[dm] [nvn-mtl] memory pool 0x70ad8f0000+419 MB: in chunks, wired as far as lookups reach
+[dm] [nvn] WindowInitialize swap chain 2 textures (2 active), interval 1, first 1600x900 format 0x25
+[dm] hid supported controller styles 0x3
+[dm] hid supported controller ids 0x103 (bit n: No n+1, bit 8 Handheld, bit 9 Other)
+[dm] [nvn-mtl] shader libraries: one file, /var/mobile/Containers/Data/Application/5574AC68-AAA8-42D6-8FF4-2A12262E2FF2/Documents/Applications/org.nxnative.0100d2d0190a4000.app/msl/b-81ba7c93c42d.img
+[dm] [nvn-mtl] shader library stamp: game 0100D2D0190A4000, inputs 331138dfabf9
+[dm] [nvn-mtl] uniform read extents: 489 shaders (cb_extent.tsv)
+[dm] [nvn-mtl] shader route B (translated Switch originals): shader map 570 entries (/var/mobile/Containers/Data/Application/5574AC68-AAA8-42D6-8FF4-2A12262E2FF2/Documents/Applications/org.nxnative.0100d2d0190a4000.app/dm/shader_map.tsv), metallib directory /var/mobile/Containers/Data/Application/5574AC68-AAA8-42D6-8FF4-2A12262E2FF2/Documents/Applications/org.nxnative.0100d2d0190a4000.app/msl/b-81ba7c93c42d
+[dm] [nvn-mtl] render pipelines through the MTLDevice (iOS: DM_PSO_MTL4=1 or the profile key pso_mtl4 on turns on the Metal 4 bases, the pipeline archive and the hybrid pipelines)
+[dm] [nvn-mtl] pipeline prewarm list /var/mobile/Containers/Data/Application/5574AC68-AAA8-42D6-8FF4-2A12262E2FF2/Documents/Applications/org.nxnative.0100d2d0190a4000.app/dm/pso_manifest.tsv: 0 lines
+[dm] [nvn-mtl] pipeline prewarm list /var/mobile/Containers/Data/Application/5574AC68-AAA8-42D6-8FF4-2A12262E2FF2/Documents/Data/Application/F3B5E9B5-B4A0-4ED4-A1C4-E4580416A788/Documents/pso_user.tsv: 7 lines
+[dm] [nvn-mtl] hybrid pipelines off: a draw whose pipeline is not built yet waits for it
+[dm] [nvn-mtl] pipeline prepare: 7 lines (4 shaders, 3 render pipelines, 0 compute pipelines) in 0.01 s on 6 workers before the first frame, progress screen not shown; bases 0 compiled, 0 from the archive, 0 reused; 0 specializations
+[dm] [nvn-mtl] pipeline prewarm done: shaders 4 / render pipelines 3 (specialized fragment skipped 0) / compute pipelines 0, background time 6.1 ms; shader keys not in the shader map (another game version) 0
+[dm] [nvn-mtl] uploaded textures nothing used for 30 s are freed every 10 s, not only at memory pressure (Metal's working set under 6 GB)
+[dm] [nvn-mtl] counter timestamps: GPU start / end time of their segment, without the GPU's idle time the host's translation caused (between command buffers and between submissions) (DM_NVN_GPU_TS=segment / segment_submit_gaps / segment_gaps / submission)
+[dm] [nvn-mtl] the GPU has no BC compressed formats: BC textures are stored as ASTC 4x4 (BC1–3) or decompressed (see the DM_NO_BC_ASTC line)
+[dm] [nvn-mtl] no BC: DM_NO_BC_ASTC=bc1: BC1 is stored as ASTC 4x4, every other BC format decompressed
+[dm] [nvn-mtl] upload staging blocks: 0 created in total, swapped within a batch 0 times (0 MB of old blocks swapped out); swapped-out blocks still alive now 0, 0 MB, still in the residency set 0; GPU allocated 207 MB, residency set 7 objects, deferred-release queue 1
+[dm] [nvn-mtl] game SyncWaits wake on the GPU's signal of the fence (DM_NVN_FAST_WAKE)
+[dm] [nvn] present tick 60 Hz, interval mode game (original semantics) (game profile present_interval; present interval set by the game 1; window)
+[dm] [nvn] acquire thread time-constraint policy (period 16.667 ms, computation 2.000 ms) set
+[dm] [nvn-mtl] segmented submission: a segment is submitted between passes every 64 draws (DM_NVN_CUT, 0 = off)
+[dm] [nvn-mtl] new-texture zeroing: on (new Metal textures are undefined; new Switch memory reads 0)
+[dm] [nvn-mtl] DM_NVN_BC_ALIAS=0: textures aliasing compressed ones are written alone (diagnostic)
+[dm] [nvn-mtl] mid-pass / partial-mask / partial-scissor color clear: drawn as a full-pass triangle (first case pass 1 slot 0 mask 0xf scissor 0,0 784x441)
+[dm] [nvn] call counts off (DM_NVN_COUNT=1 turns them on)
+[dm] [nvn-mtl] present snapshots (DM_PRESENT_SNAP=1): each present is copied into a ring of 2 host textures, so the screen never samples the game's texture
+[dm] [nvn-mtl] present: without the display link the acquire waits until at most 1 present(s) queued are not yet on screen (DM_PRESENT_DEPTH; DM_PRESENT_SCREEN on)
+[dm] [nvn] WindowCrop 0,0 1120x630
+[dm] [nvn-mtl] display link: frame latency 1 (window)
+[dm] [nvn-mtl] present snapshots: ring slot 0 1600x900 format 70
+[dm] [nvn] WindowInitialize swap chain 2 textures (2 active), interval 1, first 1120x630 format 0x25
+[dm] [nvn-mtl] display link: each callback takes the frame already queued (DM_PRESENT_LATCH)
+[dm] [nvn-mtl] display link: frames in order, at most one behind
+[dm] [nvn-mtl] display link: frames standing in the present queue are left standing (DM_PRESENT_DRAIN)
+[dm] [nvn-mtl] present: picture shape 1920x1080 (1.778:1) for the front end's layout
+[dm] [nvn-mtl] present upscaling (DM_PRESENT_UPSCALE): metalfx, MetalFX's spatial scaler where the picture is shown larger than the game renders it
+[dm] [nvn-mtl] present pacing mode 0 → 1 (frame 1)
+[dm] [nvn-mtl] present snapshots: ring slot 1 1120x630 format 70
+[dm] [nvn-mtl] present upscaling: MetalFX spatial scaler 1600x900 → 2556x1437 (format 70 → 80, scaler #1, made in 8.1 ms)
+[dm] [nvn-mtl] present upscaling: MetalFX reads the presented texture itself (1600x900), no copy (DM_FX_INPLACE=0 copies it)
+[dm] [nvn-mtl] present upscaling: MetalFX writes the drawable itself (2556x1437), no present pass after it (DM_FX_DIRECT=0 keeps the pass)
+2026-12-22 09:48:51.502 DmIOS[918:47756] [libMTLHud] Metric com.apple.hud-stat.frame-interval already exist
+2026-12-22 09:48:51.502 DmIOS[918:47756] [libMTLHud] Metric com.apple.hud-stat.present-delay already exist
+2026-12-22 09:48:51.502 DmIOS[918:47756] [libMTLHud] Metric com.apple.hud-stat.fps already exist
+[dm] [nvn-mtl] present snapshots: ring slot 0 1120x630 format 70
+[dm] [nvn] TextureInitialize on a texture object that is still live (no Finalize): releasing the old host texture (first case ser=24)
+[dm] [nvn-mtl] texture in storage the CPU can read ser=28 64x64x1 format 0x95: what the GPU wrote is written into its storage on the GPU (bytes 0-128 of 64 rows from 0, 1 images)
+[dm] [nvn-mtl] shader prefetch at program creation: first library 522f986b27d58b7c_b loaded in the background (DM_NVN_PREFETCH=0 turns it off)
+[dm] [nvn-mtl] vertex conversion of the draw's vertices only: off
+[dm] [nvn-mtl] same-target continuation: first case pass 7
+[dm] [longframe] frame 1 (24.10 s) whole frame 26.6 ms, submit+present 1.0 ms, GPU 0.1 ms; new pipelines 0 + shader libraries 0, 0.0 ms in all; texture uploads 0 first + 0 re-uploads, 0.0 MB / 0.0 ms; draws with a hybrid pipeline 0
+[dm] fs mount save: → /var/mobile/Containers/Data/Application/5574AC68-AAA8-42D6-8FF4-2A12262E2FF2/Documents/Data/Application/F3B5E9B5-B4A0-4ED4-A1C4-E4580416A788/Documents/save.work (transactional save: work directory, swapped in atomically on Commit)
+[dm] time::LoadTimeZoneRule Asia/Yangon (host time zone used instead)
+[dm] ToCalendarTime: first conversion 1797909531 → 2026-12-22 09:48 (time zone +0630, offset 23400 s)
+[dm] audio #0 OpenAudioOut (default) channels 6 real output (call site main+0x127af48)
+[dm] audio #0 Start (call site main+0x127b0c0)
+[dm] [longframe] frame 3 (24.16 s) whole frame 53.6 ms, submit+present 0.1 ms, GPU 0.0 ms; new pipelines 0 + shader libraries 0, 0.0 ms in all; texture uploads 0 first + 0 re-uploads, 0.0 MB / 0.0 ms; draws with a hybrid pipeline 0
+[dm] [longframe] frame 4 (24.29 s) whole frame 132.6 ms, submit+present 2.1 ms, GPU 0.1 ms; new pipelines 0 + shader libraries 0, 0.0 ms in all; texture uploads 0 first + 0 re-uploads, 0.0 MB / 0.0 ms; draws with a hybrid pipeline 0
+[dm] [gl] EGL context: OpenGL ES 3.0, shared
+[dm] [nvn-mtl] format-converting / scaling texture copy: first case 1120x630 format 70 → 1120x630 format 70
+[dm] [nvn-mtl] same-target continuation refused (depth) pass 22
+[dm] [longframe] frame 7 (24.34 s) whole frame 29.1 ms, submit+present 5.1 ms, GPU 1.3 ms; new pipelines 0 + shader libraries 0, 0.0 ms in all; texture uploads 0 first + 0 re-uploads, 0.0 MB / 0.0 ms; draws with a hybrid pipeline 0
+[dm] [longframe] frame 8 (24.38 s) whole frame 33.0 ms, submit+present 0.1 ms, GPU 0.2 ms; new pipelines 0 + shader libraries 0, 0.0 ms in all; texture uploads 0 first + 0 re-uploads, 0.0 MB / 0.0 ms; draws with a hybrid pipeline 0
+[dm] [longframe] frame 9 (24.41 s) whole frame 33.1 ms, submit+present 0.1 ms, GPU 0.0 ms; new pipelines 0 + shader libraries 0, 0.0 ms in all; texture uploads 0 first + 0 re-uploads, 0.0 MB / 0.0 ms; draws with a hybrid pipeline 0
+[dm] [longframe] frame 10 (24.46 s) whole frame 44.6 ms, submit+present 0.1 ms, GPU 0.5 ms; new pipelines 0 + shader libraries 0, 0.0 ms in all; texture uploads 0 first + 0 re-uploads, 0.0 MB / 0.0 ms; draws with a hybrid pipeline 0
+[dm] [longframe] frame 13 (24.52 s) whole frame 49.8 ms, submit+present 1.1 ms, GPU 0.9 ms; new pipelines 0 + shader libraries 0, 0.0 ms in all; texture uploads 0 first + 0 re-uploads, 0.0 MB / 0.0 ms; draws with a hybrid pipeline 0
+[dm] [nvn-mtl] present upscaling: MetalFX spatial scaler 1120x630 → 2556x1437 (format 70 → 80, scaler #2, made in 1.0 ms)
+[dm] [longframe] frame 32 (24.83 s) whole frame 27.4 ms, submit+present 0.1 ms, GPU 0.8 ms; new pipelines 0 + shader libraries 0, 0.0 ms in all; texture uploads 0 first + 0 re-uploads, 0.0 MB / 0.0 ms; draws with a hybrid pipeline 0
+-[MTLTextureDescriptorInternal validateWithDevice:]:1421: failed assertion `Texture Descriptor Validation
+MTLTextureDescriptor has invalid pixelFormat (134).
+'
+[dm] CRASH sig=6 addr=__pthread_kill+0x8 pc=__pthread_kill+0x8 lr=pthread_kill+0x10c sp=0x131bbb290
+x0=0 x1=0 x2=0 x3=0 x4=0x73 x5=0x2e
+x6=0 x7=0 x8=0x91d604c5cbfb34a x9=0x91d604d3131434a x10=0x2 x11=0xfffffffd
+x12=0 x13=0 x14=0 x15=0 x16=0x148 x17=0x16d8ef000
+x18=0 x19=0x6 x20=0x110b x21=0x16d8ef0e0 x22=0x133d6c000 x23=0xffffffffffffffff
+x24=0x1f39d9000 x25=0x1e883b000 x26=0x141f119b0 x27=0x141f118f0 x28=0x1 
+[dm] *x17: 0x91d604c5cbfb34a 0 0x16d9fb000 0x16d38f010 0 0
+[dm] *x21: 0x16d8ef000 0x16d8ef0ac 0x770b 0x110b 0x20ff 0
+[dm] *x22: 0x133d6c028 0x133d6c0c8 0x133d6ffff 0 libsystem_platform.dylib+0x5164(0x194cce164) 0x7865544c544d5b2d
+[dm] *x24: 0 0 0 0 0 0
+[dm] *x25: OBJC_CLASS_$_NSMetadataQuery+0 OBJC_CLASS_$_NSMutableAttributedString+0 OBJC_CLASS_$_NSMutableCharacterSet+0 OBJC_CLASS_$_NSMutableIndexSet+0 OBJC_CLASS_$_NSMutableRLEArray+0 OBJC_CLASS_$_NSMutableString+0
+[dm] *x26: OBJC_CLASS_$_NSData+0x100000000000029 0x1b5f9f0007ad 0x141f4c9b0 0x34 0x50 0x200
+[dm] *x27: OBJC_CLASS_$_NSData+0x100000000000029 0x1412360007a1 0 0 0 0x200
+[dm] bt: abort+0x94 err+0 Metal+0x1e765c(0x1ae3d965c) MTLReportFailure+0x344 Metal+0xd834(0x1ae1ff834) Metal+0xe344(0x1ae200344) AGXMetalG15+0x7a884c(0x25500384c) tex_make+0x3f4 draw_setup+0x1fb0 draw_elements+0x188 dm_gl_call+0x78 dm_bigstack_ret+0 main+0xd8b35c main+0xcd9d08 main+0xcd9ac0 main+0xcbd290 main+0xcbd60c main+0xd88718 main+0x972cec
+[dm] fp=0x131bbb2b0  0x100 bytes below sp:
+[dm]   0 131bbb2a8 131bbb1c0 194cce09c
+[dm]   0 131bbb2a8 131bbb1f0 194cccf14
+[dm]   0 131bbb21e 133d6c000 0
+[dm]   1f39d9000 2 10334f7f0 13e44d000
+[dm]   191cad2e0 10334f808 0 13e75f498
+[dm]   131bbb250 191c8d194 0 13e75f498
+[dm]   131bbb270 191cad310 191cad2e0 0
+[dm]   131bbb2b0 191cad378 1f39d9000 ffffffffffffffff
+[dm] stack scan sp=0x131bbb290: [+3288]main+0x9767f0 [+3304]main+0x976b40 [+3312]main+0x22f4298 [+3432]main+0xd8b35c
+[dm] address space: 447.95 GB in 1029 regions between 0x102b84000 and 0x8000000000 (507.96 GB); largest free 59.00 GB at 0x7140000000, then 685.48 MB and 186.67 MB; threads 59
+[dm] address space by class (GB): guest 5.00 code 0.09 malloc 0.08 gpu 0.09 stack 0.11 file 4.89 other 435.94 system 1.74; footprint 0.25 GB; other by VM tag: 31 385.00 0 50.80 87 0.07
+[dm] address space regions: malloc 32, gpu 407, file 150, other 174; top file: 0x2fc8d0000+674.95 MB(r--) 0x1fa278000+203.70 MB(r--) 0x12730c000+132.84 MB(r--) 0x230b5c000+125.14 MB(r-x); top other(!31): 0x326bc8000+50.39 GB(tag=0,---) 0x281908000+114.33 MB(tag=0,---) 0x11fbec000+71.91 MB(tag=87,---) 0x10373c000+64.02 MB(tag=22,rw-)
+[dm] handle table use 48 / 4096, threads created so far 72
+[dm] same-core handoffs 49, total 1.0 ms, timed rechecks 2
+[dm] thread 0x1030 'Xfbin read' priority 54 core 2 mask 0x4 CPU 0.00s svc 6  created at tick 0 (0.0 s ago) waits:running/not waiting addr=0 last svc 0xb lr=sdk+0xdf6360
+[dm]   0x1030 registers pc=0x2484e5818 x19=0 x20=0x17454e850 x21=0x4e20 x22=0x44b82fa09b5a53 x23=0x3b9aca00 x24=0xedededed x25=0 x26=0 x27=0 x28=0
+[dm]   0x1030 x20 → 128 bytes from 0x17454e850: 00000000 00000000 000b71b0 00000000 edededed 00000000 14330000 00000001 14443b50 00000001 40208c00 00000001 40208cc0 00000001 000f4240 00000000 7454e8b0 00000001 0fe989f8 00000001 000f4240 00000000 7454ebc0 00000001 7454ea60 00000001 0fe99894 00000001 00000000 00000000 00000000 00000000 
+[dm]   0x1030 backtrace: sdk+0x12fb54
+[dm] thread 0x102f 'CpkBindInitializeThread' priority 44 core 1 mask 0x2 CPU -1.00s svc 146 exited created at tick 0, exited at tick 0 (0.6 s ago) waits:running/not waiting addr=0x10d49c3f8 last svc 0xa lr=sdk+0xdf6338
+[dm] thread 0x102e 'Flash load request' priority 59 core 2 mask 0x4 CPU 0.02s svc 635  created at tick 0 (0.6 s ago) waits:running/not waiting addr=0 last svc 0xb lr=sdk+0xdf6360
+[dm]   0x102e registers pc=0x2484e5818 x19=0 x20=0x1743b6850 x21=0x4e20 x22=0x44b82fa09b5a53 x23=0x3b9aca00 x24=0x44fa0000 x25=0 x26=0 x27=0 x28=0
+[dm]   0x102e x20 → 128 bytes from 0x1743b6850: 00000000 00000000 000b71b0 00000000 44fa0000 00000000 14330000 00000001 14443b50 00000001 401df000 00000001 401df0c0 00000001 000f4240 00000000 743b68b0 00000001 0fe989f8 00000001 000f4240 00000000 743b6bc0 00000001 743b6a60 00000001 0fe99894 00000001 00000000 00000000 00000000 00000000 
+[dm]   0x102e backtrace: sdk+0x12fb54
+[dm] thread 0x102d 'PARTICLE_DRAW_MANAGER_THREAD' priority 46 core 2 mask 0x7 CPU 0.00s svc 3  created at tick 0 (0.6 s ago) waits:condvar addr=0x701619bc1c lock word 0 condvar key 0x701619bc20=0x1 wait #302 last svc 0x1c lr=sdk+0xdf6608
+[dm]   0x102d waited-for object, 64 bytes from 0x701619bc10: 01010000 00000000 00000000 00000000 00000001 00000000 00000000 00000000 00000000 00000000 00000000 00000000 83400101 00000000 00000000 00000000 
+[dm]   0x102d guest stack: [8]sdk+0x130b5c [24]sdk+0x123678 [40]sdk+0x123650 [72]main+0x11e29a4 | x19=0x701619bc20 x20=0x701619bc1c x21=0x102d x22=0 x23=0x10de0a398 x24=0x70e065b6b8 x25=0x70e065b870 x26=0x70e065b6b0 x27=0x70e065b950 x28=0x70162283b0
+[dm]   0x102d backtrace: sdk+0x123678 main+0x11e29a4
+[dm] thread 0x102a 'CriManaDecodeThread' priority 51 core 0 mask 0x7 CPU 0.00s svc 1  created at tick 0 (0.7 s ago) waits:condvar addr=0x10df20d48 lock word 0 condvar key 0x10df20d54=0x1 wait #283 last svc 0x1c lr=sdk+0xdf6608
+[dm]   0x102a waited-for object, 64 bytes from 0x10df20d40: 00000000 00000000 00000000 00000000 00000001 00000001 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 
+[dm]   0x102a guest stack: [8]sdk+0x130b5c [24]sdk+0x1233c4 [40]sdk+0x126d64 [72]main+0x10bec7c [104]main+0x1293fe8 [136]main+0x1294310 [152]main+0x116d6d8 [232]sdk+0x129578 [248]sdk+0x129570 [264]sdk+0x12fb54 [336]sdk+0x129510 | x19=0x10df20d54 x20=0x10df20d48 x21=0x102a x22=0 x23=0 x24=0 x25=0 x26=0 x27=0 x28=0
+[dm]   0x102a backtrace: sdk+0x1233c4 main+0x10bec7c main+0x1293fe8 main+0x1294310 sdk+0x129578 sdk+0x12fb54
+[dm] thread 0x1025 'PthreadWorker' priority 44 core 0 mask 0x1 CPU 0.00s svc 1  created at tick 0 (0.7 s ago) waits:condvar addr=0x701165cba4 lock word 0 condvar key 0x701165cb94=0x1 wait #271 last svc 0x1c lr=sdk+0xdf6608
+[dm]   0x1025 waited-for object, 64 bytes from 0x701165cba0: 00000001 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000001 00000000 00000000 00000000 00000000 00000000 
+[dm]   0x1025 guest stack: [8]sdk+0x130b5c [24]sdk+0x132e1c [40]sdk+0x132e1c [72]sdk+0x13480c [104]sdk+0x132654 [120]main+0x116d6d8 [200]sdk+0x129578 [232]sdk+0x12fb54 [304]sdk+0x129510 | x19=0x701165cb94 x20=0x701165cba4 x21=0x1025 x22=0x701165cb90 x23=0 x24=0x1 x25=0 x26=0 x27=0 x28=0
+[dm]   0x1025 backtrace: sdk+0x132e1c sdk+0x13480c sdk+0x132654 sdk+0x129578 sdk+0x12fb54
+[dm] thread 0x1024 'Pthread_0x000000010A8C0080' priority 44 core 0 mask 0x1 CPU -1.00s svc 1 exited created at tick 0, exited at tick 0 (0.7 s ago) waits:running/not waiting addr=0 last svc 0xa lr=sdk+0xdf6338
+[dm] thread 0x1023 'Thread_0x000000010A91B878' priority 43 core 0 mask 0x1 CPU 0.00s svc 129  created at tick 0 (0.7 s ago) waits:condvar addr=0x70111395cc lock word 0 condvar key 0x70111395f4=0x1 wait #935 last svc 0x1c lr=sdk+0xdf6608
+[dm]   0x1023 waited-for object, 64 bytes from 0x70111395c0: 111395a8 00000070 00000001 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000001 00000001 00000000 00000000 
+[dm]   0x1023 guest stack: [8]sdk+0x130c10 [40]sdk+0x1270a4 [104]sdk+0x132ee0 [168]sdk+0x4fdd38 [184]sdk+0x53c574 [232]main+0xec39f0 [264]main+0x116d601 [280]sdk+0x129578 [376]sdk+0x12fb54 [448]sdk+0x129510 | x19=0x70111395cc x20=0x70111395f4 x21=0x4c45c1 x22=0x1023 x23=0x7011139600 x24=0xd1 x25=0x10b4e24d8 x26=0x5 x27=0 x28=0x1
+[dm]   0x1023 backtrace: sdk+0x1270a4 sdk+0x132ee0 sdk+0x4fdd38
+[dm] thread 0x1022 'Pia SendThreadStream' priority 38 core 0 mask 0x1 CPU 0.00s svc 3  created at tick 0 (0.7 s ago) waits:condvar addr=0x10c00de24 lock word 0 condvar key 0x10c00de28=0x1 wait #268 last svc 0x1c lr=sdk+0xdf6608
+[dm]   0x1022 waited-for object, 64 bytes from 0x10c00de20: 00000000 00000000 00000001 00000000 00000001 00000005 00000000 00000001 00000000 00000000 00000000 00000000 0c00e1d4 00000001 0c00e1d4 00000001 
+[dm]   0x1022 guest stack: [8]sdk+0x130c10 [40]sdk+0x12378c [104]main+0xf75768 [152]sdk+0x11f3e0 [200]main+0xf4f08c [288]main+0xf4e8cc [296]sdk+0x13128c [320]sdk+0x129578 [328]sdk+0x129538 [360]sdk+0x12fb54 [432]sdk+0x129510 | x19=0x10c00de24 x20=0x10c00de28 x21=0x3b9ac9cb x22=0x1022 x23=0x10c00dde8 x24=0x124f800 x25=0x2c03 x26=0x4c0d x27=0x10b5df772 x28=0x2
+[dm]   0x1022 backtrace: sdk+0x12378c
+[dm] thread 0x1021 'Pia ReceiveThreadStream' priority 38 core 0 mask 0x1 CPU 0.00s svc 3  created at tick 0 (0.7 s ago) waits:condvar addr=0x10bea3854 lock word 0 condvar key 0x10bea3858=0x1 wait #266 last svc 0x1c lr=sdk+0xdf6608
+[dm]   0x1021 waited-for object, 64 bytes from 0x10bea3850: 00000000 00000000 00000001 00000000 00000001 00000005 00000000 00000001 00000000 00000000 00000000 00000000 0bea3c04 00000001 0bea3c04 00000001 
+[dm]   0x1021 guest stack: [8]sdk+0x130c10 [40]sdk+0x12378c [104]main+0xf75768 [152]sdk+0x11f3e0 [200]main+0xf4f08c [288]main+0xf4e8cc [296]sdk+0x13128c [320]sdk+0x129578 [328]sdk+0x129538 [360]sdk+0x12fb54 [432]sdk+0x129510 | x19=0x10bea3854 x20=0x10bea3858 x21=0x3b9ac9cb x22=0x1021 x23=0x10bea3818 x24=0x124f800 x25=0x2c03 x26=0x4c0d x27=0x10b5df772 x28=0x2
+[dm]   0x1021 backtrace: sdk+0x12378c
+[dm] thread 0x1020 'Pia BackgroundScheduler' priority 52 core 0 mask 0x1 CPU 0.00s svc 2  created at tick 0 (0.7 s ago) waits:condvar addr=0x10be8f974 lock word 0 condvar key 0x10be8f978=0x1 wait #264 last svc 0x1c lr=sdk+0xdf6608
+[dm]   0x1020 waited-for object, 64 bytes from 0x10be8f970: 00000000 00000000 00000001 00000000 00000000 00000000 0be8f988 00000001 0be8f988 00000001 00000000 00000018 0be8f7f8 00000001 0be8fac0 00000001 
+[dm]   0x1020 guest stack: [8]sdk+0x130c10 [24]sdk+0x1332a8 [40]sdk+0x12378c [104]main+0xf16a60 [144]main+0xf4f08c [152]sdk+0x124f88 [224]main+0xf4e8cc [232]sdk+0x8c89c [256]sdk+0x129578 [264]sdk+0x129538 [296]sdk+0x12fb54 [368]sdk+0x129510 | x19=0x10be8f974 x20=0x10be8f978 x21=0x3b9ac2ad x22=0x1020 x23=0x10be8f938 x24=0x124f800 x25=0x10be8f7d0 x26=0 x27=0 x28=0
+[dm]   0x1020 backtrace: sdk+0x12378c main+0xf16a60 sdk+0x12fb54
+[dm] thread 0x101f 'NEX TransportBufferThread(send)' priority 36 core 0 mask 0x1 CPU 0.00s svc 4  created at tick 0 (0.7 s ago) waits:condvar addr=0x701076fd30 lock word 0 condvar key 0x701191d194=0x1 wait #263 last svc 0x1c lr=sdk+0xdf6608
+[dm]   0x101f waited-for object, 64 bytes from 0x701076fd30: 00000000 00000000 0bb7c5b0 00000001 00000000 00008000 00000000 00000000 1072e370 00000070 00000000 00000000 00000000 00000000 00000000 00000000 
+[dm]   0x101f guest stack: [8]sdk+0x130b5c [24]sdk+0x1233c4 [72]main+0xfeb3f0 [96]main+0x10250e8 [112]main+0xfe8a40 [176]sdk+0x129578 [216]sdk+0x12fb54 [288]sdk+0x129510 | x19=0x701191d194 x20=0x701076fd30 x21=0x101f x22=0x701076fa40 x23=0x701076fb28 x24=0x701076fc10 x25=0xffffffff x26=0 x27=0 x28=0
+[dm]   0x101f backtrace: sdk+0x1233c4 main+0xfeb3f0 sdk+0x12fb54
+[dm] thread 0x101e 'SaveLoad' priority 44 core 1 mask 0x2 CPU 0.00s svc 140  created at tick 0 (0.7 s ago) waits:running/not waiting addr=0x7010000034 last svc 0xb lr=sdk+0xdf6360
+[dm]   0x101e registers pc=0x2484e5818 x19=0 x20=0x17379a850 x21=0x4e20 x22=0x44b82fa09b5a53 x23=0x3b9aca00 x24=0x5 x25=0x7011700e78 x26=0xb21642c8590b2165 x27=0x2e x28=0
+[dm]   0x101e x20 → 128 bytes from 0x17379a850: 00000000 00000000 0009669e 00000000 00000005 00000000 14330000 00000001 14443b50 00000001 40073000 00000001 400730c0 00000001 004c4b40 00000000 7379a8b0 00000001 0fe989f8 00000001 004c4b40 00000000 7379abc0 00000001 7379aa60 00000001 0fe99894 00000001 00000000 00000000 00000000 00000000 
+[dm]   0x101e backtrace:
+[dm] thread 0x101d 'TASKMANAGER_SUB_THREAD' priority 44 core 1 mask 0x7 CPU 0.00s svc 4  created at tick 0 (0.8 s ago) waits:condvar addr=0x701165db1c lock word 0 condvar key 0x701165db20=0x1 wait #799 last svc 0x1c lr=sdk+0xdf6608
+[dm]   0x101d waited-for object, 64 bytes from 0x701165db10: 01010000 00000000 00000000 00000000 00000001 00000000 00000000 00000000 00000000 00000000 00000000 00000000 843c0101 00000000 00000000 00000000 
+[dm]   0x101d guest stack: [8]sdk+0x130b5c [24]sdk+0x123678 [40]sdk+0x123650 [72]main+0xecc6e0 | x19=0x701165db20 x20=0x701165db1c x21=0x101d x22=0 x23=0x701134dd00 x24=0x1890 x25=0x30 x26=0x1 x27=0x7011609420 x28=0x1
+[dm]   0x101d backtrace: sdk+0x123678
+[dm] thread 0x101c 'TASKMANAGER_SUB_THREAD' priority 44 core 2 mask 0x7 CPU 0.00s svc 32  created at tick 0 (0.8 s ago) waits:condvar addr=0x701165da9c lock word 0 condvar key 0x701165daa0=0x1 wait #816 last svc 0x1c lr=sdk+0xdf6608
+[dm]   0x101c waited-for object, 64 bytes from 0x701165da90: 01010000 00000000 00000000 00000000 00000001 00000000 00000000 00000000 00000000 000000fe 0000000c 00000000 843c0101 00000000 00000000 00000000 
+[dm]   0x101c guest stack: [8]sdk+0x130b5c [24]sdk+0x123678 [40]sdk+0x123650 [72]main+0xecc6e0 | x19=0x701165daa0 x20=0x701165da9c x21=0x101c x22=0 x23=0x701134d500 x24=0x1890 x25=0x30 x26=0x1 x27=0x7011605420 x28=0x2
+[dm]   0x101c backtrace: sdk+0x123678
+[dm] thread 0x101b 'bullet::simulator' priority 54 core 2 mask 0x4 CPU 0.00s svc 101  created at tick 0 (0.8 s ago) waits:running/not waiting addr=0 last svc 0xb lr=sdk+0xdf6360
+[dm]   0x101b registers pc=0x2484e5818 x19=0 x20=0x173476850 x21=0x4e20 x22=0x44b82fa09b5a53 x23=0x3b9aca00 x24=0x701165da08 x25=0x2 x26=0x1 x27=0x3d088889 x28=0x701165da00
+[dm]   0x101b x20 → 128 bytes from 0x173476850: 00000000 00000000 0012c29d 00000000 1165da08 00000070 14330000 00000001 14443b50 00000001 40070c00 00000001 40070cc0 00000001 007a1200 00000000 734768b0 00000001 0fe989f8 00000001 007a1200 00000000 73476bc0 00000001 73476a60 00000001 0fe99894 00000001 00000000 00000000 00000000 00000000 
+[dm]   0x101b backtrace: sdk+0x12fb54
+[dm] thread 0x101a 'Xfbin load request' priority 44 core 2 mask 0x4 CPU 0.01s svc 1005  created at tick 0 (1.0 s ago) waits:running/not waiting addr=0 last svc 0xb lr=sdk+0xdf6360
+[dm]   0x101a registers pc=0x2484e5818 x19=0 x20=0x17336a850 x21=0x4e20 x22=0x44b82fa09b5a53 x23=0x3b9aca00 x24=0x44fa0000 x25=0 x26=0 x27=0 x28=0
+[dm]   0x101a x20 → 128 bytes from 0x17336a850: 00000000 00000000 000215d0 00000000 44fa0000 00000000 14330000 00000001 14443b50 00000001 4003a400 00000001 4003a4c0 00000001 000f4240 00000000 7336a8b0 00000001 0fe989f8 00000001 000f4240 00000000 7336abc0 00000001 7336aa60 00000001 0fe99894 00000001 00000000 00000000 00000000 00000000 
+[dm]   0x101a backtrace: sdk+0x12fb54
+[dm] thread 0x1019 'Xfbin load request' priority 44 core 2 mask 0x4 CPU 0.01s svc 1006  created at tick 0 (1.0 s ago) waits:running/not waiting addr=0 last svc 0xb lr=sdk+0xdf6360
+[dm]   0x1019 registers pc=0x2484e5818 x19=0 x20=0x17325e850 x21=0x4e20 x22=0x44b82fa09b5a53 x23=0x3b9aca00 x24=0x44fa0000 x25=0 x26=0 x27=0 x28=0
+[dm]   0x1019 x20 → 128 bytes from 0x17325e850: 00000000 00000000 000b71b0 00000000 44fa0000 00000000 14330000 00000001 14443b50 00000001 40039800 00000001 400398c0 00000001 000f4240 00000000 7325e8b0 00000001 0fe989f8 00000001 000f4240 00000000 7325ebc0 00000001 7325ea60 00000001 0fe99894 00000001 00000000 00000000 00000000 00000000 
+[dm]   0x1019 backtrace: sdk+0x12fb54
+[dm] thread 0x1018 'Xfbin load request' priority 44 core 2 mask 0x4 CPU 0.01s svc 1416  created at tick 0 (1.0 s ago) waits:running/not waiting addr=0x10df22a40 last svc 0xb lr=sdk+0xdf6360
+[dm]   0x1018 registers pc=0x2484e5818 x19=0 x20=0x173152850 x21=0x4e20 x22=0x44b82fa09b5a53 x23=0x3b9aca00 x24=0 x25=0x10 x26=0 x27=0 x28=0
+[dm]   0x1018 x20 → 128 bytes from 0x173152850: 00000000 00000000 000b7191 00000000 00000000 00000000 14330000 00000001 14443b50 00000001 40038c00 00000001 40038cc0 00000001 000f4240 00000000 731528b0 00000001 0fe989f8 00000001 000f4240 00000000 73152bc0 00000001 73152a60 00000001 0fe99894 00000001 00000000 00000000 00000000 00000000 
+[dm]   0x1018 backtrace: sdk+0x12fb54
+[dm] thread 0x1017 'CRI Server Manager' priority 36 core 2 mask 0x4 CPU 0.00s svc 42  created at tick 0 (1.0 s ago) waits:running/not waiting addr=0x10dcc6ce8 last svc 0xb lr=sdk+0xdf6360
+[dm]   0x1017 registers pc=0x2484e5818 x19=0 x20=0x173046850 x21=0x4e20 x22=0x44b82fa09b5a53 x23=0x3b9aca00 x24=0 x25=0 x26=0 x27=0 x28=0
+[dm]   0x1017 x20 → 128 bytes from 0x173046850: 00000000 00000000 01851942 00000000 00000000 00000000 14330000 00000001 14443b50 00000001 40038000 00000001 400380c0 00000001 0206cc80 00000000 730468b0 00000001 0fe989f8 00000001 0206cc80 00000000 73046bc0 00000001 73046a60 00000001 0fe99894 00000001 00000000 00000000 00000000 00000000 
+[dm]   0x1017 backtrace: main+0x10bdfb0 sdk+0x129578 sdk+0x12fb54
+[dm] thread 0x1016 'CRI FS Data Decompression 0' priority 52 core 0 mask 0x1 CPU 0.17s svc 53  created at tick 0 (1.0 s ago) waits:condvar addr=0x10d396cb0 lock word 0 condvar key 0x10d396cbc=0x1 wait #939 last svc 0x1c lr=sdk+0xdf6608
+[dm]   0x1016 waited-for object, 64 bytes from 0x10d396cb0: 00000000 00000000 00000001 00000001 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 
+[dm]   0x1016 guest stack: [8]sdk+0x130b5c [24]sdk+0x1233c4 [40]sdk+0x126d64 [72]main+0x10bec7c [104]main+0x10bdfb0 [136]sdk+0x129578 [168]sdk+0x12fb54 [240]sdk+0x129510 | x19=0x10d396cbc x20=0x10d396cb0 x21=0x1016 x22=0 x23=0 x24=0 x25=0 x26=0 x27=0 x28=0
+[dm]   0x1016 backtrace: sdk+0x1233c4 main+0x10bec7c main+0x10bdfb0 sdk+0x129578 sdk+0x12fb54
+[dm] thread 0x1015 'CRI FS Memory File System' priority 48 core 0 mask 0x1 CPU 0.00s svc 1  created at tick 0 (1.0 s ago) waits:condvar addr=0x10dbc15a8 lock word 0 condvar key 0x10dbc15b4=0x1 wait #178 last svc 0x1c lr=sdk+0xdf6608
+[dm]   0x1015 waited-for object, 64 bytes from 0x10dbc15a0: 00000000 00000000 00000000 00000000 00000001 00000001 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 
+[dm]   0x1015 guest stack: [8]sdk+0x130b5c [24]sdk+0x1233c4 [40]sdk+0x126d64 [72]main+0x10bec7c [104]main+0x10bdfb0 [136]sdk+0x129578 [168]sdk+0x12fb54 [240]sdk+0x129510 | x19=0x10dbc15b4 x20=0x10dbc15a8 x21=0x1015 x22=0 x23=0 x24=0 x25=0 x26=0 x27=0 x28=0
+[dm]   0x1015 backtrace: sdk+0x1233c4 main+0x10bec7c main+0x10bdfb0 sdk+0x129578 sdk+0x12fb54
+[dm] thread 0x1014 'CRI FS File Access 0' priority 40 core 0 mask 0x1 CPU 0.01s svc 243  created at tick 0 (1.0 s ago) waits:condvar addr=0x10d49c3f8 lock word 0 condvar key 0x10d49c404=0x1 wait #938 last svc 0x1c lr=sdk+0xdf6608
+[dm]   0x1014 waited-for object, 64 bytes from 0x10d49c3f0: 00000000 00000000 00000000 00000000 00000001 00000001 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 
+[dm]   0x1014 guest stack: [8]sdk+0x130b5c [24]sdk+0x1233c4 [40]sdk+0x126d64 [72]main+0x10bec7c [104]main+0x10bdfb0 [136]sdk+0x129578 [168]sdk+0x12fb54 [240]sdk+0x129510 | x19=0x10d49c404 x20=0x10d49c3f8 x21=0x1014 x22=0 x23=0 x24=0 x25=0 x26=0 x27=0 x28=0
+[dm]   0x1014 backtrace: sdk+0x1233c4 main+0x10bec7c main+0x10bdfb0 sdk+0x129578 sdk+0x12fb54
+[dm] thread 0x1013 'CheckConnectControllerThread' priority 54 core 1 mask 0x2 CPU 0.00s svc 40  created at tick 0 (1.2 s ago) waits:running/not waiting addr=0x7010000034 last svc 0xb lr=sdk+0xdf6360
+[dm]   0x1013 registers pc=0x2484e5818 x19=0 x20=0x172b8a850 x21=0x4e20 x22=0x44b82fa09b5a53 x23=0x3b9aca00 x24=0x10ddc9ac0 x25=0x10ddc9b10 x26=0x10ddc9b14 x27=0x10ddc9b18 x28=0x1
+[dm]   0x1013 x20 → 128 bytes from 0x172b8a850: 00000000 00000000 016e35e1 00000000 0ddc9ac0 00000001 14330000 00000001 14443b50 00000001 3f7c2400 00000001 3f7c24c0 00000001 01e84800 00000000 72b8a8b0 00000001 0fe989f8 00000001 01e84800 00000000 72b8abc0 00000001 72b8aa60 00000001 0fe99894 00000001 00000000 00000000 00000000 00000000 
+[dm]   0x1013 backtrace:
+[dm] thread 0x1012 'LAYER_SUB_THREAD' priority 47 core 1 mask 0x7 CPU 0.00s svc 87  created at tick 0 (1.2 s ago) waits:condvar addr=0x701112ff9c lock word 0 condvar key 0x701112ffa0=0x1 wait #161 last svc 0x1c lr=sdk+0xdf6608
+[dm]   0x1012 waited-for object, 64 bytes from 0x701112ff90: 01010000 00000000 00000000 00000000 00000001 00000000 00000000 00000000 00000000 00000000 00000000 00000000 0ac6e540 00000001 111cc010 00000070 
+[dm]   0x1012 guest stack: [8]sdk+0x130b5c [24]sdk+0x123678 [40]sdk+0x123650 [72]main+0x11c0a3c | x19=0x701112ffa0 x20=0x701112ff9c x21=0x1012 x22=0 x23=0x701091a1c0 x24=0 x25=0x1 x26=0x701120d420 x27=0x10ddc9d60 x28=0
+[dm]   0x1012 backtrace: sdk+0x123678 main+0x11c0a3c sdk+0x12fb54
+[dm] thread 0x1011 'LAYER_SUB_THREAD' priority 46 core 2 mask 0x7 CPU 0.00s svc 147  created at tick 0 (1.2 s ago) waits:condvar addr=0x701112ff5c lock word 0 condvar key 0x701112ff60=0x1 wait #160 last svc 0x1c lr=sdk+0xdf6608
+[dm]   0x1011 waited-for object, 64 bytes from 0x701112ff50: 01010000 00000000 00000000 00000000 00000001 00000000 00000000 00000000 00000000 00000000 00000000 00000000 1112ff80 00000070 1112ff80 00000070 
+[dm]   0x1011 guest stack: [8]sdk+0x130b5c [24]sdk+0x123678 [40]sdk+0x123650 [72]main+0x11c0a3c | x19=0x701112ff60 x20=0x701112ff5c x21=0x1011 x22=0 x23=0x701091a1c0 x24=0 x25=0x1 x26=0x7011202420 x27=0x10ddc9d60 x28=0
+[dm]   0x1011 backtrace: sdk+0x123678 main+0x11c0a3c sdk+0x12fb54
+[dm] thread 0x1010 'LAYER_DELAY_DRAW_THREAD' priority 45 core 2 mask 0x7 CPU 0.00s svc 65  created at tick 0 (1.2 s ago) waits:condvar addr=0x701112fcdc lock word 0 condvar key 0x701112fce0=0x1 wait #77 last svc 0x1c lr=sdk+0xdf6608
+[dm]   0x1010 waited-for object, 64 bytes from 0x701112fcd0: 01010000 00000000 00000000 00000000 00000001 00000000 00000000 00000000 00000000 00000000 00000000 00000000 1112fd00 00000070 1112fd00 00000070 
+[dm]   0x1010 guest stack: [8]sdk+0x130b5c [24]sdk+0x123678 [40]sdk+0x123650 [72]main+0x11c17ac | x19=0x701112fce0 x20=0x701112fcdc x21=0x1010 x22=0 x23=0x70108a20c8 x24=0x70108a20e8 x25=0x70108a2108 x26=0x70108a2128 x27=0x70108a2148 x28=0xcccccccccccccccd
+[dm]   0x1010 backtrace: sdk+0x123678 main+0x11c17ac sdk+0x12fb54
+[dm] thread 0x100f 'TRAIL_DRAW_THREAD' priority 47 core 2 mask 0x7 CPU 0.00s svc 4  created at tick 0 (1.2 s ago) waits:condvar addr=0x701112fb9c lock word 0 condvar key 0x701112fba0=0x1 wait #14 last svc 0x1c lr=sdk+0xdf6608
+[dm]   0x100f waited-for object, 64 bytes from 0x701112fb90: 01010000 00000000 00000000 00000000 00000001 00000000 00000000 00000000 00000000 00000000 00000000 00000000 0ac6e540 00000001 11186308 00000070 
+[dm]   0x100f guest stack: [8]sdk+0x130b5c [24]sdk+0x123678 [40]sdk+0x123650 [72]main+0x11fe68c | x19=0x701112fba0 x20=0x701112fb9c x21=0x100f x22=0 x23=0x70e00e39c8 x24=0x70e00e3970 x25=0x10de186a8 x26=0x70e00e3b90 x27=0x2 x28=0x7011186590
+[dm]   0x100f backtrace: sdk+0x123678 main+0x11fe68c
+[dm] thread 0x100e 'TRAIL_DRAW_THREAD' priority 46 core 1 mask 0x7 CPU 0.00s svc 4  created at tick 0 (1.2 s ago) waits:condvar addr=0x701112fa9c lock word 0 condvar key 0x701112faa0=0x1 wait #15 last svc 0x1c lr=sdk+0xdf6608
+[dm]   0x100e waited-for object, 64 bytes from 0x701112fa90: 01010000 00000000 00000000 00000000 00000001 00000000 00000000 00000000 00000000 00000000 00000000 00000000 0ac6e540 00000001 11186008 00000070 
+[dm]   0x100e guest stack: [8]sdk+0x130b5c [24]sdk+0x123678 [40]sdk+0x123650 [72]main+0x11fe68c | x19=0x701112faa0 x20=0x701112fa9c x21=0x100e x22=0 x23=0x70e00cf9c8 x24=0x70e00cf970 x25=0x10de186a8 x26=0x70e00cfb90 x27=0x1 x28=0x7011186290
+[dm]   0x100e backtrace: sdk+0x123678 main+0x11fe68c
+[dm] thread 0x100d 'PARTICLE_DRAW_THREAD' priority 49 core 0 mask 0x7 CPU 0.00s svc 4  created at tick 0 (1.2 s ago) waits:condvar addr=0x701112f95c lock word 0 condvar key 0x701112f960=0x1 wait #13 last svc 0x1c lr=sdk+0xdf6608
+[dm]   0x100d waited-for object, 64 bytes from 0x701112f950: 01010000 00000000 00000000 00000000 00000001 00000000 00000000 00000000 00000000 00000000 00000000 00000000 1112f980 00000070 1112f980 00000070 
+[dm]   0x100d guest stack: [8]sdk+0x130b5c [24]sdk+0x123678 [40]sdk+0x123650 [72]main+0x11dd5a8 | x19=0x701112f960 x20=0x701112f95c x21=0x100d x22=0 x23=0x70e00bbc00 x24=0x70e00bb930 x25=0x70e00bb870 x26=0x70e00bb6b0 x27=0x70e00bb950 x28=0x70107778f0
+[dm]   0x100d backtrace: sdk+0x123678
+[dm] thread 0x100c 'PARTICLE_DRAW_THREAD' priority 48 core 1 mask 0x7 CPU 0.00s svc 4  created at tick 0 (1.2 s ago) waits:condvar addr=0x701112f81c lock word 0 condvar key 0x701112f820=0x1 wait #12 last svc 0x1c lr=sdk+0xdf6608
+[dm]   0x100c waited-for object, 64 bytes from 0x701112f810: 01010000 00000000 00000000 00000000 00000001 00000000 00000000 00000000 00000000 00000000 00000000 00000000 1112f840 00000070 1112f840 00000070 
+[dm]   0x100c guest stack: [8]sdk+0x130b5c [24]sdk+0x123678 [40]sdk+0x123650 [72]main+0x11dd5a8 | x19=0x701112f820 x20=0x701112f81c x21=0x100c x22=0 x23=0x70e00a7c00 x24=0x70e00a7930 x25=0x70e00a7870 x26=0x70e00a76b0 x27=0x70e00a7950 x28=0x70107775c0
+[dm]   0x100c backtrace: sdk+0x123678
+[dm] thread 0x100b 'PARTICLE_DRAW_THREAD' priority 47 core 2 mask 0x7 CPU 0.00s svc 5  created at tick 0 (1.2 s ago) waits:condvar addr=0x701112f69c lock word 0 condvar key 0x701112f6a0=0x1 wait #11 last svc 0x1c lr=sdk+0xdf6608
+[dm]   0x100b waited-for object, 64 bytes from 0x701112f690: 01010000 00000000 00000000 00000000 00000001 00000000 00000000 00000000 00000000 00000000 00000000 00000000 1112f6c0 00000070 1112f6c0 00000070 
+[dm]   0x100b guest stack: [8]sdk+0x130b5c [24]sdk+0x123678 [40]sdk+0x123650 [72]main+0x11dd5a8 | x19=0x701112f6a0 x20=0x701112f69c x21=0x100b x22=0 x23=0x70e0093c00 x24=0x70e0093930 x25=0x70e0093870 x26=0x70e00936b0 x27=0x70e0093950 x28=0x7010777290
+[dm]   0x100b backtrace: sdk+0x123678
+[dm] thread 0x100a 'numm FrameStartThread' priority 44 core 1 mask 0x2 CPU 0.01s svc 1046  created at tick 0 (1.2 s ago) waits:running/not waiting addr=0x7010f9ce5c last svc 0xb lr=sdk+0xdf6360
+[dm]   0x100a registers pc=0x2484e5818 x19=0 x20=0x17221e850 x21=0x4e20 x22=0x44b82fa09b5a53 x23=0x3b9aca00 x24=0 x25=0 x26=0 x27=0 x28=0
+[dm]   0x100a x20 → 128 bytes from 0x17221e850: 00000000 00000000 000b7191 00000000 00000000 00000000 14330000 00000001 14443b50 00000001 3f753000 00000001 3f7530c0 00000001 000f4240 00000000 7221e8b0 00000001 0fe989f8 00000001 000f4240 00000000 7221ebc0 00000001 7221ea60 00000001 0fe99894 00000001 00000000 00000000 00000000 00000000 
+[dm]   0x100a backtrace: sdk+0x12fb54
+[dm] thread 0x1009 'numm VSyncCallbackThread' priority 44 core 1 mask 0x2 CPU 0.00s svc 177  created at tick 0 (1.2 s ago) waits:sync object addr=0 last svc 0x18 lr=sdk+0xdf6568
+[dm]   0x1009 guest stack: [8]sdk+0x13060c [56]main+0x12bda70 [80]main+0x113b634 [96]main+0x12a35e4 [144]sdk+0x129578 [168]sdk+0x12fb54 [240]sdk+0x129510 | x19=0xffffffffffffffff x20=0xfa01 x21=0x10df22cb8 x22=0x10ddc8930 x23=0 x24=0 x25=0 x26=0 x27=0 x28=0
+[dm]   0x1009 backtrace: main+0x12bda70 sdk+0x12fb54
+[dm] thread 0x1008 'SkinnningThread' priority 45 core 2 mask 0x7 CPU 0.00s svc 43  created at tick 0 (1.3 s ago) waits:condvar addr=0x7010f9c2dc lock word 0 condvar key 0x7010f9c2e0=0x1 wait #818 last svc 0x1c lr=sdk+0xdf6608
+[dm]   0x1008 waited-for object, 64 bytes from 0x7010f9c2d0: 01010000 00000000 00000000 00000000 00000001 00000000 00000000 00000000 00000000 00000000 00000000 00000000 85a00101 00000000 00000000 00000000 
+[dm]   0x1008 guest stack: [8]sdk+0x130b5c [24]sdk+0x123678 [40]sdk+0x123650 [72]main+0x1148348 [120]sdk+0x11db00 [136]sdk+0x11f3e0 [224]main+0x1148254 [256]main+0x1148fbc [288]main+0x12a35e4 [296]sdk+0x8c89c [320]sdk+0x129578 [344]sdk+0x12fb54 [416]sdk+0x129510 | x19=0x7010f9c2e0 x20=0x7010f9c2dc x21=0x1008 x22=0 x23=0 x24=0 x25=0 x26=0 x27=0 x28=0
+[dm]   0x1008 backtrace: sdk+0x123678 main+0x1148348 sdk+0x12fb54
+[dm] thread 0x1007 'GPUResourceDestroyThread' priority 44 core 1 mask 0x2 CPU 0.00s svc 2  created at tick 0 (1.3 s ago) waits:condvar addr=0x7010eac71c lock word 0 condvar key 0x7010eac720=0x1 wait #244 last svc 0x1c lr=sdk+0xdf6608
+[dm]   0x1007 waited-for object, 64 bytes from 0x7010eac710: 01010000 00000000 00000000 00000000 00000001 00000000 00000000 00000000 00000000 00000000 00000000 00000000 85b30101 00000000 00000000 00000000 
+[dm]   0x1007 guest stack: [8]sdk+0x130b5c [24]sdk+0x123678 [40]sdk+0x123650 [72]main+0x12b2478 [112]main+0x12a35e4 [160]sdk+0x129578 [184]sdk+0x12fb54 [256]sdk+0x129510 | x19=0x7010eac720 x20=0x7010eac71c x21=0x1007 x22=0 x23=0 x24=0 x25=0 x26=0 x27=0 x28=0
+[dm]   0x1007 backtrace: sdk+0x123678 main+0x12b2478 sdk+0x12fb54
+[dm] thread 0x1006 'RenderThread' priority 44 core 1 mask 0x2 CPU 0.07s svc 63  created at tick 0 (1.3 s ago) waits:running/not waiting addr=0x701092b69c last svc 0x1c lr=sdk+0xdf6608
+[dm] thread 0x1003 'MessageNotifyThread' priority 54 core 1 mask 0x2 CPU 0.00s svc 0  created at tick 0 (1.4 s ago) waits:running/not waiting addr=0 last svc 0 lr=?+0
+[dm]   0x1003 registers pc=0x2484e55f8 x19=0x111f0f500 x20=0x111f0f540 x21=0x16d7e30e0 x22=0 x23=0 x24=0 x25=0x1 x26=0x100 x27=0x10ddc9d60 x28=0
+[dm]   0x1003 x19 → 128 bytes from 0x111f0f500: 4d55545a 00000000 00000000 000020a0 00000000 4d55545a 00000000 00000000 00000000 00000000 ffffffff ffffffff ee0f0aff fffffffe 4d55545a 4d55545a 434f4e45 00000000 00000000 80000000 11f0f500 00000001 00000100 00000000 00000000 00000000 00000000 00000000 32aaaba7 00000000 00000000 00000000 
+[dm]   0x1003 x20 → 128 bytes from 0x111f0f540: 434f4e45 00000000 00000000 80000000 11f0f500 00000001 00000100 00000000 00000000 00000000 00000000 00000000 32aaaba7 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 4d55545a 00000000 00000000 000020a0 
+[dm]   0x1003 backtrace:
+[dm] thread 0x1002 'LibcurlGc' priority 44 core 0 mask 0x1 CPU 0.00s svc 3  created at tick 0 (1.4 s ago) waits:condvar addr=0x10d39626c lock word 0 condvar key 0x10d396270=0x1 wait #3 last svc 0x1c lr=sdk+0xdf6608
+[dm]   0x1002 waited-for object, 64 bytes from 0x10d396260: 01010000 00000000 00000000 00000000 00000001 00000000 00000101 00000000 00000000 00000000 00000000 00000000 00000000 00000000 0bd96000 00000001 
+[dm]   0x1002 guest stack: [8]sdk+0x130b5c [24]sdk+0x123678 [40]sdk+0x123650 [72]main+0x10a9b94 [120]main+0x10a99c0 [184]sdk+0x129578 [200]sdk+0x129570 [216]sdk+0x12fb54 [288]sdk+0x129510 | x19=0x10d396270 x20=0x10d39626c x21=0x1002 x22=0 x23=0x3 x24=0 x25=0 x26=0 x27=0 x28=0
+[dm]   0x1002 backtrace: sdk+0x123678 main+0x10a9b94 main+0x10a99c0 sdk+0x129578 sdk+0x12fb54
+[dm] thread 0x1001 'main thread' priority 44 core 0 mask 0x1 CPU 21.46s svc 9327  present since process start waits:condvar addr=0x7010747d5c lock word 0 condvar key 0x7010747d60=0x1 wait #833 last svc 0x1c lr=sdk+0xdf6608
+[dm]   0x1001 waited-for object, 64 bytes from 0x7010747d50: 01010000 00000000 00000000 00000000 00000001 00000000 00000000 00000000 00000000 00000000 00000000 00000000 10747d80 00000070 10747d80 00000070 
+[dm]   0x1001 guest stack: [8]sdk+0x130b5c [24]sdk+0x123678 [40]sdk+0x123650 [72]main+0x1138cbc [160]main+0x1139264 [240]main+0x1178cec [280]main+0x1178f08 [304]main+0xe2ffc0 [320]main+0x886b44 [392]main+0x886bcc [432]main+0x12a09e4 [464]main+0x12b7fbc [480]main+0x12b816c | x19=0x7010747d60 x20=0x7010747d5c x21=0x1001 x22=0 x23=0x10df22ce0 x24=0 x25=0 x26=0 x27=0 x28=0
+[dm]   0x1001 backtrace: sdk+0x123678 main+0x1138cbc
+[dm] host thread 0x103: mach_msg2_trap+0x8 mach_msg_overwrite+0x1a8 mach_msg+0x18 CoreFoundation+0x3b42c(0x188d9342c) CoreFoundation+0x3a3f8(0x188d923f8) CoreFoundation+0x3b7b4(0x188d937b4) GSEventRunModal+0x78 UIApplicationMain+0x150 main+0x68 invokeAppMain+0x2700 LiveContainerMain+0xf94 dyld+0x5524(0x188be4524)
+[dm] host thread 0x3c03: __workq_kernreturn+0x8
+[dm] host thread 0x3107: __workq_kernreturn+0x8
+[dm] host thread 0x4703: __workq_kernreturn+0x8
+[dm] host thread 0x486f: semaphore_wait_trap+0x8 libdispatch.dylib+0x3f50(0x1b7e63f50) AnimationKit+0x350cc(0x1a7df60cc) AnimationKit+0x230f0(0x1a7de40f0) AnimationKit+0xb9a8(0x1a7dcc9a8) Foundation+0x202d68(0x18943fd68) _pthread_start+0x88
+[dm] host thread 0xc10f: mach_msg2_trap+0x8 mach_msg_overwrite+0x1a8 mach_msg+0x18 CoreFoundation+0x3b42c(0x188d9342c) CoreFoundation+0x3a3f8(0x188d923f8) CoreFoundation+0x3b7b4(0x188d937b4) CFRunLoopRun+0x40 CoreMotion+0x228bc(0x1b0ec98bc) _pthread_start+0x88
+[dm] host thread 0xa42b: __semwait_signal+0x8 sleep+0x34 guest_file_thread+0xec _pthread_start+0x88
+[dm] host thread 0x8c2b: mach_msg2_trap+0x8 mach_msg_overwrite+0x1a8 mach_msg+0x18 CoreFoundation+0x3b42c(0x188d9342c) CoreFoundation+0x3a3f8(0x188d923f8) CoreFoundation+0x3b7b4(0x188d937b4) CFNetwork+0xe1390(0x195813390) Foundation+0x202d68(0x18943fd68) _pthread_start+0x88
+[dm] host thread 0x2807: __workq_kernreturn+0x8
+[dm] host thread 0xee27: __psynch_cvwait+0x8 mtl_link_wait_vsync+0x174 vsync_thread+0x110 _pthread_start+0x88
+[dm] host thread 0x1707: __psynch_cvwait+0x8 nq_worker+0xb0 _pthread_start+0x88
+[dm] host thread 0x210f: __workq_kernreturn+0x8
+[dm] host thread 0x4933: __workq_kernreturn+0x8
+[dm] host thread 0xd033: __psynch_cvwait+0x8 rec_thread+0x1c8 _pthread_start+0x88
+[dm] host thread 0x14f03: __psynch_cvwait+0x8 present_main+0xb8 _pthread_start+0x88
+[dm] host thread 0x10303: mach_msg2_trap+0x8 mach_msg_overwrite+0x1a8 mach_msg+0x18 CoreFoundation+0x3b42c(0x188d9342c) CoreFoundation+0x3a3f8(0x188d923f8) CoreFoundation+0x3b7b4(0x188d937b4) CFRunLoopRun+0x40 link_main+0x1ec _pthread_start+0x88
+[dm] host thread 0x12f07: semaphore_wait_trap+0x8 libdispatch.dylib+0x3f50(0x1b7e63f50) event_notify+0x4c _pthread_start+0x88
+[dm] host thread 0x12b13: __semwait_signal+0x8 usleep+0x44 au_watchdog+0x60 _pthread_start+0x88
+[dm] host thread 0x12403: mach_msg2_trap+0x8 mach_msg_overwrite+0x1a8 mach_msg+0x18 libEmbeddedSystemAUs.dylib+0xbe88(0x232307e88) _pthread_start+0x88
+[dm] host thread 0x9b6f: __workq_kernreturn+0x8
+[dm] host thread 0x15c73: 0
