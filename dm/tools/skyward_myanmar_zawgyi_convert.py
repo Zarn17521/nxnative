@@ -19,16 +19,28 @@ PROTECTED_RE = re.compile(
     r"⟦[^⟧]*⟧|%(?:\d+\$)?[-+#0 ]*(?:\d+|\*)?(?:\.(?:\d+|\*))?[sdif]|\{\d+\}"
 )
 
+# CLDR's Unicode -> Zawgyi transform maps Myanmar U+103F to Zawgyi U+1086.
+# burmese-tools 0.1.2 can leave U+103F unchanged, but Zawgyi-One fonts expect U+1086.
+ZAWGYI_CODEPOINT_REMAP = {0x103F: 0x1086}
+
+
+def _convert_span(value: str) -> str:
+    converted = tools.uni2zaw(value)
+    return "".join(
+        chr(ZAWGYI_CODEPOINT_REMAP.get(ord(ch), ord(ch)))
+        for ch in converted
+    )
+
 
 def unicode_to_zawgyi(text: str) -> str:
     """Convert only text spans; preserve control tags and formatting placeholders."""
     output = []
     position = 0
     for match in PROTECTED_RE.finditer(text):
-        output.append(tools.uni2zaw(text[position:match.start()]))
+        output.append(_convert_span(text[position:match.start()]))
         output.append(match.group(0))
         position = match.end()
-    output.append(tools.uni2zaw(text[position:]))
+    output.append(_convert_span(text[position:]))
     converted = "".join(output)
     if PROTECTED_RE.findall(text) != PROTECTED_RE.findall(converted):
         raise ValueError("MSBT control tags or formatting placeholders changed")
@@ -86,6 +98,10 @@ def self_test() -> None:
     assert "⟦CTRL:0:3:ffff⟧" in converted
     assert PROTECTED_RE.findall(sample) == PROTECTED_RE.findall(converted)
     assert tools.zaw2uni(tools.uni2zaw("ကန္တာရ")) == "ကန္တာရ"
+    assert unicode_to_zawgyi("\u103F") == "\u1086"
+    protected_rare = "⟦CTRL:\u103F⟧"
+    assert unicode_to_zawgyi(protected_rare) == protected_rare
+    print("ZAWGYI_U103F_TO_U1086_CLDR_REMAP=PASS")
     print("SKYWARD_MYANMAR_UNICODE_TO_ZAWGYI_SELF_TEST=PASS")
 
 
