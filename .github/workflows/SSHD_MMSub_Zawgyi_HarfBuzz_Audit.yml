@@ -1,0 +1,44 @@
+name: SSHD Zawgyi HarfBuzz Audit
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - SSHD_MMSub_Translation
+    paths:
+      - .github/workflows/SSHD_MMSub_Zawgyi_HarfBuzz_Audit.yml
+      - dm/tools/skyward_myanmar_zawgyi_harfbuzz_audit.py
+
+permissions:
+  contents: read
+
+jobs:
+  audit-zawgyi-shaping:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Checkout translation branch
+        uses: actions/checkout@v4
+        with:
+          ref: SSHD_MMSub_Translation
+          persist-credentials: false
+
+      - name: Download and verify pinned Zawgyi-One font privately
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --fail --location --silent --show-error "https://raw.githubusercontent.com/yathit/waitzar/master/release_1.5/Zawgyi-One.ttf" -o "$RUNNER_TEMP/Zawgyi-One.ttf"
+          actual="$(git hash-object "$RUNNER_TEMP/Zawgyi-One.ttf")"
+          test "$actual" = "4af41074416a50a615d6f8d31ae65cd0faf24338"
+          echo "FONT_SOURCE_BLOB_SHA=$actual"
+
+      - name: Install pinned shaping libraries
+        run: python3 -m pip install --disable-pip-version-check fonttools==4.59.0 uharfbuzz==0.52.0 burmese-tools==0.1.2
+
+      - name: Run private HarfBuzz and OpenType audit
+        env:
+          PRIVATE_FONT: ${{ runner.temp }}/Zawgyi-One.ttf
+        run: python3 dm/tools/skyward_myanmar_zawgyi_harfbuzz_audit.py
+
+      - name: Confirm diagnostic-only boundary
+        run: echo "AUDIT_ONLY: no font modification, RFNT/BFFNT, LayeredFS, IPA, or public font artifact."
