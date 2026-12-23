@@ -8,6 +8,7 @@ on:
     paths:
       - dm/tools/skyward_myanmar_zawgyi_convert.py
       - dm/tools/skyward_myanmar_zawgyi_syllable_probe.cjs
+      - dm/tools/skyward_myanmar_zawgyi_pua_map.cjs
       - docs/skyward-sword-hd-myanmar-unicode/translations/**
       - .github/workflows/Skyward_Sword_HD_Myanmar_Zawgyi_Probe.yml
 
@@ -89,3 +90,14 @@ jobs:
             dm/tools/skyward_myanmar_zawgyi_syllable_probe.cjs \
             "$RUNNER_TEMP/zawgyi-output"
           echo "Syllable probe prints counts only; converted text remains private."
+
+      - name: Build private one-PUA-per-Zawgyi-syllable mapping
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/zawgyi-pua-output" "$RUNNER_TEMP/zawgyi-pua"
+          NODE_PATH="$RUNNER_TEMP/knayi/node_modules" node \
+            dm/tools/skyward_myanmar_zawgyi_pua_map.cjs \
+            --input-dir "$RUNNER_TEMP/zawgyi-output" \
+            --mapping-out "$RUNNER_TEMP/zawgyi-pua/zawgyi-syllable-map.json" \
+            --output-dir "$RUNNER_TEMP/zawgyi-pua-output"
+          echo "Private PUA map and transformed subtitle text remain on the ephemeral runner."
