@@ -130,7 +130,13 @@ jobs:
           actual="$(git hash-object "$RUNNER_TEMP/Zawgyi-One.ttf")"
           test "$actual" = "4af41074416a50a615d6f8d31ae65cd0faf24338"
           echo "ZAWGYI_ONE_FONT_CHECKSUM=PASS"
-          echo "Font binary remains private on the ephemeral runner."
+          curl --fail --location --retry 3 --silent --show-error \
+            "https://raw.githubusercontent.com/kokoye2007/fonts-myanmar/master/ZawgyiOne2008.ttf" \
+            -o "$RUNNER_TEMP/ZawgyiOne2008.ttf"
+          alternate="$(git hash-object "$RUNNER_TEMP/ZawgyiOne2008.ttf")"
+          test "$alternate" = "5731471586f70ec4e2182d5fd24a2058741b96a4"
+          echo "ALTERNATE_ZAWGYI_2008_FONT_BLOB=VERIFIED"
+          echo "Font binaries remain private on the ephemeral runner."
 
       - name: Rasterize complete Zawgyi syllables into private I4 atlas
         run: |
