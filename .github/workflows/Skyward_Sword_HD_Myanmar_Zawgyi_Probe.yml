@@ -9,6 +9,7 @@ on:
       - dm/tools/skyward_myanmar_zawgyi_convert.py
       - dm/tools/skyward_myanmar_zawgyi_syllable_probe.cjs
       - dm/tools/skyward_myanmar_zawgyi_pua_map.cjs
+      - dm/tools/skyward_myanmar_zawgyi_atlas_probe.py
       - docs/skyward-sword-hd-myanmar-unicode/translations/**
       - .github/workflows/Skyward_Sword_HD_Myanmar_Zawgyi_Probe.yml
 
@@ -101,3 +102,46 @@ jobs:
             --mapping-out "$RUNNER_TEMP/zawgyi-pua/zawgyi-syllable-map.json" \
             --output-dir "$RUNNER_TEMP/zawgyi-pua-output"
           echo "Private PUA map and transformed subtitle text remain on the ephemeral runner."
+
+      - name: Install private RAQM raster dependencies
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends \
+            libraqm-dev libfreetype-dev libharfbuzz-dev libfribidi-dev \
+            libjpeg-dev zlib1g-dev libpng-dev pkg-config
+          source "$RUNNER_TEMP/venv/bin/activate"
+          python -m pip install regex fonttools==4.59.0
+          python -m pip install --no-binary=Pillow Pillow==11.3.0
+          python - <<'PY'
+          from PIL import features
+          assert features.check_feature("raqm"), "Pillow RAQM support missing"
+          assert features.check_module("freetype2"), "Pillow FreeType support missing"
+          print("PILLOW_RAQM=PASS")
+          print("FREETYPE=PASS")
+          PY
+
+      - name: Download and verify Zawgyi-One font privately
+        run: |
+          set -euo pipefail
+          curl --fail --location --retry 3 --silent --show-error \
+            "https://raw.githubusercontent.com/yathit/waitzar/master/release_1.5/Zawgyi-One.ttf" \
+            -o "$RUNNER_TEMP/Zawgyi-One.ttf"
+          actual="$(git hash-object "$RUNNER_TEMP/Zawgyi-One.ttf")"
+          test "$actual" = "4af41074416a50a615d6f8d31ae65cd0faf24338"
+          echo "ZAWGYI_ONE_FONT_CHECKSUM=PASS"
+          echo "Font binary remains private on the ephemeral runner."
+
+      - name: Rasterize complete Zawgyi syllables into private I4 atlas
+        run: |
+          set -euo pipefail
+          source "$RUNNER_TEMP/venv/bin/activate"
+          python3 -m py_compile dm/tools/skyward_myanmar_glyph_atlas.py dm/tools/skyward_myanmar_zawgyi_atlas_probe.py
+          python3 dm/tools/skyward_myanmar_glyph_atlas.py --self-test
+          python3 dm/tools/skyward_myanmar_zawgyi_atlas_probe.py \
+            --font "$RUNNER_TEMP/Zawgyi-One.ttf" \
+            --mapping "$RUNNER_TEMP/zawgyi-pua/zawgyi-syllable-map.json" \
+            --atlas-dir "$RUNNER_TEMP/zawgyi-pua/atlas" \
+            --metrics-out "$RUNNER_TEMP/zawgyi-pua/metrics.json" \
+            --report "$RUNNER_TEMP/zawgyi-pua/atlas-report.json"
+          echo "I4 sheets, glyph metrics and PUA mapping remain private; no real RFNT or IPA was built."
