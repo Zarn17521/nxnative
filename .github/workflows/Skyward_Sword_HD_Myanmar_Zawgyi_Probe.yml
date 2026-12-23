@@ -146,6 +146,7 @@ jobs:
           python3 dm/tools/skyward_myanmar_glyph_atlas.py --self-test
           python3 dm/tools/skyward_myanmar_zawgyi_atlas_probe.py \
             --font "$RUNNER_TEMP/Zawgyi-One.ttf" \
+            --alternate-font "$RUNNER_TEMP/ZawgyiOne2008.ttf" \
             --mapping "$RUNNER_TEMP/zawgyi-pua/zawgyi-syllable-map.json" \
             --atlas-dir "$RUNNER_TEMP/zawgyi-pua/atlas" \
             --metrics-out "$RUNNER_TEMP/zawgyi-pua/metrics.json" \
