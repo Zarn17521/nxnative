@@ -48,6 +48,7 @@ def validate_mapping(mapping: dict) -> tuple[list[dict], set[int]]:
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--font", type=Path, required=True)
+    ap.add_argument("--alternate-font", type=Path, help="optional alternate Zawgyi font tested only for complete cmap coverage")
     ap.add_argument("--mapping", type=Path, required=True)
     ap.add_argument("--atlas-dir", type=Path, required=True)
     ap.add_argument("--metrics-out", type=Path, required=True)
@@ -68,18 +69,33 @@ def main() -> int:
     mapping = json.loads(args.mapping.read_text(encoding="utf-8"))
     entries, used_codepoints = validate_mapping(mapping)
 
-    font = TTFont(args.font, lazy=False)
-    cmap = font.getBestCmap() or {}
-    missing = sorted(cp for cp in used_codepoints if cp not in cmap or cmap[cp] == ".notdef")
-    if missing:
+    candidates = [("pinned-zawgyi-one", args.font)]
+    if args.alternate_font:
+        candidates.append(("alternate-zawgyi-font", args.alternate_font))
+    selected = None
+    coverage = []
+    for label, candidate_path in candidates:
+        candidate = TTFont(candidate_path, lazy=False)
+        cmap = candidate.getBestCmap() or {}
+        missing = sorted(cp for cp in used_codepoints if cp not in cmap or cmap[cp] == ".notdef")
+        coverage.append({
+            "candidate": label,
+            "font_sha256": hashlib.sha256(candidate_path.read_bytes()).hexdigest(),
+            "missing_codepoint_count": len(missing),
+            "missing_codepoints": [f"U+{cp:04X}" for cp in missing],
+        })
+        if not missing and selected is None:
+            selected = (label, candidate_path, candidate)
+    if selected is None:
         raise ValueError(
-            "Zawgyi-One cmap is missing used source codepoints: "
-            + ", ".join(f"U+{cp:04X}" for cp in missing)
+            "No tested Zawgyi font covers every source codepoint: "
+            + json.dumps(coverage, ensure_ascii=False)
         )
+    selected_label, selected_path, font = selected
+    font_sha = hashlib.sha256(selected_path.read_bytes()).hexdigest()
 
-    font_sha = hashlib.sha256(args.font.read_bytes()).hexdigest()
     atlas_report = rasterize(
-        args.mapping, args.font, args.atlas_dir, args.metrics_out, args.report,
+        args.mapping, selected_path, args.atlas_dir, args.metrics_out, args.report,
         args.cell_width, args.cell_height, args.cells_per_row,
         args.cells_per_column, args.sheet_width, args.sheet_height,
         args.baseline, args.font_size, args.supersample, 0,
@@ -91,7 +107,9 @@ def main() -> int:
         "segmentation": mapping.get("segmentation"),
         "unique_zawgyi_syllables": len(entries),
         "source_codepoint_count": len(used_codepoints),
+        "selected_font_candidate": selected_label,
         "source_font_sha256": font_sha,
+        "font_candidate_coverage": coverage,
         "source_font_cmap_missing_count": 0,
         "pillow_raqm": True,
         "freetype": True,
