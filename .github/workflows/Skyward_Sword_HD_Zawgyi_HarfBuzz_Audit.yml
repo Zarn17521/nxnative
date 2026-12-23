@@ -42,3 +42,5 @@ jobs:
 
       - name: Confirm diagnostic-only boundary
         run: echo "AUDIT_ONLY: no font modification, RFNT/BFFNT, LayeredFS, IPA, or public font artifact."
+
+# Harmless workflow-file update to trigger the diagnostic audit via push.
