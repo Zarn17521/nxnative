@@ -7,6 +7,7 @@ on:
       - SSHD_MMSub_Translation
     paths:
       - dm/tools/skyward_myanmar_zawgyi_convert.py
+      - dm/tools/skyward_myanmar_zawgyi_syllable_probe.cjs
       - docs/skyward-sword-hd-myanmar-unicode/translations/**
       - .github/workflows/Skyward_Sword_HD_Myanmar_Zawgyi_Probe.yml
 
@@ -73,3 +74,18 @@ jobs:
           print(json.dumps(summary, indent=2))
           PY
           echo "Converted JSONL and per-file reports remain private on this ephemeral runner."
+
+      - name: Install pinned Knayi Zawgyi syllable rules
+        run: |
+          set -euo pipefail
+          node --version
+          npm --version
+          npm install --prefix "$RUNNER_TEMP/knayi" --no-save --ignore-scripts knayi-myscript@2.10.0
+
+      - name: Probe Zawgyi syllable segmentation on private converted corpus
+        run: |
+          set -euo pipefail
+          NODE_PATH="$RUNNER_TEMP/knayi/node_modules" node \
+            dm/tools/skyward_myanmar_zawgyi_syllable_probe.cjs \
+            "$RUNNER_TEMP/zawgyi-output"
+          echo "Syllable probe prints counts only; converted text remains private."
