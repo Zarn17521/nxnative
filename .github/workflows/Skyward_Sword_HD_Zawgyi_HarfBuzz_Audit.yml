@@ -41,6 +41,7 @@ jobs:
         run: python3 dm/tools/skyward_myanmar_zawgyi_harfbuzz_audit.py
 
       - name: Confirm diagnostic-only boundary
-        run: echo "AUDIT_ONLY: no font modification, RFNT/BFFNT, LayeredFS, IPA, or public font artifact."
+        run: |
+          echo "AUDIT_ONLY: no font modification, RFNT/BFFNT, LayeredFS, IPA, or public font artifact."
 
 # Harmless workflow-file update to trigger the diagnostic audit via push.
