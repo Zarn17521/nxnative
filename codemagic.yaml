@@ -404,3 +404,116 @@ workflows:
       - build/ios/AOC-NoBC-ASTC4x4.zip-SHA256SUMS.txt
       - build/ios/AOC-NoBC-ASTC4x4.zip-REASSEMBLE.txt
       - /tmp/xcodebuild_logs/*.log
+
+
+  botw-bc7-astc4x4-ios:
+    name: BOTW BC7 to ASTC 4x4 iOS IPA (No-BC)
+    max_build_duration: 120
+    instance_type: mac_mini_m2
+
+    environment:
+      xcode: 27.2
+      vars:
+        GAME_TITLE_ID: "01007EF00011E000"
+        GAME_PACKAGE: "v1114112"
+        BOTW_BASE_URL: "https://drive.google.com/file/d/1jlBwbc-ZYdPv7JJe8iexqIZRwbJwW0ec/view?usp=drivesdk"
+        BOTW_UPDATE_URL: "https://drive.google.com/file/d/19LlQ0tiUMj7nmTISDDgA-sDCTMx-nSRF/view?usp=drivesdk"
+        BOTW_KEYS_URL: "https://drive.google.com/file/d/1GS873X74-d__0JdCdIC3Nt0Lf1t1yeQr/view?usp=drivesdk"
+        BOTW_BUNDLE_ID: "org.nxnative.01007ef00011e000"
+        DM_NO_BC_ASTC: "all"
+        PYTHONUNBUFFERED: "1"
+
+    scripts:
+      - name: Select and verify No-BC source branch
+        script: |
+          set -euo pipefail
+          git fetch origin no-bc
+          git checkout -B no-bc origin/no-bc
+          test "$(git branch --show-current)" = "no-bc"
+          test -f scripts/build_ipa_from_nsp.py
+          test -f dm/games/$GAME_TITLE_ID/game.tsv
+          grep -q '^title_id[[:space:]]*01007EF00011E000$' "dm/games/$GAME_TITLE_ID/game.tsv"
+          grep -q '^package[[:space:]]*v1114112$' "dm/games/$GAME_TITLE_ID/game.tsv"
+          grep -q '^ipa[[:space:]]*ZeldaBreathOfTheWild.ipa$' "dm/games/$GAME_TITLE_ID/game.tsv"
+          echo "Verified BOTW 1.9.0 profile on No-BC source."
+
+      - name: Prepare Xcode, Metal toolchain and dependencies
+        script: |
+          set -euo pipefail
+          xcodebuild -version
+          xcodebuild -downloadComponent MetalToolchain
+          brew install xcodegen zstd
+          python3 -c 'import sys; assert sys.version_info >= (3, 12), sys.version'
+          python3 -m pip install --upgrade pip
+          python3 -m pip install lz4 "capstone>=5,<6" fonttools zbic "gdown>=5.2.0" "backports.zstd; python_version < '3.14'"
+          python3 -c 'import lz4, capstone, fontTools, zbic, gdown; print("Build dependencies OK")'
+
+      - name: Download BOTW base, update and prod.keys
+        script: |
+          set -euo pipefail
+          INPUT="$CM_BUILD_DIR/botw-input"
+          KEYS="$CM_BUILD_DIR/botw-keys/prod.keys"
+          mkdir -p "$INPUT" "$(dirname "$KEYS")" "$CM_BUILD_DIR/build/ios"
+          gdown "$BOTW_BASE_URL" --output "$INPUT/base.nsp"
+          gdown "$BOTW_UPDATE_URL" --output "$INPUT/update.nsp"
+          gdown "$BOTW_KEYS_URL" --output "$KEYS"
+          test -s "$INPUT/base.nsp"
+          test -s "$INPUT/update.nsp"
+          test -s "$KEYS"
+          chmod 600 "$KEYS"
+          file "$INPUT/base.nsp" "$INPUT/update.nsp"
+          ls -lh "$INPUT/base.nsp" "$INPUT/update.nsp"
+          echo "prod.keys downloaded; contents are intentionally not printed."
+
+      - name: Build BOTW 1.9.0 with BC texture conversion to ASTC 4x4
+        script: |
+          set -euo pipefail
+          export DM_NO_BC_ASTC=all
+          export PYTHONUNBUFFERED=1
+          KEY_FILE="$CM_BUILD_DIR/botw-keys/prod.keys"
+          IPA="$CM_BUILD_DIR/build/ios/BOTW-BC7-to-ASTC4x4.ipa"
+          python3 scripts/build_ipa_from_nsp.py "$CM_BUILD_DIR/botw-input" \
+            --keys "$KEY_FILE" \
+            --title-id "$GAME_TITLE_ID" \
+            --package "$GAME_PACKAGE" \
+            --bundle-id "$BOTW_BUNDLE_ID" \
+            --platform ios \
+            --out "$IPA"
+          test -s "$IPA"
+          rm -f "$KEY_FILE"
+          ls -lh "$IPA"
+
+      - name: Verify BOTW IPA, bundle identity and bundled RomFS
+        script: |
+          set -euo pipefail
+          IPA="$CM_BUILD_DIR/build/ios/BOTW-BC7-to-ASTC4x4.ipa"
+          python3 - "$IPA" "$BOTW_BUNDLE_ID" <<'PY'
+          import plistlib, sys, zipfile
+          ipa, expected = sys.argv[1:]
+          with zipfile.ZipFile(ipa) as z:
+              bad = z.testzip()
+              if bad:
+                  raise SystemExit(f"IPA archive integrity failed: {bad}")
+              apps = [n for n in z.namelist()
+                      if n.startswith("Payload/") and n.endswith(".app/Info.plist")]
+              if len(apps) != 1:
+                  raise SystemExit(f"Expected one app Info.plist, found {len(apps)}")
+              info = plistlib.loads(z.read(apps[0]))
+              actual = info.get("CFBundleIdentifier")
+              if actual != expected:
+                  raise SystemExit(f"Bundle ID mismatch: {actual!r} != {expected!r}")
+              romfs = [n for n in z.namelist()
+                       if n.lower().endswith("/romfs.img") or n.lower() == "romfs.img"]
+              if not romfs:
+                  raise SystemExit("Expected bundled BOTW RomFS image, but none was found")
+              print(f"PASS: Bundle ID {actual}")
+              print(f"PASS: bundled RomFS image found ({len(romfs)} path(s))")
+              print("PASS: IPA ZIP integrity")
+          PY
+          shasum -a 256 "$IPA" | tee "$CM_BUILD_DIR/build/ios/BOTW-BC7-to-ASTC4x4-SHA256.txt"
+          ls -lh "$IPA" "$CM_BUILD_DIR/build/ios/BOTW-BC7-to-ASTC4x4-SHA256.txt"
+
+    artifacts:
+      - build/ios/BOTW-BC7-to-ASTC4x4.ipa
+      - build/ios/BOTW-BC7-to-ASTC4x4-SHA256.txt
+      - /tmp/xcodebuild_logs/*.log
