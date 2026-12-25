@@ -5,9 +5,10 @@
 extern "C" {
 #endif
 
-// Runs only when the LiveProcess host explicitly arms the ZN RAM Donor test.
-// It validates the XPC session, App Group mapping, map/release acknowledgements,
-// and the isolated Donor pool. It does not redirect game or GPU allocations.
+// The smoke test validates XPC session, App Group mapping, map/release acknowledgements,
+// and bounded pool behavior. The persistent pool can back supported Unreal Engine
+// allocator paths through hle_uemalloc.c; unsupported game allocators and GPU heaps
+// continue using their existing allocation paths.
 void dm_zn_donor_startup_smoke_test(void);
 void dm_zn_donor_runtime_startup(void);
 void dm_zn_donor_runtime_shutdown(void);
