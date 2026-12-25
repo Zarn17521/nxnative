@@ -43,6 +43,7 @@ static BOOL DMDonorWait(dispatch_semaphore_t semaphore) {
 @interface DMZNRAMDonorSmoke : NSObject
 @property(nonatomic, strong) NSXPCConnection *connection;
 @property(nonatomic, copy) NSString *sessionToken;
+@property(nonatomic) uint64_t providerMaximumBytes;
 @property(nonatomic, copy) NSString *regionID;
 @property(nonatomic, copy) NSString *groupID;
 @property(nonatomic) int regionFD;
@@ -77,10 +78,13 @@ static BOOL DMDonorWait(dispatch_semaphore_t semaphore) {
         requestedFeatures:@[@"shared-region-v1", @"explicit-map-ack", @"explicit-release-ack"]
         reply:^(BOOL ok, NSString *session, NSUInteger version, uint64_t maximumBytes, NSArray<NSString *> *features, NSString *why) {
             accepted = ok && session.length && version == 1 && maximumBytes >= (16ull << 20) &&
+                       maximumBytes <= SIZE_MAX &&
                        [features containsObject:@"shared-region-v1"] &&
                        [features containsObject:@"explicit-map-ack"] &&
                        [features containsObject:@"explicit-release-ack"];
-            token = [session copy]; message = [why copy];
+            token = [session copy];
+            self.providerMaximumBytes = maximumBytes;
+            message = [why copy];
             dispatch_semaphore_signal(done);
         }];
     if (!DMDonorWait(done) || !accepted) {
@@ -96,10 +100,16 @@ static BOOL DMDonorWait(dispatch_semaphore_t semaphore) {
     __block BOOL accepted = NO;
     __block NSString *region = nil, *relativePath = nil, *message = nil;
     __block uint64_t bytes = 0;
-    [[self proxy] requestDonorRegionForSession:self.sessionToken minimumBytes:(16ull << 20)
-        preferredBytes:(16ull << 20) alignment:4096 purpose:@"nxnative-pool-smoke-test"
+    uint64_t minimumBytes = (16ull << 20);
+    uint64_t preferredBytes = self.providerMaximumBytes;
+    if (preferredBytes < minimumBytes || preferredBytes > SIZE_MAX) {
+        if (error) *error = @"Provider capacity is below the minimum Donor pool size.";
+        return NO;
+    }
+    [[self proxy] requestDonorRegionForSession:self.sessionToken minimumBytes:minimumBytes
+        preferredBytes:preferredBytes alignment:4096 purpose:@"nxnative-ue-allocator"
         reply:^(BOOL ok, NSString *regionID, NSString *path, uint64_t size, NSString *why) {
-            accepted = ok && regionID.length && path.length && size == (16ull << 20);
+            accepted = ok && regionID.length && size >= minimumBytes && size <= preferredBytes;
             region = [regionID copy]; relativePath = [path copy]; bytes = size; message = [why copy];
             dispatch_semaphore_signal(done);
         }];
