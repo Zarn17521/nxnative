@@ -6,7 +6,6 @@ static NSString * const DMZNXPCShmemErrorDomain = @"com.zn.donor.xpc-shmem";
 
 typedef NS_ENUM(NSInteger, DMZNXPCShmemError) {
     DMZNXPCShmemErrorInvalidInput = 1,
-    DMZNXPCShmemErrorWrongCoder,
     DMZNXPCShmemErrorWrongObjectType,
     DMZNXPCShmemErrorMapFailed,
     DMZNXPCShmemErrorLengthMismatch,
@@ -34,10 +33,7 @@ typedef NS_ENUM(NSInteger, DMZNXPCShmemError) {
     // convert malloc/private memory into shareable storage.
     _sharedMemory = xpc_shmem_create(mapping, length);
     if (!_sharedMemory || xpc_get_type(_sharedMemory) != XPC_TYPE_SHMEM) {
-        if (_sharedMemory) {
-            xpc_release(_sharedMemory);
-            _sharedMemory = NULL;
-        }
+        _sharedMemory = NULL;
         return nil;
     }
     _declaredLength = (uint64_t)length;
@@ -58,7 +54,9 @@ typedef NS_ENUM(NSInteger, DMZNXPCShmemError) {
 
     self = [super init];
     if (!self) return nil;
-    _sharedMemory = xpc_retain(object);
+    // xpc_object_t is an Objective-C-managed OS object in this target; ARC
+    // retains the strong ivar for the lifetime of this envelope.
+    _sharedMemory = object;
     _declaredLength = (uint64_t)length;
     return self;
 }
@@ -113,11 +111,5 @@ typedef NS_ENUM(NSInteger, DMZNXPCShmemError) {
     return YES;
 }
 
-- (void)dealloc {
-    if (_sharedMemory) {
-        xpc_release(_sharedMemory);
-        _sharedMemory = NULL;
-    }
-}
 
 @end
