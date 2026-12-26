@@ -1,0 +1,105 @@
+workflows:
+  skyward-myanmar-zawgyi-validation:
+    name: Skyward Sword HD - Myanmar Zawgyi Validation
+    max_build_duration: 30
+    instance_type: mac_mini_m2
+
+    triggering:
+      events:
+        - push
+      branch_patterns:
+        - pattern: SSHD_MMSub_Translation
+          include: true
+          source: true
+      cancel_previous_builds: true
+
+    scripts:
+      - name: Set up isolated Python environment
+        script: |
+          #!/usr/bin/env bash
+          set -euo pipefail
+          python3 --version
+          python3 -m venv "$CM_BUILD_DIR/.cm-venv"
+          source "$CM_BUILD_DIR/.cm-venv/bin/activate"
+          python -m pip install --upgrade pip
+          python -m pip install burmese-tools==0.1.2
+
+      - name: Compile and test Unicode to Zawgyi converter
+        script: |
+          #!/usr/bin/env bash
+          set -euo pipefail
+          source "$CM_BUILD_DIR/.cm-venv/bin/activate"
+          python3 -m py_compile dm/tools/skyward_myanmar_zawgyi_convert.py
+          python3 dm/tools/skyward_myanmar_zawgyi_convert.py --self-test
+          echo "SKYWARD_MYANMAR_CONVERTER_CI=PASS"
+
+      - name: Convert translation corpus in private temporary storage
+        script: |
+          #!/usr/bin/env bash
+          set -euo pipefail
+          source "$CM_BUILD_DIR/.cm-venv/bin/activate"
+          PRIVATE_DIR="$(mktemp -d "${TMPDIR:-/tmp}/sshd-mmsub-zawgyi.XXXXXX")"
+          export PRIVATE_DIR
+          trap 'rm -rf "$PRIVATE_DIR"' EXIT
+
+          python3 - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+          import subprocess
+          import sys
+
+          root = Path.cwd()
+          source_dir = root / "docs/skyward-sword-hd-myanmar-unicode/translations"
+          files = sorted(source_dir.glob("*.jsonl"))
+          if not files:
+              raise SystemExit("FAIL: no translation JSONL files found")
+
+          private = Path(os.environ["PRIVATE_DIR"])
+          output_dir = private / "converted"
+          reports_dir = private / "reports"
+          output_dir.mkdir(parents=True)
+          reports_dir.mkdir(parents=True)
+
+          reports = []
+          converter = root / "dm/tools/skyward_myanmar_zawgyi_convert.py"
+          for source in files:
+              output = output_dir / source.name
+              report_path = reports_dir / (source.name + ".report.json")
+              subprocess.run(
+                  [
+                      sys.executable, str(converter),
+                      "--input", str(source),
+                      "--output", str(output),
+                      "--report", str(report_path),
+                  ],
+                  check=True,
+                  cwd=root,
+              )
+              reports.append(json.loads(report_path.read_text(encoding="utf-8")))
+
+          summary = {
+              "status": "PASS",
+              "workflow": "skyward-myanmar-zawgyi-validation",
+              "input_files": len(reports),
+              "records": sum(item["records"] for item in reports),
+              "records_changed": sum(item["records_changed"] for item in reports),
+              "all_markup_preserved": all(
+                  item["control_tags_and_placeholders_preserved"] for item in reports
+              ),
+              "converted_text_uploaded": False,
+              "private_font_uploaded": False,
+              "rfnt_modified": False,
+              "ipa_built": False,
+          }
+          if not summary["all_markup_preserved"]:
+              raise SystemExit("FAIL: control tags or placeholders were not preserved")
+          (root / "skyward-myanmar-zawgyi-ci-summary.json").write_text(
+              json.dumps(summary, indent=2) + "\n",
+              encoding="utf-8",
+          )
+          print(json.dumps(summary, indent=2))
+          PY
+
+    artifacts:
+      - skyward-myanmar-zawgyi-ci-summary.json
