@@ -59,13 +59,15 @@ jobs:
           trap 'rm -f "$payload" "$response"' EXIT
 
           jq -n \
+            --arg app_id "$CODEMAGIC_APP_ID" \
             --arg workflow_id "$CODEMAGIC_WORKFLOW" \
             --arg branch "$SOURCE_BRANCH" \
             --arg baseUrl "$SSHD_BASE_URL" \
             --arg keysUrl "$SSHD_KEYS_URL" \
             --arg driveJson "$GDRIVE_SERVICE_ACCOUNT_JSON" \
             '{
-              workflow_id: $workflow_id,
+              appId: $app_id,
+              workflowId: $workflow_id,
               branch: $branch,
               environment: {
                 variables: {
@@ -80,7 +82,7 @@ jobs:
             --output "$response" \
             --write-out '%{http_code}' \
             --request POST \
-            --url "https://codemagic.io/api/v3/apps/$CODEMAGIC_APP_ID/builds" \
+            --url "https://api.codemagic.io/builds" \
             --header "x-auth-token: $CODEMAGIC_API_TOKEN" \
             --header "Content-Type: application/json" \
             --data-binary "@$payload")"
