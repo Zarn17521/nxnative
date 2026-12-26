@@ -248,3 +248,1074 @@ workflows:
           python3 dm/tools/skyward_message_window_probe.py --self-test
           echo "SKYWARD_LOCALIZATION_TOOLCHAIN_PREFLIGHT=PASS"
 
+  skyward-myanmar-zawgyi-ipa:
+    name: Skyward Sword HD - Myanmar Zawgyi IPA (diagnostic)
+    max_build_duration: 120
+    instance_type: mac_mini_m2
+    environment:
+      xcode: 27.2
+      groups:
+      - skyward_private_build
+    scripts:
+    - name: Select Xcode and install required native tools
+      script: |
+        #!/usr/bin/env bash
+        set -euo pipefail
+        export RUNNER_TEMP="$CM_BUILD_DIR/_sshd_private"
+        mkdir -p "$RUNNER_TEMP"
+        export GITHUB_ENV="$RUNNER_TEMP/step.env" GITHUB_OUTPUT="$RUNNER_TEMP/step.out"
+        touch "$GITHUB_ENV" "$GITHUB_OUTPUT"
+        set -a; source "$GITHUB_ENV"; set +a
+        export GAME="01002DA013484000" DIAGNOSTIC_IPA="true"
+        export BASE_URL="${SSHD_BASE_URL:-}" KEYS_URL="${SSHD_KEYS_URL:-}"
+        export DYLD_LIBRARY_PATH="$RUNNER_TEMP/raqm/lib"
+        xcodebuild -version
+        echo "Selected developer directory: $(xcode-select -p)"
+        xcodebuild -downloadComponent MetalToolchain
+        METAL_VERSION="$(xcrun -sdk macosx metal --version 2>&1)"
+        printf '%s\n' "$METAL_VERSION"
+        if ! printf '%s' "$METAL_VERSION" | grep -Fq '32023.922'; then
+          echo "Required Metal compiler 32023.922 is not selected; stopping before IPA build."
+          xcodebuild -showComponent MetalToolchain || true
+          exit 1
+        fi
+        echo "Required Metal compiler version check: PASS"
+        test -n "$BASE_URL"
+        test -n "$KEYS_URL"
+        test -n "$GDRIVE_SERVICE_ACCOUNT_JSON"
+        # Keep Homebrew away from the RAQM dependency chain on the Xcode 27 ARM64 runner.
+        # Its source build pulls Python 3.15 / GObject Introspection and can
+        # conflict with the runner's preinstalled Python links.
+        export HOMEBREW_NO_AUTO_UPDATE=1
+        missing=()
+        for package in xcodegen zstd glslang python@3.13; do
+          if ! brew list --versions "$package" >/dev/null 2>&1; then
+            missing+=("$package")
+          else
+            echo "$package already installed; keeping runner version."
+          fi
+        done
+        if [ "${#missing[@]}" -gt 0 ]; then
+          brew install "${missing[@]}"
+        else
+          echo "All required native tools are already installed."
+        fi
+
+        # Install prebuilt ARM64 RAQM libraries from conda-forge.
+        # Pin the workflow venv to Python 3.13 for broad native-wheel support.
+        mkdir -p "$RUNNER_TEMP/micromamba"
+        curl --fail --location --retry 3 \
+          "https://micro.mamba.pm/api/micromamba/osx-arm64/latest" \
+          | tar -xj -C "$RUNNER_TEMP/micromamba" bin/micromamba
+        "$RUNNER_TEMP/micromamba/bin/micromamba" create --yes \
+          --prefix "$RUNNER_TEMP/raqm" \
+          --channel conda-forge --strict-channel-priority \
+          libraqm pkg-config
+        test -f "$RUNNER_TEMP/raqm/lib/pkgconfig/raqm.pc"
+        echo "ARM64 conda-forge libraqm installation: PASS"
+    - name: Install required Python packages
+      script: |
+        #!/usr/bin/env bash
+        set -euo pipefail
+        export RUNNER_TEMP="$CM_BUILD_DIR/_sshd_private"
+        mkdir -p "$RUNNER_TEMP"
+        export GITHUB_ENV="$RUNNER_TEMP/step.env" GITHUB_OUTPUT="$RUNNER_TEMP/step.out"
+        touch "$GITHUB_ENV" "$GITHUB_OUTPUT"
+        set -a; source "$GITHUB_ENV"; set +a
+        export GAME="01002DA013484000" DIAGNOSTIC_IPA="true"
+        export BASE_URL="${SSHD_BASE_URL:-}" KEYS_URL="${SSHD_KEYS_URL:-}"
+        export DYLD_LIBRARY_PATH="$RUNNER_TEMP/raqm/lib"
+        PYTHON_BIN="$(brew --prefix python@3.13)/bin/python3.13"
+        test -x "$PYTHON_BIN"
+        "$PYTHON_BIN" -m venv "$RUNNER_TEMP/venv"
+        source "$RUNNER_TEMP/venv/bin/activate"
+        python -m pip install \
+          google-api-python-client google-auth regex lz4 \
+          "capstone>=5,<6" fonttools nsz zbic burmese-tools==0.1.2 \
+          "backports.zstd; python_version < '3.14'"
+    - name: Build Pillow with Myanmar shaping support and verify
+      script: |
+        #!/usr/bin/env bash
+        set -euo pipefail
+        export RUNNER_TEMP="$CM_BUILD_DIR/_sshd_private"
+        mkdir -p "$RUNNER_TEMP"
+        export GITHUB_ENV="$RUNNER_TEMP/step.env" GITHUB_OUTPUT="$RUNNER_TEMP/step.out"
+        touch "$GITHUB_ENV" "$GITHUB_OUTPUT"
+        set -a; source "$GITHUB_ENV"; set +a
+        export GAME="01002DA013484000" DIAGNOSTIC_IPA="true"
+        export BASE_URL="${SSHD_BASE_URL:-}" KEYS_URL="${SSHD_KEYS_URL:-}"
+        export DYLD_LIBRARY_PATH="$RUNNER_TEMP/raqm/lib"
+        source "$RUNNER_TEMP/venv/bin/activate"
+        export PKG_CONFIG_PATH="$RUNNER_TEMP/raqm/lib/pkgconfig"
+        export DYLD_LIBRARY_PATH="$RUNNER_TEMP/raqm/lib:${DYLD_LIBRARY_PATH:-}"
+        python -m pip install --no-binary=Pillow pillow
+        python3 -m py_compile scripts/build_ipa_from_nsp.py
+        python - <<'PY'
+        from PIL import features
+        if not features.check_feature("raqm") or not features.check_module("freetype2"):
+            raise SystemExit("Pillow RAQM/FreeType support is required for Myanmar glyph rasterization")
+        print("Pillow RAQM + FreeType capability check: PASS")
+        PY
+    - name: Download private NSP and keys from Drive
+      script: |
+        #!/usr/bin/env bash
+        set -euo pipefail
+        export RUNNER_TEMP="$CM_BUILD_DIR/_sshd_private"
+        mkdir -p "$RUNNER_TEMP"
+        export GITHUB_ENV="$RUNNER_TEMP/step.env" GITHUB_OUTPUT="$RUNNER_TEMP/step.out"
+        touch "$GITHUB_ENV" "$GITHUB_OUTPUT"
+        set -a; source "$GITHUB_ENV"; set +a
+        export GAME="01002DA013484000" DIAGNOSTIC_IPA="true"
+        export BASE_URL="${SSHD_BASE_URL:-}" KEYS_URL="${SSHD_KEYS_URL:-}"
+        export DYLD_LIBRARY_PATH="$RUNNER_TEMP/raqm/lib"
+        mkdir -p "$RUNNER_TEMP/input" "$RUNNER_TEMP/keys"
+        export GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/drive.json"
+        printf '%s' "$GDRIVE_SERVICE_ACCOUNT_JSON" > "$GOOGLE_APPLICATION_CREDENTIALS"
+        chmod 600 "$GOOGLE_APPLICATION_CREDENTIALS"
+        source "$RUNNER_TEMP/venv/bin/activate"
+        python3 - <<'PY'
+        import os, re
+        from pathlib import Path
+        from urllib.parse import urlparse, parse_qs
+        from google.oauth2 import service_account
+        from googleapiclient.discovery import build
+        from googleapiclient.http import MediaIoBaseDownload
+
+        creds = service_account.Credentials.from_service_account_file(
+            os.environ["GOOGLE_APPLICATION_CREDENTIALS"],
+            scopes=["https://www.googleapis.com/auth/drive.readonly"])
+        drive = build("drive", "v3", credentials=creds, cache_discovery=False)
+
+        def file_id(value):
+            value = value.strip()
+            q = parse_qs(urlparse(value).query)
+            if q.get("id"): return q["id"][0]
+            m = re.search(r"/file/d/([A-Za-z0-9_-]+)", value)
+            if m: return m.group(1)
+            if re.fullmatch(r"[A-Za-z0-9_-]{10,}", value): return value
+            raise ValueError("Invalid Drive file URL or ID")
+
+        def download(url, dest):
+            fid = file_id(url)
+            meta = drive.files().get(fileId=fid, fields="id,name,size,mimeType,capabilities(canDownload)", supportsAllDrives=True).execute()
+            if meta.get("capabilities", {}).get("canDownload") is False:
+                raise RuntimeError("Drive file is not downloadable by the configured service account")
+            print("Downloading:", meta.get("name", "file"))
+            req = drive.files().get_media(fileId=fid, supportsAllDrives=True)
+            with open(dest, "wb") as out:
+                dl = MediaIoBaseDownload(out, req, chunksize=64 * 1024 * 1024)
+                done = False
+                while not done:
+                    status, done = dl.next_chunk(num_retries=5)
+                    if status: print(f"{dest.name}: {status.progress():.0%}")
+            if not dest.is_file() or dest.stat().st_size == 0: raise RuntimeError("Empty download")
+
+        root = Path(os.environ["RUNNER_TEMP"])
+        download(os.environ["BASE_URL"], root / "input" / "base.nsp")
+        download(os.environ["KEYS_URL"], root / "keys" / "prod.keys")
+        PY
+    - name: Verify game identity and extract RomFS image
+      script: |
+        #!/usr/bin/env bash
+        set -euo pipefail
+        export RUNNER_TEMP="$CM_BUILD_DIR/_sshd_private"
+        mkdir -p "$RUNNER_TEMP"
+        export GITHUB_ENV="$RUNNER_TEMP/step.env" GITHUB_OUTPUT="$RUNNER_TEMP/step.out"
+        touch "$GITHUB_ENV" "$GITHUB_OUTPUT"
+        set -a; source "$GITHUB_ENV"; set +a
+        export GAME="01002DA013484000" DIAGNOSTIC_IPA="true"
+        export BASE_URL="${SSHD_BASE_URL:-}" KEYS_URL="${SSHD_KEYS_URL:-}"
+        export DYLD_LIBRARY_PATH="$RUNNER_TEMP/raqm/lib"
+        test -x dm/tools/nx_extract_bin/nx_extract
+        mkdir -p "$RUNNER_TEMP/extracted"
+        dm/tools/nx_extract_bin/nx_extract "$RUNNER_TEMP/keys/prod.keys" "$RUNNER_TEMP/input/base.nsp" - "$RUNNER_TEMP/extracted" --romfs-image --app "$GAME"
+        test -s "$RUNNER_TEMP/extracted/RomFS.img"
+        python3 - <<'PY'
+        import sys
+        from pathlib import Path
+        sys.path.insert(0, "dm/tools")
+        import romfs
+        image = romfs.Image(Path(__import__("os").environ["RUNNER_TEMP"]) / "extracted" / "RomFS.img")
+        root = image.entry(0)
+        print("RomFS image index valid; entries:", image.count)
+        PY
+    - name: Create metadata-only Myanmar text and font inventory
+      script: |
+        #!/usr/bin/env bash
+        set -euo pipefail
+        export RUNNER_TEMP="$CM_BUILD_DIR/_sshd_private"
+        mkdir -p "$RUNNER_TEMP"
+        export GITHUB_ENV="$RUNNER_TEMP/step.env" GITHUB_OUTPUT="$RUNNER_TEMP/step.out"
+        touch "$GITHUB_ENV" "$GITHUB_OUTPUT"
+        set -a; source "$GITHUB_ENV"; set +a
+        export GAME="01002DA013484000" DIAGNOSTIC_IPA="true"
+        export BASE_URL="${SSHD_BASE_URL:-}" KEYS_URL="${SSHD_KEYS_URL:-}"
+        export DYLD_LIBRARY_PATH="$RUNNER_TEMP/raqm/lib"
+        python3 - <<'PY'
+        import json, os, sys
+        from pathlib import Path
+        sys.path.insert(0, "dm/tools")
+        import romfs
+
+        img = Path(os.environ["RUNNER_TEMP"]) / "extracted" / "RomFS.img"
+        image = romfs.Image(img)
+        rows = []
+        magic = {
+            b"MsgStdBn": "MSBT", b"MsgFlwBn": "MSBF", b"SARC": "SARC",
+            b"Yaz0": "Yaz0", b"FLYT": "FLYT", b"FLIM": "FLIM",
+            b"FFNT": "FFNT", b"RFNT": "RFNT", b"RFNA": "RFNA", b"FRES": "FRES",
+            b"BFNT": "BFNT", b"CFNT": "CFNT", b"CTPK": "CTPK",
+        }
+        text_ext = {".msbt", ".msbf", ".bmg", ".bfmsg", ".msg", ".txt", ".xml", ".json", ".csv"}
+        font_ext = {".brfnt", ".brfna", ".bffnt", ".bcfnt", ".bfnt", ".ttf", ".otf", ".fnt"}
+        def visit(parent, index):
+            for name, child in image.children(index):
+                rel = f"{parent}/{name}" if parent else name
+                a, size, no, nl, is_file, flags = image.entry(child)
+                if not is_file:
+                    visit(rel, child)
+                    continue
+                suffix = Path(name).suffix.lower()
+                with romfs.open(str(img) + "/" + rel, "rb") as f:
+                    head = f.read(32)
+                sig = next((label for key, label in magic.items() if head.startswith(key)), None)
+                if suffix in font_ext or (sig and sig in {"FFNT","RFNT","RFNA","BFNT","CFNT"}): kind = "font_candidate"
+                elif suffix in text_ext or sig in {"MSBT","MSBF"}: kind = "text_candidate"
+                elif suffix in {".pack",".arc",".sarc",".szs",".szp",".bin",".dat",".bfres"} or sig in {"SARC","Yaz0"}: kind = "archive_candidate"
+                else: kind = "other"
+                rows.append({"path": rel, "size": size, "extension": suffix, "kind": kind, "magic": sig, "header_hex": head[:16].hex()})
+        visit("", 0)
+        counts = {k: sum(r["kind"] == k for r in rows) for k in ("text_candidate","font_candidate","archive_candidate","other")}
+        out = Path(os.environ["RUNNER_TEMP"]) / "skyward-myanmar-scan.json"
+        out.write_text(json.dumps({"schema_version":1,"game":"The Legend of Zelda: Skyward Sword HD","title_id":"01002DA013484000","note":"Metadata only; no game asset contents are included.","file_count":len(rows),"counts":counts,"files":rows}, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        print(json.dumps({"file_count":len(rows),"counts":counts}, ensure_ascii=False))
+        PY
+    - name: Inspect RFNT sections privately (metadata report only)
+      script: |
+        #!/usr/bin/env bash
+        set -euo pipefail
+        export RUNNER_TEMP="$CM_BUILD_DIR/_sshd_private"
+        mkdir -p "$RUNNER_TEMP"
+        export GITHUB_ENV="$RUNNER_TEMP/step.env" GITHUB_OUTPUT="$RUNNER_TEMP/step.out"
+        touch "$GITHUB_ENV" "$GITHUB_OUTPUT"
+        set -a; source "$GITHUB_ENV"; set +a
+        export GAME="01002DA013484000" DIAGNOSTIC_IPA="true"
+        export BASE_URL="${SSHD_BASE_URL:-}" KEYS_URL="${SSHD_KEYS_URL:-}"
+        export DYLD_LIBRARY_PATH="$RUNNER_TEMP/raqm/lib"
+        python3 -m py_compile dm/tools/skyward_rfnt_real_expander.py
+        python3 dm/tools/skyward_rfnt_real_expander.py --self-test
+        python3 -m py_compile dm/tools/skyward_rfnt_inspect.py
+        python3 dm/tools/skyward_rfnt_inspect.py --self-test
+        python3 - <<'PY'
+        import os, sys
+        from pathlib import Path
+        sys.path.insert(0, "dm/tools")
+        import romfs
+        img = Path(os.environ["RUNNER_TEMP"]) / "extracted" / "RomFS.img"
+        image = romfs.Image(img)
+        out = Path(os.environ["RUNNER_TEMP"]) / "private-rfnt"
+        out.mkdir(parents=True, exist_ok=True)
+        count = 0
+        def visit(parent, index):
+            global count
+            for name, child in image.children(index):
+                rel = f"{parent}/{name}" if parent else name
+                entry = image.entry(child)
+                is_file = entry[4]
+                if not is_file:
+                    visit(rel, child)
+                    continue
+                if Path(name).suffix.lower() not in {".brfnt", ".brfna", ".rfnt"}:
+                    continue
+                dest = out / rel
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                with romfs.open(str(img) + "/" + rel, "rb") as src, dest.open("wb") as dst:
+                    while True:
+                        chunk = src.read(1024 * 1024)
+                        if not chunk: break
+                        dst.write(chunk)
+                count += 1
+        visit("", 0)
+        print(f"PRIVATE_RFNT_FILES_EXTRACTED={count}")
+        if count == 0: raise SystemExit("No RFNT/BRFNT assets found")
+        PY
+        python3 dm/tools/skyward_rfnt_inspect.py "$RUNNER_TEMP/private-rfnt" --out "$RUNNER_TEMP/skyward-rfnt-structure.json"
+        echo "RFNT binaries remain private on the ephemeral runner; only structural metadata is uploaded."
+    - name: Audit RFNT section pointers and linked chains privately
+      script: |
+        #!/usr/bin/env bash
+        set -euo pipefail
+        export RUNNER_TEMP="$CM_BUILD_DIR/_sshd_private"
+        mkdir -p "$RUNNER_TEMP"
+        export GITHUB_ENV="$RUNNER_TEMP/step.env" GITHUB_OUTPUT="$RUNNER_TEMP/step.out"
+        touch "$GITHUB_ENV" "$GITHUB_OUTPUT"
+        set -a; source "$GITHUB_ENV"; set +a
+        export GAME="01002DA013484000" DIAGNOSTIC_IPA="true"
+        export BASE_URL="${SSHD_BASE_URL:-}" KEYS_URL="${SSHD_KEYS_URL:-}"
+        export DYLD_LIBRARY_PATH="$RUNNER_TEMP/raqm/lib"
+        python3 -m py_compile dm/tools/skyward_rfnt_pointer_audit.py
+        python3 dm/tools/skyward_rfnt_pointer_audit.py --self-test
+        python3 dm/tools/skyward_rfnt_pointer_audit.py \
+          "$RUNNER_TEMP/private-rfnt" \
+          --out "$RUNNER_TEMP/skyward-rfnt-pointer-audit.json"
+        echo "Pointer reports contain offsets and validation metadata only; source fonts remain private."
+        python3 -m py_compile dm/tools/skyward_rfnt_expansion_feasibility.py
+        python3 dm/tools/skyward_rfnt_expansion_feasibility.py --self-test
+        # Conservative pre-translation capacity estimate; exact codepoint demand is recomputed after mapping.
+        python3 dm/tools/skyward_rfnt_expansion_feasibility.py \
+          "$RUNNER_TEMP/private-rfnt" \
+          --glyph-demand 568 \
+          --out "$RUNNER_TEMP/skyward-rfnt-expansion-feasibility.json"
+        echo "Real RFNT feasibility is metadata-only; no font mutation is performed."
+    - name: Inspect Myanmar codepoint-to-glyph mappings privately
+      script: |
+        #!/usr/bin/env bash
+        set -euo pipefail
+        export RUNNER_TEMP="$CM_BUILD_DIR/_sshd_private"
+        mkdir -p "$RUNNER_TEMP"
+        export GITHUB_ENV="$RUNNER_TEMP/step.env" GITHUB_OUTPUT="$RUNNER_TEMP/step.out"
+        touch "$GITHUB_ENV" "$GITHUB_OUTPUT"
+        set -a; source "$GITHUB_ENV"; set +a
+        export GAME="01002DA013484000" DIAGNOSTIC_IPA="true"
+        export BASE_URL="${SSHD_BASE_URL:-}" KEYS_URL="${SSHD_KEYS_URL:-}"
+        export DYLD_LIBRARY_PATH="$RUNNER_TEMP/raqm/lib"
+        python3 -m py_compile dm/tools/skyward_rfnt_myanmar_coverage.py
+        python3 dm/tools/skyward_rfnt_myanmar_coverage.py --self-test
+        python3 dm/tools/skyward_rfnt_myanmar_coverage.py \
+          "$RUNNER_TEMP/private-rfnt" \
+          --out "$RUNNER_TEMP/skyward-rfnt-myanmar-coverage.json"
+        echo "Myanmar CMAP coverage report contains mappings only; font binaries and glyph atlas pixels remain private."
+    - name: Deep-scan U8 archives and extract US English MSBT strings
+      script: |
+        #!/usr/bin/env bash
+        set -euo pipefail
+        export RUNNER_TEMP="$CM_BUILD_DIR/_sshd_private"
+        mkdir -p "$RUNNER_TEMP"
+        export GITHUB_ENV="$RUNNER_TEMP/step.env" GITHUB_OUTPUT="$RUNNER_TEMP/step.out"
+        touch "$GITHUB_ENV" "$GITHUB_OUTPUT"
+        set -a; source "$GITHUB_ENV"; set +a
+        export GAME="01002DA013484000" DIAGNOSTIC_IPA="true"
+        export BASE_URL="${SSHD_BASE_URL:-}" KEYS_URL="${SSHD_KEYS_URL:-}"
+        export DYLD_LIBRARY_PATH="$RUNNER_TEMP/raqm/lib"
+        python3 -m py_compile dm/tools/skyward_arc_scan.py dm/tools/skyward_msbt_probe.py dm/tools/skyward_msbt_extract.py dm/tools/skyward_myanmar_rebuild_batch.py
+        python3 dm/tools/skyward_msbt_probe.py --self-test
+        python3 dm/tools/skyward_msbt_extract.py --self-test
+        python3 dm/tools/skyward_arc_scan.py --self-test
+        python3 dm/tools/skyward_arc_scan.py \
+          --romfs-image "$RUNNER_TEMP/extracted/RomFS.img" \
+          --output "$RUNNER_TEMP/skyward-myanmar-deep-scan.json" \
+          --extract-locale US/Object/en_US \
+          --extract-output "$RUNNER_TEMP/skyward-us-english-extracted.jsonl" \
+          --extract-msbt-dir "$RUNNER_TEMP/private-msbt-source" \
+          --extract-font-dir "$RUNNER_TEMP/private-archive-rfnt" \
+          --rebuild-msbt-path "US/Object/en_US/1-Town.arc::1-Town/111-FortuneTeller.msbt" \
+          --rebuild-msbt-output "$RUNNER_TEMP/private-msbt/111-FortuneTeller.msbt"
+        test -s "$RUNNER_TEMP/skyward-myanmar-deep-scan.json"
+        test -s "$RUNNER_TEMP/skyward-us-english-extracted.jsonl"
+        python3 -m py_compile dm/tools/skyward_rfnt_reference_audit.py
+        python3 dm/tools/skyward_rfnt_reference_audit.py --self-test
+        python3 dm/tools/skyward_rfnt_reference_audit.py \
+          --layouts "$RUNNER_TEMP/skyward-myanmar-deep-scan.json" \
+          --direct-inventory "$RUNNER_TEMP/skyward-myanmar-scan.json" \
+          --nested-manifest "$RUNNER_TEMP/private-archive-rfnt/manifest.jsonl" \
+          --out "$RUNNER_TEMP/skyward-rfnt-reference-audit.json"
+        python3 dm/tools/skyward_rfnt_pointer_audit.py \
+          "$RUNNER_TEMP/private-archive-rfnt/fonts" \
+          --out "$RUNNER_TEMP/skyward-archive-rfnt-pointer-audit.json"
+        echo "Nested archive RFNT pointer audit completed after private extraction."
+        python3 - <<'PY'
+        import json
+        from pathlib import Path
+        report = json.loads(Path(__import__("os").environ["RUNNER_TEMP"], "skyward-myanmar-deep-scan.json").read_text(encoding="utf-8"))
+        rows = Path(__import__("os").environ["RUNNER_TEMP"], "skyward-us-english-extracted.jsonl").read_text(encoding="utf-8").splitlines()
+        summary = report.get("summary", {})
+        print(json.dumps({"summary": summary, "extracted_us_records": len(rows)}, ensure_ascii=False))
+        if summary.get("error_count", 0) or summary.get("unparsed_archive_count", 0) or summary.get("msbt_probe_error_count", 0):
+            raise SystemExit("Deep scan reported archive or MSBT parsing errors; inspect report before localization.")
+        if summary.get("msbt_file_count", 0) == 0 or not rows:
+            raise SystemExit("No US MSBT strings were extracted; stop before translation.")
+        PY
+    - name: Extract and probe original System2D message windows privately
+      script: |
+        #!/usr/bin/env bash
+        set -euo pipefail
+        export RUNNER_TEMP="$CM_BUILD_DIR/_sshd_private"
+        mkdir -p "$RUNNER_TEMP"
+        export GITHUB_ENV="$RUNNER_TEMP/step.env" GITHUB_OUTPUT="$RUNNER_TEMP/step.out"
+        touch "$GITHUB_ENV" "$GITHUB_OUTPUT"
+        set -a; source "$GITHUB_ENV"; set +a
+        export GAME="01002DA013484000" DIAGNOSTIC_IPA="true"
+        export BASE_URL="${SSHD_BASE_URL:-}" KEYS_URL="${SSHD_KEYS_URL:-}"
+        export DYLD_LIBRARY_PATH="$RUNNER_TEMP/raqm/lib"
+        python3 -m py_compile dm/tools/skyward_message_window_probe.py dm/tools/skyward_u8_rebuild.py
+        python3 dm/tools/skyward_message_window_probe.py --self-test
+        python3 - <<'PY'
+        import os, sys
+        from pathlib import Path
+        sys.path.insert(0, "dm/tools")
+        import romfs
+        from skyward_u8_rebuild import unwrap, parse_u8
+        root = Path(os.environ["RUNNER_TEMP"])
+        image = root / "extracted" / "RomFS.img"
+        archive_path = "Layout/System2D.arc"
+        with romfs.open(str(image) + "/" + archive_path, "rb") as stream:
+            archive_blob = stream.read()
+        archive_raw, was_yaz0 = unwrap(archive_blob)
+        members = parse_u8(archive_raw)
+        targets = {
+            "blyt/messageWindow_00.brlyt",
+            "blyt/messageWindow_01.brlyt",
+            "anim/messageWindow_00_in.brlan",
+            "anim/messageWindow_00_loop.brlan",
+            "anim/messageWindow_00_out.brlan",
+            "anim/messageWindow_00_position.brlan",
+            "anim/messageWindow_01_color.brlan",
+            "anim/messageWindow_01_in.brlan",
+            "anim/messageWindow_01_loop.brlan",
+            "anim/messageWindow_01_out.brlan",
+            "anim/messageWindow_01_position.brlan",
+        }
+        missing = sorted(targets - set(members))
+        if missing:
+            raise SystemExit("System2D message-window assets missing: " + ", ".join(missing))
+        out = root / "private-message-window-source"
+        out.mkdir(parents=True, exist_ok=True)
+        for member in sorted(targets):
+            dest = out / member
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.write_bytes(members[member])
+        print("SYSTEM2D_ARC_YAZ0_WRAPPED=" + str(was_yaz0))
+        print("MESSAGE_WINDOW_ASSETS_EXTRACTED=" + str(len(targets)))
+        PY
+        python3 dm/tools/skyward_message_window_probe.py \
+          --layouts "$RUNNER_TEMP/private-message-window-source/blyt/messageWindow_00.brlyt" "$RUNNER_TEMP/private-message-window-source/blyt/messageWindow_01.brlyt" \
+          --animations "$RUNNER_TEMP/private-message-window-source/anim/messageWindow_00_in.brlan" "$RUNNER_TEMP/private-message-window-source/anim/messageWindow_00_loop.brlan" "$RUNNER_TEMP/private-message-window-source/anim/messageWindow_00_out.brlan" "$RUNNER_TEMP/private-message-window-source/anim/messageWindow_00_position.brlan" "$RUNNER_TEMP/private-message-window-source/anim/messageWindow_01_color.brlan" "$RUNNER_TEMP/private-message-window-source/anim/messageWindow_01_in.brlan" "$RUNNER_TEMP/private-message-window-source/anim/messageWindow_01_loop.brlan" "$RUNNER_TEMP/private-message-window-source/anim/messageWindow_01_out.brlan" "$RUNNER_TEMP/private-message-window-source/anim/messageWindow_01_position.brlan" \
+          --out "$RUNNER_TEMP/skyward-message-window-source-probe.json"
+        echo "MESSAGE_WINDOW_SOURCE_ASSETS_PRIVATE=PASS"
+    - name: Download Noto Sans Myanmar privately for real RFNT rasterization
+      script: |
+        #!/usr/bin/env bash
+        set -euo pipefail
+        export RUNNER_TEMP="$CM_BUILD_DIR/_sshd_private"
+        mkdir -p "$RUNNER_TEMP"
+        export GITHUB_ENV="$RUNNER_TEMP/step.env" GITHUB_OUTPUT="$RUNNER_TEMP/step.out"
+        touch "$GITHUB_ENV" "$GITHUB_OUTPUT"
+        set -a; source "$GITHUB_ENV"; set +a
+        export GAME="01002DA013484000" DIAGNOSTIC_IPA="true"
+        export BASE_URL="${SSHD_BASE_URL:-}" KEYS_URL="${SSHD_KEYS_URL:-}"
+        export DYLD_LIBRARY_PATH="$RUNNER_TEMP/raqm/lib"
+        mkdir -p "$RUNNER_TEMP/noto-myanmar"
+        curl --fail --location --retry 3 \
+          "https://github.com/notofonts/myanmar/releases/download/NotoSansMyanmar-v2.107/NotoSansMyanmar-v2.107.zip" \
+          --output "$RUNNER_TEMP/noto-myanmar.zip"
+        unzip -q "$RUNNER_TEMP/noto-myanmar.zip" -d "$RUNNER_TEMP/noto-myanmar"
+        FONT_FILE="$(find "$RUNNER_TEMP/noto-myanmar" -type f \( -iname '*.ttf' -o -iname '*.otf' \) | sort | grep -i 'regular' | head -n 1 || true)"
+        if [ -z "$FONT_FILE" ]; then
+          FONT_FILE="$(find "$RUNNER_TEMP/noto-myanmar" -type f \( -iname '*.ttf' -o -iname '*.otf' \) | sort | head -n 1)"
+        fi
+        test -n "$FONT_FILE"
+        test -s "$FONT_FILE"
+        printf '%s\n' "$FONT_FILE" > "$RUNNER_TEMP/noto-font-path.txt"
+        echo "Noto font remains private on the ephemeral runner."
+    - name: Download pinned Zawgyi-One source font privately
+      script: |
+        #!/usr/bin/env bash
+        set -euo pipefail
+        export RUNNER_TEMP="$CM_BUILD_DIR/_sshd_private"
+        mkdir -p "$RUNNER_TEMP"
+        export GITHUB_ENV="$RUNNER_TEMP/step.env" GITHUB_OUTPUT="$RUNNER_TEMP/step.out"
+        touch "$GITHUB_ENV" "$GITHUB_OUTPUT"
+        set -a; source "$GITHUB_ENV"; set +a
+        export GAME="01002DA013484000" DIAGNOSTIC_IPA="true"
+        export BASE_URL="${SSHD_BASE_URL:-}" KEYS_URL="${SSHD_KEYS_URL:-}"
+        export DYLD_LIBRARY_PATH="$RUNNER_TEMP/raqm/lib"
+        curl --fail --location --retry 3 \
+          "https://raw.githubusercontent.com/yathit/waitzar/master/release_1.5/Zawgyi-One.ttf" \
+          --output "$RUNNER_TEMP/Zawgyi-One.ttf"
+        test -s "$RUNNER_TEMP/Zawgyi-One.ttf"
+        ACTUAL="$(git hash-object "$RUNNER_TEMP/Zawgyi-One.ttf")"
+        test "$ACTUAL" = "4af41074416a50a615d6f8d31ae65cd0faf24338"
+        echo "Pinned Zawgyi-One Git blob verification: PASS"
+    - name: Rebuild one real MSBT privately and verify strict read-back
+      script: |
+        #!/usr/bin/env bash
+        set -euo pipefail
+        export RUNNER_TEMP="$CM_BUILD_DIR/_sshd_private"
+        mkdir -p "$RUNNER_TEMP"
+        export GITHUB_ENV="$RUNNER_TEMP/step.env" GITHUB_OUTPUT="$RUNNER_TEMP/step.out"
+        touch "$GITHUB_ENV" "$GITHUB_OUTPUT"
+        set -a; source "$GITHUB_ENV"; set +a
+        export GAME="01002DA013484000" DIAGNOSTIC_IPA="true"
+        export BASE_URL="${SSHD_BASE_URL:-}" KEYS_URL="${SSHD_KEYS_URL:-}"
+        export DYLD_LIBRARY_PATH="$RUNNER_TEMP/raqm/lib"
+        source "$RUNNER_TEMP/venv/bin/activate"
+        # DYLD_LIBRARY_PATH is step-local unless exported through GITHUB_ENV.
+        # Reapply it here so Pillow can load conda-forge's private RAQM dylib.
+        export DYLD_LIBRARY_PATH="$RUNNER_TEMP/raqm/lib:${DYLD_LIBRARY_PATH:-}"
+        source "$RUNNER_TEMP/venv/bin/activate"
+        python3 -m py_compile dm/tools/skyward_myanmar_apply_romfs.py dm/tools/skyward_u8_rebuild.py dm/tools/skyward_myanmar_prepare_font_aliases.py
+        python3 -m py_compile dm/tools/skyward_myanmar_zawgyi_glyph_builder.py dm/tools/skyward_myanmar_build_codepoint_font_set.py dm/tools/skyward_rfnt_real_expander.py
+        python3 dm/tools/skyward_myanmar_zawgyi_glyph_builder.py --self-test
+        python3 dm/tools/skyward_myanmar_apply_romfs.py --self-test
+        python3 dm/tools/skyward_u8_rebuild.py --self-test
+        python3 dm/tools/skyward_myanmar_build_draft.py \
+          --source "$RUNNER_TEMP/skyward-us-english-extracted.jsonl" \
+          --catalog docs/skyward-sword-hd-myanmar-unicode \
+          --output "$RUNNER_TEMP/skyward-us-myanmar-draft.jsonl" \
+          --report "$RUNNER_TEMP/skyward-myanmar-draft-validation.json"
+        python3 -m py_compile dm/tools/skyward_myanmar_zawgyi_convert.py
+        python3 dm/tools/skyward_myanmar_zawgyi_convert.py --self-test
+        python3 dm/tools/skyward_myanmar_zawgyi_convert.py \
+          --input "$RUNNER_TEMP/skyward-us-myanmar-draft.jsonl" \
+          --output "$RUNNER_TEMP/skyward-us-myanmar-zawgyi-draft.jsonl" \
+          --report "$RUNNER_TEMP/skyward-myanmar-zawgyi-conversion.json"
+        test -s "$RUNNER_TEMP/skyward-us-myanmar-zawgyi-draft.jsonl"
+        # Prepare isolated archive-local font aliases. Each copy is independently
+        # expanded with the Myanmar PUA atlas; the source RFNTs remain unchanged.
+        python3 dm/tools/skyward_myanmar_prepare_font_aliases.py \
+          --nested-manifest "$RUNNER_TEMP/private-archive-rfnt/manifest.jsonl" \
+          --nested-font-dir "$RUNNER_TEMP/private-archive-rfnt/fonts" \
+          --direct-font-dir "$RUNNER_TEMP/private-rfnt" \
+          --output-manifest "$RUNNER_TEMP/private-archive-rfnt/manifest-with-diagnostic-aliases.jsonl" \
+          --report "$RUNNER_TEMP/skyward-myanmar-font-alias-preparation.json"
+        echo "DIAGNOSTIC_RFNT_ALIASES_PREPARED=2"
+        # Re-run the reference audit with the two explicit alias rows now available.
+        # They are classified as DIAGNOSTIC_ALIAS, never as verified font matches.
+        python3 dm/tools/skyward_rfnt_reference_audit.py \
+          --layouts "$RUNNER_TEMP/skyward-myanmar-deep-scan.json" \
+          --direct-inventory "$RUNNER_TEMP/skyward-myanmar-scan.json" \
+          --nested-manifest "$RUNNER_TEMP/private-archive-rfnt/manifest-with-diagnostic-aliases.jsonl" \
+          --alias-manifest "$RUNNER_TEMP/private-archive-rfnt/manifest-with-diagnostic-aliases.jsonl" \
+          --out "$RUNNER_TEMP/skyward-rfnt-reference-audit.json"
+        python3 - <<'PY'
+        import json, os
+        from pathlib import Path
+        report = json.loads((Path(os.environ["RUNNER_TEMP"]) / "skyward-rfnt-reference-audit.json").read_text(encoding="utf-8"))
+        counts = report.get("counts", {})
+        expected_aliases = 2
+        if counts.get("DIAGNOSTIC_ALIAS", 0) != expected_aliases:
+            raise SystemExit(f"expected {expected_aliases} explicit diagnostic font aliases, got {counts.get('DIAGNOSTIC_ALIAS', 0)}")
+        if counts.get("UNMATCHED", 0) or counts.get("AMBIGUOUS", 0):
+            raise SystemExit(f"font references remain unresolved after explicit alias mapping: {counts}")
+        print(json.dumps({"font_reference_counts": counts, "diagnostic_aliases_equivalence_verified": False}, ensure_ascii=False))
+        PY
+        # One PUA glyph per used Zawgyi codepoint; combining marks retain zero advance.
+        FONT_FILE="$(cat "$RUNNER_TEMP/noto-font-path.txt")"
+        python3 dm/tools/skyward_myanmar_build_codepoint_font_set.py \
+          --translations "$RUNNER_TEMP/skyward-us-myanmar-zawgyi-draft.jsonl" \
+          --zawgyi-font "$RUNNER_TEMP/Zawgyi-One.ttf" \
+          --fallback-font "$FONT_FILE" \
+          --mapping-out "$RUNNER_TEMP/private-myanmar-pua-map.json" \
+          --translations-out "$RUNNER_TEMP/skyward-us-myanmar-pua-draft.jsonl" \
+          --font-dir "$RUNNER_TEMP/private-rfnt" \
+          --archive-manifest "$RUNNER_TEMP/private-archive-rfnt/manifest-with-diagnostic-aliases.jsonl" \
+          --archive-dir "$RUNNER_TEMP/private-archive-rfnt/fonts" \
+          --output-dir "$RUNNER_TEMP/private-myanmar-font-set" \
+          --report "$RUNNER_TEMP/skyward-myanmar-real-font-set.json" \
+          --font-spec "US/Font/en_US/normal_00.brfnt=22" \
+          --font-spec "Font/normal_00_en.brfnt=22" \
+          --font-spec "US/Font/en_US/special_00.brfnt=24" \
+          --archive-font-size 22
+        GLYPH_DEMAND="$(python3 -c 'import json,sys; print(len(json.load(open(sys.argv[1], encoding="utf-8"))["entries"]))' "$RUNNER_TEMP/private-myanmar-pua-map.json")"
+        echo "GLYPH_DEMAND=$GLYPH_DEMAND" >> "$GITHUB_ENV"
+        echo "CODEPOINT_RFNT_PRIVATE_COPY_MUTATION_READBACK=PASS"
+        python3 dm/tools/skyward_myanmar_rebuild_msbt.py \
+          --input "$RUNNER_TEMP/private-msbt/111-FortuneTeller.msbt" \
+          --source-file "US/Object/en_US/1-Town.arc::1-Town/111-FortuneTeller.msbt" \
+          --translations "$RUNNER_TEMP/skyward-us-myanmar-pua-draft.jsonl" \
+          --output "$RUNNER_TEMP/private-msbt/111-FortuneTeller.myanmar.msbt"
+        test -s "$RUNNER_TEMP/private-msbt/111-FortuneTeller.myanmar.msbt"
+        echo "REAL_MSBT_REBUILD_READBACK=PASS"
+        python3 dm/tools/skyward_myanmar_rebuild_batch.py \
+          --source "$RUNNER_TEMP/skyward-us-english-extracted.jsonl" \
+          --translations "$RUNNER_TEMP/skyward-us-myanmar-pua-draft.jsonl" \
+          --manifest "$RUNNER_TEMP/private-msbt-source/manifest.jsonl" \
+          --input-dir "$RUNNER_TEMP/private-msbt-source" \
+          --output-dir "$RUNNER_TEMP/private-msbt-rebuilt" \
+          --report "$RUNNER_TEMP/skyward-msbt-batch-rebuild-report.json"
+        echo "ALL_MSBT_BATCH_REBUILD_READBACK=PASS"
+        python3 dm/tools/skyward_myanmar_apply_romfs.py \
+          --source-romfs "$RUNNER_TEMP/extracted/RomFS.img" \
+          --output-romfs "$RUNNER_TEMP/private-localized/RomFS.img" \
+          --translations "$RUNNER_TEMP/skyward-us-myanmar-pua-draft.jsonl" \
+          --font-replacements "$RUNNER_TEMP/private-myanmar-font-set/font-replacements.json" \
+          --report "$RUNNER_TEMP/skyward-myanmar-localized-romfs-report.json"
+        test -s "$RUNNER_TEMP/private-localized/RomFS.img"
+        echo "PRIVATE_LOCALIZED_ROMFS_BUILD=PASS"
+        python3 - <<'PY'
+        import json, os, sys
+        from pathlib import Path
+        sys.path.insert(0, "dm/tools")
+        import romfs
+        from skyward_rfnt_myanmar_coverage import inspect_font
+        from skyward_rfnt_pointer_audit import audit
+        from skyward_u8_rebuild import unwrap, parse_u8
+        root = Path(os.environ["RUNNER_TEMP"])
+        image_path = root / "private-localized" / "RomFS.img"
+        image = romfs.Image(image_path)
+        font_set = json.loads((root / "skyward-myanmar-real-font-set.json").read_text(encoding="utf-8"))
+        apply_report = json.loads((root / "skyward-myanmar-localized-romfs-report.json").read_text(encoding="utf-8"))
+        font_rows = font_set.get("fonts", [])
+        font_count = font_set.get("font_count")
+        replaced_count = apply_report.get("replaced_rfnt_count")
+        if (font_set.get("status") != "PASS"
+                or not isinstance(font_count, int)
+                or font_count < 3
+                or len(font_rows) != font_count
+                or any(row.get("status") != "PASS" for row in font_rows)):
+            raise SystemExit("font set report did not validate every direct and nested US font")
+        if (apply_report.get("status") != "PASS"
+                or replaced_count != font_count):
+            raise SystemExit(
+                f"localized RomFS replacement count mismatch: built={font_count}, applied={replaced_count}"
+            )
+        if apply_report.get("translated_msbt_count", 0) < 1:
+            raise SystemExit("no translated MSBT files were applied")
+
+        def read_font_from_romfs(source_file):
+            if "::" not in source_file:
+                with romfs.open(str(image_path) + "/" + source_file, "rb") as stream:
+                    return stream.read()
+            archive_path, member_path = source_file.split("::", 1)
+            with romfs.open(str(image_path) + "/" + archive_path, "rb") as stream:
+                archive_blob = stream.read()
+            archive_raw, _ = unwrap(archive_blob)
+            members = parse_u8(archive_raw)
+            if member_path not in members:
+                raise SystemExit(f"nested RFNT missing after RomFS rebuild: {source_file}")
+            return members[member_path]
+
+        fonts = []
+        for font_row in font_rows:
+            source_file = font_row.get("romfs_path")
+            if not isinstance(source_file, str) or not source_file:
+                raise SystemExit("font set row is missing romfs_path")
+            data = read_font_from_romfs(source_file)
+            if not data.startswith(b"RFNT"):
+                raise SystemExit(f"rebuilt font is not RFNT after RomFS read-back: {source_file}")
+            meta = inspect_font(data, source_file)
+            pointers = audit(data, source_file)
+            pua_sections = [
+                row for row in meta.get("cmap_sections", [])
+                if row.get("code_begin") == "U+E000"
+                and row.get("code_end") == f"U+{0xE000 + font_set['codepoint_glyph_count'] - 1:04X}"
+            ]
+            pua_count = sum(row.get("entry_count", 0) for row in pua_sections)
+            if pua_count != font_set["codepoint_glyph_count"]:
+                raise SystemExit(f"PUA CMAP read-back mismatch: {source_file}")
+            pua_mappings = meta.get("pua_mappings", [])
+            expected_pua = [f"U+{0xE000 + i:04X}" for i in range(font_set["codepoint_glyph_count"])]
+            actual_pua = [row.get("codepoint") for row in pua_mappings]
+            glyph_indices = [row.get("glyph_index") for row in pua_mappings]
+            if actual_pua != expected_pua:
+                raise SystemExit(f"PUA codepoint read-back is incomplete or unordered: {source_file}")
+            if (not glyph_indices
+                    or any(not isinstance(value, int) for value in glyph_indices)
+                    or glyph_indices != list(range(glyph_indices[0], glyph_indices[0] + len(glyph_indices)))
+                    or glyph_indices[-1] >= meta["glyph_atlas"]["glyph_capacity"]):
+                raise SystemExit(f"PUA glyph-index mapping is not contiguous/in-bounds: {source_file}")
+            if not all(row.get("has_width_metrics") is True for row in pua_mappings):
+                raise SystemExit(f"PUA glyph width metrics are missing: {source_file}")
+            if (not pointers.get("all_pointer_checks_pass")
+                    or meta.get("invalid_glyph_index_count") != 0
+                    or not all(value is True for value in meta["glyph_atlas"]["validation"].values())):
+                raise SystemExit(f"RFNT pointer/glyph/atlas audit failed: {source_file}")
+            fonts.append({
+                "path": source_file,
+                "bytes": len(data),
+                "sheet_count": meta["glyph_atlas"]["sheet_count"],
+                "glyph_capacity": meta["glyph_atlas"]["glyph_capacity"],
+                "pua_mapping_count": pua_count,
+            "pua_glyph_base": glyph_indices[0],
+            "pua_width_metric_count": sum(row.get("has_width_metrics") is True for row in pua_mappings),
+            "pua_glyph_indices_contiguous": True,
+                "pointer_checks_pass": pointers["all_pointer_checks_pass"],
+                "invalid_glyph_index_count": meta["invalid_glyph_index_count"],
+                "readback_scope": "nested_archive" if "::" in source_file else "direct_romfs",
+            })
+        if len(fonts) != font_count:
+            raise SystemExit(f"final RFNT read-back count mismatch: expected={font_count}, got={len(fonts)}")
+        report = {
+            "schema_version": 2,
+            "status": "PASS",
+            "romfs_bytes": image_path.stat().st_size,
+            "romfs_entry_count": image.count,
+            "translated_msbt_files": apply_report["translated_msbt_count"],
+            "expanded_rfnt_files": apply_report["replaced_rfnt_count"],
+            "codepoint_glyph_count": font_set["codepoint_glyph_count"],
+            "fonts": fonts,
+            "private_output_only": True,
+            "note": "All direct and nested localized RFNTs were read back from the rebuilt RomFS. Structural read-back does not prove in-game PUA rendering."
+        }
+        (root / "skyward-myanmar-final-romfs-validation.json").write_text(
+            json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        print(json.dumps(report, ensure_ascii=False))
+        PY
+        echo "PRIVATE_LOCALIZED_ROMFS_READBACK=PASS"
+    - name: Apply Phase 4 Myanmar message-window geometry to localized RomFS
+      script: |
+        #!/usr/bin/env bash
+        set -euo pipefail
+        export RUNNER_TEMP="$CM_BUILD_DIR/_sshd_private"
+        mkdir -p "$RUNNER_TEMP"
+        export GITHUB_ENV="$RUNNER_TEMP/step.env" GITHUB_OUTPUT="$RUNNER_TEMP/step.out"
+        touch "$GITHUB_ENV" "$GITHUB_OUTPUT"
+        set -a; source "$GITHUB_ENV"; set +a
+        export GAME="01002DA013484000" DIAGNOSTIC_IPA="true"
+        export BASE_URL="${SSHD_BASE_URL:-}" KEYS_URL="${SSHD_KEYS_URL:-}"
+        export DYLD_LIBRARY_PATH="$RUNNER_TEMP/raqm/lib"
+        source "$RUNNER_TEMP/venv/bin/activate"
+        python3 -m py_compile dm/tools/skyward_message_window_probe.py dm/tools/skyward_message_window_builder.py dm/tools/skyward_message_window_apply.py dm/tools/skyward_u8_rebuild.py
+        python3 dm/tools/skyward_message_window_probe.py --self-test
+        python3 dm/tools/skyward_message_window_builder_selftest.py
+        python3 dm/tools/skyward_message_window_apply.py --self-test
+        python3 dm/tools/skyward_message_window_apply.py \
+          --source-romfs "$RUNNER_TEMP/private-localized/RomFS.img" \
+          --output-romfs "$RUNNER_TEMP/private-phase4/RomFS.img" \
+          --manifest dm/tools/skyward_message_window_layout_manifest.json \
+          --report "$RUNNER_TEMP/skyward-phase4-message-window-report.json"
+        test -s "$RUNNER_TEMP/private-phase4/RomFS.img"
+        python3 - <<'PY'
+        import json, os
+        from pathlib import Path
+        root = Path(os.environ["RUNNER_TEMP"])
+        report = json.loads((root / "skyward-phase4-message-window-report.json").read_text(encoding="utf-8"))
+        if report.get("status") != "PASS" or report.get("brlan_count_preserved") != 9 or report.get("brlan_all_byte_identical") is not True:
+            raise SystemExit("Phase 4 real RomFS apply or BRLAN preservation failed")
+        if report.get("layout_count_patched") != 2 or report.get("source_romfs_unchanged") is not True:
+            raise SystemExit("Phase 4 layout count or source immutability check failed")
+        print(json.dumps({"phase4_status": report["status"], "layouts_patched": report["layout_count_patched"], "brlan_preserved": report["brlan_count_preserved"], "output_romfs_sha256": report["output_romfs_sha256"]}))
+        PY
+        echo "PHASE4_REAL_LOCALIZED_ROMFS_APPLY=PASS"
+        echo "PHASE4_ORIGINAL_9_BRLANS_BYTE_IDENTICAL=PASS"
+        cat > "$RUNNER_TEMP/Skyward-Sword-HD-Myanmar-Runtime-Test-Checklist.md" <<'EOF'
+        # Skyward Sword HD — Myanmar Runtime Test Checklist
+
+        **Build target:** iOS IPA
+        **Title ID:** 01002DA013484000
+        **Expected configuration:** Render scale 1.0x, 60 FPS, No-BC ASTC
+
+        > Complete this checklist on the iPhone after installing the IPA. GitHub structural checks do not count as runtime PASS.
+
+        ## Installation and launch
+        - [ ] IPA installs successfully.
+        - [ ] Game launches without an immediate crash.
+        - [ ] Title screen and initial loading complete.
+
+        ## Myanmar font and text rendering
+        - [ ] Myanmar characters render as glyphs, not square boxes (□).
+        - [ ] Stacked vowels, medials, asat, and tone marks appear in the correct positions.
+        - [ ] Character order and word spacing are correct.
+        - [ ] Punctuation and mixed Myanmar/English text render correctly.
+        - [ ] English character and place names remain unchanged.
+
+        ## Message-window layout
+        - [ ] Message Window 00 displays text without clipping.
+        - [ ] Message Window 01 displays text without clipping.
+        - [ ] Long dialogue wraps within the window.
+        - [ ] Text does not overlap character names, button prompts, or window borders.
+        - [ ] Text remains readable at the selected display scale.
+
+        ## Animation and gameplay coverage
+        - [ ] Message window opening animation plays.
+        - [ ] Message window looping animation plays.
+        - [ ] Message window closing animation plays.
+        - [ ] Position and color animations remain correct.
+        - [ ] NPC dialogue works.
+        - [ ] Tutorial and system messages work.
+        - [ ] Cutscene dialogue works.
+        - [ ] Save/load and area transitions do not break text rendering.
+
+        ## Stability and evidence
+        - [ ] No crash, freeze, or missing-text regression during the test.
+        - [ ] FPS and performance are acceptable.
+        - [ ] Capture screenshots of both message-window layouts.
+        - [ ] Capture one example containing stacked Myanmar marks.
+        - [ ] Record any failing scene, exact text, and reproduction steps.
+
+        ## Final result
+        - [ ] PASS — all required checks completed.
+        - [ ] FAIL — issues remain; attach evidence and notes below.
+
+        **Device / iOS:**
+        **IPA artifact / run ID:**
+        **Issues and reproduction notes:**
+        EOF
+
+        echo "Private source and rebuilt MSBT remain on the ephemeral runner and are not uploaded."
+        python3 dm/tools/skyward_rfnt_myanmar_coverage.py \
+          "$RUNNER_TEMP/private-archive-rfnt/fonts" \
+          --out "$RUNNER_TEMP/skyward-archive-rfnt-myanmar-coverage.json"
+        echo "Nested archive RFNT binaries remain private; only metadata coverage is retained."
+        python3 dm/tools/skyward_rfnt_expansion_feasibility.py \
+          "$RUNNER_TEMP/private-archive-rfnt/fonts" \
+          --glyph-demand "$GLYPH_DEMAND" \
+          --out "$RUNNER_TEMP/skyward-archive-rfnt-expansion-feasibility.json"
+        python3 -m py_compile dm/tools/skyward_rfnt_atlas_slots.py
+        python3 dm/tools/skyward_rfnt_atlas_slots.py --self-test
+        python3 dm/tools/skyward_rfnt_atlas_slots.py "$RUNNER_TEMP/private-rfnt" --out "$RUNNER_TEMP/skyward-rfnt-atlas-slots.json"
+        python3 dm/tools/skyward_rfnt_atlas_slots.py "$RUNNER_TEMP/private-archive-rfnt/fonts" --out "$RUNNER_TEMP/skyward-archive-rfnt-atlas-slots.json"
+        echo "Private I4 atlas occupancy audit complete; only glyph occupancy metadata is retained."
+    - name: Run BRFNT offline PUA-to-atlas diagnostic probe
+      script: |
+        #!/usr/bin/env bash
+        set -euo pipefail
+        export RUNNER_TEMP="$CM_BUILD_DIR/_sshd_private"
+        mkdir -p "$RUNNER_TEMP"
+        export GITHUB_ENV="$RUNNER_TEMP/step.env" GITHUB_OUTPUT="$RUNNER_TEMP/step.out"
+        touch "$GITHUB_ENV" "$GITHUB_OUTPUT"
+        set -a; source "$GITHUB_ENV"; set +a
+        export GAME="01002DA013484000" DIAGNOSTIC_IPA="true"
+        export BASE_URL="${SSHD_BASE_URL:-}" KEYS_URL="${SSHD_KEYS_URL:-}"
+        export DYLD_LIBRARY_PATH="$RUNNER_TEMP/raqm/lib"
+        source "$RUNNER_TEMP/venv/bin/activate"
+        python3 -m py_compile dm/tools/skyward_rfnt_offline_probe.py
+        python3 dm/tools/skyward_rfnt_offline_probe.py \
+          --font-set-dir "$RUNNER_TEMP/private-myanmar-font-set" \
+          --mapping "$RUNNER_TEMP/private-myanmar-pua-map.json" \
+          --output-dir "$RUNNER_TEMP/rfnt-offline-probe"
+    - name: Measure per-codepoint Zawgyi glyph demand
+      script: |
+        #!/usr/bin/env bash
+        set -euo pipefail
+        export RUNNER_TEMP="$CM_BUILD_DIR/_sshd_private"
+        mkdir -p "$RUNNER_TEMP"
+        export GITHUB_ENV="$RUNNER_TEMP/step.env" GITHUB_OUTPUT="$RUNNER_TEMP/step.out"
+        touch "$GITHUB_ENV" "$GITHUB_OUTPUT"
+        set -a; source "$GITHUB_ENV"; set +a
+        export GAME="01002DA013484000" DIAGNOSTIC_IPA="true"
+        export BASE_URL="${SSHD_BASE_URL:-}" KEYS_URL="${SSHD_KEYS_URL:-}"
+        export DYLD_LIBRARY_PATH="$RUNNER_TEMP/raqm/lib"
+        source "$RUNNER_TEMP/venv/bin/activate"
+        python3 - <<'PY'
+        import json, os, subprocess, sys
+        from pathlib import Path
+        root = Path(os.environ["RUNNER_TEMP"])
+        mapping = json.loads((root / "private-myanmar-pua-map.json").read_text(encoding="utf-8"))
+        demand = len(mapping.get("entries", []))
+        if demand < 1:
+            raise SystemExit("Invalid per-codepoint glyph demand")
+        for source, report in (
+            (root / "private-rfnt", root / "skyward-rfnt-expansion-feasibility.json"),
+            (root / "private-archive-rfnt" / "fonts", root / "skyward-archive-rfnt-expansion-feasibility.json"),
+        ):
+            subprocess.run([
+                sys.executable, "dm/tools/skyward_rfnt_expansion_feasibility.py",
+                str(source), "--glyph-demand", str(demand), "--out", str(report),
+            ], check=True)
+        print(json.dumps({"used_zawgyi_codepoint_glyph_demand": demand,
+                          "direct_and_nested_rfnt_feasibility_recomputed": True}))
+        PY
+    - name: Reclaim temporary source RomFS space before IPA packaging
+      script: |
+        #!/usr/bin/env bash
+        set -euo pipefail
+        export RUNNER_TEMP="$CM_BUILD_DIR/_sshd_private"
+        mkdir -p "$RUNNER_TEMP"
+        export GITHUB_ENV="$RUNNER_TEMP/step.env" GITHUB_OUTPUT="$RUNNER_TEMP/step.out"
+        touch "$GITHUB_ENV" "$GITHUB_OUTPUT"
+        set -a; source "$GITHUB_ENV"; set +a
+        export GAME="01002DA013484000" DIAGNOSTIC_IPA="true"
+        export BASE_URL="${SSHD_BASE_URL:-}" KEYS_URL="${SSHD_KEYS_URL:-}"
+        export DYLD_LIBRARY_PATH="$RUNNER_TEMP/raqm/lib"
+        test -s "$RUNNER_TEMP/private-phase4/RomFS.img"
+        echo "Disk space before cleanup:"
+        df -h "$RUNNER_TEMP"
+        # The source RomFS image has already been consumed by localization,
+        # font audits and Phase 4 validation. The IPA builder uses the NSP
+        # and the localized override, so this duplicate temporary image is
+        # no longer needed and can be safely removed.
+        rm -f "$RUNNER_TEMP/extracted/RomFS.img"
+        brew cleanup -s || true
+        source "$RUNNER_TEMP/venv/bin/activate"
+        python -m pip cache purge || true
+        echo "Disk space after cleanup:"
+        df -h "$RUNNER_TEMP"
+        python3 - <<'PY'
+        import shutil, os
+        free = shutil.disk_usage(os.environ["RUNNER_TEMP"]).free
+        print(f"FREE_SPACE_BEFORE_IPA_GIB={free / (1024**3):.2f}")
+        if free < 5 * 1024**3:
+            raise SystemExit("Less than 5 GiB remains before IPA packaging after safe cleanup")
+        PY
+    - name: Build and verify private Myanmar IPA
+      script: |
+        #!/usr/bin/env bash
+        set -euo pipefail
+        export RUNNER_TEMP="$CM_BUILD_DIR/_sshd_private"
+        mkdir -p "$RUNNER_TEMP"
+        export GITHUB_ENV="$RUNNER_TEMP/step.env" GITHUB_OUTPUT="$RUNNER_TEMP/step.out"
+        touch "$GITHUB_ENV" "$GITHUB_OUTPUT"
+        set -a; source "$GITHUB_ENV"; set +a
+        export GAME="01002DA013484000" DIAGNOSTIC_IPA="true"
+        export BASE_URL="${SSHD_BASE_URL:-}" KEYS_URL="${SSHD_KEYS_URL:-}"
+        export DYLD_LIBRARY_PATH="$RUNNER_TEMP/raqm/lib"
+        echo "built=false" >> "$GITHUB_OUTPUT"
+        echo "diagnostic=false" >> "$GITHUB_OUTPUT"
+        python3 - <<'PY'
+        import json, os
+        from pathlib import Path
+        root = Path(os.environ["RUNNER_TEMP"])
+        report = json.loads((root / "skyward-rfnt-reference-audit.json").read_text(encoding="utf-8"))
+        counts = report.get("counts", {})
+        unresolved = counts.get("UNMATCHED", 0) or counts.get("AMBIGUOUS", 0)
+        diagnostic_aliases = counts.get("DIAGNOSTIC_ALIAS", 0)
+        blocked = unresolved or diagnostic_aliases
+        diagnostic = os.environ.get("DIAGNOSTIC_IPA") == "true"
+        if blocked and not diagnostic:
+            result = {
+                "schema_version": 2,
+                "status": "SKIPPED",
+                "reason": "Release IPA is blocked while font references are unresolved or depend on unverified diagnostic aliases.",
+                "font_reference_gate": "BLOCKED",
+                "font_reference_counts": counts,
+                "diagnostic_alias_count": diagnostic_aliases,
+                "reference_count": report.get("reference_count"),
+                "private_ipa_output_only": True
+            }
+            (root / "skyward-myanmar-ipa-build-report.json").write_text(
+                json.dumps(result, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+            print(json.dumps(result, ensure_ascii=False))
+            raise SystemExit(0)
+        if blocked:
+            result = {
+                "schema_version": 2,
+                "status": "DIAGNOSTIC_ONLY",
+                "reason": "IPA is packaged for on-device testing only; diagnostic font aliases are not proven visually equivalent to the missing original fonts.",
+                "font_reference_gate": "BLOCKED",
+                "font_reference_counts": counts,
+                "diagnostic_alias_count": diagnostic_aliases,
+                "unresolved_reference_count": counts.get("UNMATCHED", 0) + counts.get("AMBIGUOUS", 0),
+                "reference_count": report.get("reference_count"),
+                "diagnostic_only": True,
+                "private_ipa_output_only": True
+            }
+            (root / "skyward-myanmar-ipa-build-report.json").write_text(
+                json.dumps(result, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+            print(json.dumps(result, ensure_ascii=False))
+            print("FONT_REFERENCE_GATE=BLOCKED_DIAGNOSTIC_ONLY")
+        else:
+            print("FONT_REFERENCE_GATE=PASS")
+        PY
+        if grep -q '"status": "SKIPPED"' "$RUNNER_TEMP/skyward-myanmar-ipa-build-report.json" 2>/dev/null; then
+          echo "Release font-reference gate blocked IPA build; metadata reports will still be uploaded."
+          exit 0
+        fi
+        if [ "$DIAGNOSTIC_IPA" = "true" ]; then
+          echo "diagnostic=true" >> "$GITHUB_OUTPUT"
+        fi
+        source "$RUNNER_TEMP/venv/bin/activate"
+        mkdir -p "$RUNNER_TEMP/private-ipa"
+        cat > "$RUNNER_TEMP/skyward-env.txt" <<'EOF'
+        DM_OPMODE=1
+        DM_RENDER_SCALE=1.0
+        DM_FPS_TARGET=60
+        DM_NO_BC_ASTC=all
+        DM_FSLOG=1
+        EOF
+        if [ "$DIAGNOSTIC_IPA" = "true" ]; then
+          cat >> "$RUNNER_TEMP/skyward-env.txt" <<'EOF'
+        DM_FSLOG_CALLER=1
+        DM_SKYWARD_FONT_TRACE=1
+        EOF
+        fi
+        python3 scripts/build_ipa_from_nsp.py \
+          "$RUNNER_TEMP/input" \
+          -k "$RUNNER_TEMP/keys/prod.keys" \
+          --title-id "$GAME" \
+          --package v0 \
+          --platform ios \
+          --gpu none \
+          --romfs bundle \
+          --romfs-override "$RUNNER_TEMP/private-phase4/RomFS.img" \
+          --keep-extracted \
+          --env-file "$RUNNER_TEMP/skyward-env.txt" \
+          --out "$RUNNER_TEMP/private-ipa/TheLegendOfZeldaSkywardSwordHd.ipa"
+        IPA="$RUNNER_TEMP/private-ipa/TheLegendOfZeldaSkywardSwordHd.ipa"
+        test -s "$IPA"
+        python3 - <<'PY'
+        import hashlib, json, os, zipfile
+        from pathlib import Path
+        root = Path(os.environ["RUNNER_TEMP"])
+        ipa = root / "private-ipa/TheLegendOfZeldaSkywardSwordHd.ipa"
+        localized = root / "private-phase4/RomFS.img"
+        expected = {
+            "DM_OPMODE": "1",
+            "DM_RENDER_SCALE": "1.0",
+            "DM_FPS_TARGET": "60",
+            "DM_NO_BC_ASTC": "all",
+            "DM_FSLOG": "1",
+        }
+        if os.environ.get("DIAGNOSTIC_IPA") == "true":
+            expected["DM_FSLOG_CALLER"] = "1"
+            expected["DM_SKYWARD_FONT_TRACE"] = "1"
+        with zipfile.ZipFile(ipa) as archive:
+            names = archive.namelist()
+            env_names = [name for name in names if name.endswith("/dm/env.txt")]
+            if not env_names:
+                raise SystemExit("IPA does not contain the expected dm/env.txt")
+            env_text = archive.read(env_names[0]).decode("utf-8")
+            env_values = {}
+            for line in env_text.splitlines():
+                if "=" in line and not line.lstrip().startswith("#"):
+                    key, value = line.split("=", 1)
+                    env_values[key.strip()] = value.strip()
+            if any(env_values.get(key) != value for key, value in expected.items()):
+                raise SystemExit("IPA embedded environment settings mismatch")
+            romfs_entries = [name for name in names if name.lower().endswith("/romfs.img")]
+            localized_hash = hashlib.sha256()
+            with localized.open("rb") as source:
+                for chunk in iter(lambda: source.read(8 * 1024 * 1024), b""):
+                    localized_hash.update(chunk)
+            matching = []
+            for name in romfs_entries:
+                info = archive.getinfo(name)
+                if info.file_size != localized.stat().st_size:
+                    continue
+                embedded_hash = hashlib.sha256()
+                with archive.open(name, "r") as source:
+                    for chunk in iter(lambda: source.read(8 * 1024 * 1024), b""):
+                        embedded_hash.update(chunk)
+                if embedded_hash.digest() == localized_hash.digest():
+                    matching.append(name)
+            if not matching:
+                raise SystemExit("IPA does not contain the exact localized RomFS.img bytes (SHA-256 mismatch or missing entry)")
+        gate_report = json.loads((root / "skyward-myanmar-ipa-build-report.json").read_text(encoding="utf-8"))
+        diagnostic_only = gate_report.get("status") == "DIAGNOSTIC_ONLY"
+        report = {
+            "schema_version": 1,
+            "status": "DIAGNOSTIC_ONLY" if diagnostic_only else "PASS",
+            "diagnostic_only": diagnostic_only,
+            "font_reference_gate": gate_report.get("font_reference_gate", "PASS"),
+            "title_id": os.environ["GAME"],
+            "ipa_bytes": ipa.stat().st_size,
+            "localized_romfs_bytes": localized.stat().st_size,
+            "embedded_romfs_entry": matching[0],
+            "embedded_romfs_size_matches": True,
+            "embedded_romfs_sha256": localized_hash.hexdigest(),
+            "embedded_romfs_content_matches": True,
+            "embedded_env_settings_verified": True,
+            "filesystem_read_trace_enabled": env_values.get("DM_FSLOG") == "1",
+            "filesystem_caller_trace_enabled": env_values.get("DM_FSLOG_CALLER") == "1",
+            "skyward_nvn_font_trace_enabled": env_values.get("DM_SKYWARD_FONT_TRACE") == "1",
+            "private_ipa_output_only": True,
+            "note": "Verified IPA is uploaded as a private GitHub Actions artifact; source NSP and keys are not uploaded."
+        }
+        (root / "skyward-myanmar-ipa-build-report.json").write_text(
+            json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        print(json.dumps(report, ensure_ascii=False))
+        PY
+        echo "PRIVATE_MYANMAR_IPA_BUILD_AND_VERIFY=PASS"
+        echo "built=true" >> "$GITHUB_OUTPUT"
+    artifacts:
+    - _sshd_private/private-ipa/*.ipa
+    - _sshd_private/skyward-myanmar-*report.json
+    - _sshd_private/skyward-myanmar-*validation.json
+    - _sshd_private/rfnt-offline-probe/**
+    - _sshd_private/Skyward-Sword-HD-Myanmar-Runtime-Test-Checklist.md
+    - /tmp/xcodebuild_logs/*.log
+    publishing:
+      scripts:
+      - name: Remove private keys
+        script: |-
+          rm -rf "$CM_BUILD_DIR/_sshd_private/keys" "$CM_BUILD_DIR/_sshd_private/drive.json"
