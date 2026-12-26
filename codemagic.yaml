@@ -130,7 +130,24 @@ workflows:
           xcode-select -p || true
 
           echo "=== Metal Toolchain component ==="
-          xcodebuild -showComponent MetalToolchain 2>&1 || true
+          COMPONENT_INFO="$(xcodebuild -showComponent MetalToolchain 2>&1 || true)"
+          printf '%s\\n' "$COMPONENT_INFO"
+
+          if ! printf '%s' "$COMPONENT_INFO" | grep -Fq 'Status: installed'; then
+            echo "Metal Toolchain is missing; downloading the Xcode component..."
+            if ! xcodebuild -downloadComponent MetalToolchain; then
+              echo "FAIL: unable to download/install Metal Toolchain"
+              exit 1
+            fi
+          fi
+
+          echo "=== Verify Metal Toolchain installation ==="
+          COMPONENT_INFO="$(xcodebuild -showComponent MetalToolchain 2>&1 || true)"
+          printf '%s\\n' "$COMPONENT_INFO"
+          if ! printf '%s' "$COMPONENT_INFO" | grep -Fq 'Status: installed'; then
+            echo "FAIL: Metal Toolchain is still not installed after download"
+            exit 1
+          fi
 
           echo "=== Locate Metal compiler ==="
           if ! METAL_BIN="$(xcrun --sdk macosx --find metal 2>&1)"; then
