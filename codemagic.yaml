@@ -103,3 +103,85 @@ workflows:
 
     artifacts:
       - skyward-myanmar-zawgyi-ci-summary.json
+
+  skyward-myanmar-ipa-toolchain-preflight:
+    name: Skyward Sword HD - IPA Toolchain Preflight
+    max_build_duration: 60
+    instance_type: mac_mini_m2
+
+    environment:
+      xcode: 27.2
+      groups:
+        - skyward_private_build
+
+    scripts:
+      - name: Verify Xcode and Metal compiler compatibility
+        script: |
+          #!/usr/bin/env bash
+          set -euo pipefail
+          xcodebuild -version
+          XCODE_VERSION="$(xcodebuild -version | awk '/Xcode / {print $2; exit}')"
+          if [ "$XCODE_VERSION" != "27.2" ]; then
+            echo "BLOCKED: expected Xcode 27.2, got $XCODE_VERSION"
+            exit 1
+          fi
+          METAL_VERSION="$(xcrun -sdk macosx metal --version 2>&1)"
+          printf '%s\\n' "$METAL_VERSION"
+          if ! printf '%s' "$METAL_VERSION" | grep -Fq '32023.922'; then
+            echo "BLOCKED: required Metal compiler 32023.922 is not available."
+            exit 1
+          fi
+          echo "SKYWARD_XCODE_METAL_PREFLIGHT=PASS"
+
+      - name: Verify private build secrets are configured
+        script: |
+          #!/usr/bin/env bash
+          set -euo pipefail
+          missing=0
+          for name in SSHD_BASE_URL SSHD_KEYS_URL GDRIVE_SERVICE_ACCOUNT_JSON; do
+            if [ -z "${!name:-}" ]; then
+              echo "BLOCKED: missing Codemagic secret $name in group skyward_private_build"
+              missing=1
+            else
+              echo "$name=CONFIGURED"
+            fi
+          done
+          test "$missing" -eq 0
+          echo "SKYWARD_PRIVATE_SECRET_PREFLIGHT=PASS"
+
+      - name: Compile localization and packaging tools
+        script: |
+          #!/usr/bin/env bash
+          set -euo pipefail
+          python3 --version
+          python3 -m venv "$CM_BUILD_DIR/.cm-preflight-venv"
+          source "$CM_BUILD_DIR/.cm-preflight-venv/bin/activate"
+          python -m pip install --upgrade pip
+          python -m pip install burmese-tools==0.1.2 regex lz4 "capstone>=5,<6" fonttools nsz zbic
+          python3 -m py_compile \\
+            scripts/build_ipa_from_nsp.py \\
+            dm/tools/skyward_myanmar_apply_romfs.py \\
+            dm/tools/skyward_myanmar_zawgyi_convert.py \\
+            dm/tools/skyward_myanmar_zawgyi_glyph_builder.py \\
+            dm/tools/skyward_myanmar_build_codepoint_font_set.py \\
+            dm/tools/skyward_rfnt_real_expander.py \\
+            dm/tools/skyward_rfnt_myanmar_coverage.py \\
+            dm/tools/skyward_rfnt_pointer_audit.py \\
+            dm/tools/skyward_rfnt_reference_audit.py \\
+            dm/tools/skyward_rfnt_offline_probe.py \\
+            dm/tools/skyward_message_window_probe.py \\
+            dm/tools/skyward_u8_rebuild.py
+          python3 dm/tools/skyward_myanmar_zawgyi_convert.py --self-test
+          python3 dm/tools/skyward_myanmar_zawgyi_glyph_builder.py --self-test
+          python3 dm/tools/skyward_myanmar_apply_romfs.py --self-test
+          python3 dm/tools/skyward_u8_rebuild.py --self-test
+          python3 dm/tools/skyward_rfnt_real_expander.py --self-test
+          python3 dm/tools/skyward_rfnt_myanmar_coverage.py --self-test
+          python3 dm/tools/skyward_rfnt_pointer_audit.py --self-test
+          python3 dm/tools/skyward_rfnt_reference_audit.py --self-test
+          python3 dm/tools/skyward_rfnt_offline_probe.py --self-test
+          python3 dm/tools/skyward_message_window_probe.py --self-test
+          echo "SKYWARD_LOCALIZATION_TOOLCHAIN_PREFLIGHT=PASS"
+
+    artifacts:
+      - skyward-myanmar-zawgyi-ci-summary.json
