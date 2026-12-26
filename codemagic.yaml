@@ -156,18 +156,18 @@ workflows:
           source "$CM_BUILD_DIR/.cm-preflight-venv/bin/activate"
           python -m pip install --upgrade pip
           python -m pip install burmese-tools==0.1.2 regex lz4 "capstone>=5,<6" fonttools nsz zbic
-          python3 -m py_compile \\
-            scripts/build_ipa_from_nsp.py \\
-            dm/tools/skyward_myanmar_apply_romfs.py \\
-            dm/tools/skyward_myanmar_zawgyi_convert.py \\
-            dm/tools/skyward_myanmar_zawgyi_glyph_builder.py \\
-            dm/tools/skyward_myanmar_build_codepoint_font_set.py \\
-            dm/tools/skyward_rfnt_real_expander.py \\
-            dm/tools/skyward_rfnt_myanmar_coverage.py \\
-            dm/tools/skyward_rfnt_pointer_audit.py \\
-            dm/tools/skyward_rfnt_reference_audit.py \\
-            dm/tools/skyward_rfnt_offline_probe.py \\
-            dm/tools/skyward_message_window_probe.py \\
+          python3 -m py_compile \
+            scripts/build_ipa_from_nsp.py \
+            dm/tools/skyward_myanmar_apply_romfs.py \
+            dm/tools/skyward_myanmar_zawgyi_convert.py \
+            dm/tools/skyward_myanmar_zawgyi_glyph_builder.py \
+            dm/tools/skyward_myanmar_build_codepoint_font_set.py \
+            dm/tools/skyward_rfnt_real_expander.py \
+            dm/tools/skyward_rfnt_myanmar_coverage.py \
+            dm/tools/skyward_rfnt_pointer_audit.py \
+            dm/tools/skyward_rfnt_reference_audit.py \
+            dm/tools/skyward_rfnt_offline_probe.py \
+            dm/tools/skyward_message_window_probe.py \
             dm/tools/skyward_u8_rebuild.py
           python3 dm/tools/skyward_myanmar_zawgyi_convert.py --self-test
           python3 dm/tools/skyward_myanmar_zawgyi_glyph_builder.py --self-test
@@ -181,5 +181,3 @@ workflows:
           python3 dm/tools/skyward_message_window_probe.py --self-test
           echo "SKYWARD_LOCALIZATION_TOOLCHAIN_PREFLIGHT=PASS"
 
-    artifacts:
-      - skyward-myanmar-zawgyi-ci-summary.json
