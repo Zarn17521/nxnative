@@ -147,15 +147,42 @@ workflows:
           test "$missing" -eq 0
           echo "SKYWARD_PRIVATE_SECRET_PREFLIGHT=PASS"
 
-      - name: Compile localization and packaging tools
+      - name: Install native tools and Myanmar shaping libraries
         script: |
           #!/usr/bin/env bash
           set -euo pipefail
-          python3 --version
-          python3 -m venv "$CM_BUILD_DIR/.cm-preflight-venv"
+          export HOMEBREW_NO_AUTO_UPDATE=1
+          for package in xcodegen zstd glslang python@3.13; do
+            if ! brew list --versions "$package" >/dev/null 2>&1; then
+              brew install "$package"
+            fi
+          done
+          PYTHON_BIN="$(brew --prefix python@3.13)/bin/python3.13"
+          test -x "$PYTHON_BIN"
+          mkdir -p "$CM_BUILD_DIR/.micromamba"
+          curl --fail --location --retry 3 "https://micro.mamba.pm/api/micromamba/osx-arm64/latest" | tar -xj -C "$CM_BUILD_DIR/.micromamba" bin/micromamba
+          "$CM_BUILD_DIR/.micromamba/bin/micromamba" create --yes --prefix "$CM_BUILD_DIR/.raqm" --channel conda-forge --strict-channel-priority libraqm pkg-config
+          test -f "$CM_BUILD_DIR/.raqm/lib/pkgconfig/raqm.pc"
+          echo "SKYWARD_NATIVE_TOOLCHAIN=PASS"
+
+      - name: Install and validate Python packaging dependencies
+        script: |
+          #!/usr/bin/env bash
+          set -euo pipefail
+          PYTHON_BIN="$(brew --prefix python@3.13)/bin/python3.13"
+          "$PYTHON_BIN" -m venv "$CM_BUILD_DIR/.cm-preflight-venv"
           source "$CM_BUILD_DIR/.cm-preflight-venv/bin/activate"
           python -m pip install --upgrade pip
-          python -m pip install burmese-tools==0.1.2 regex lz4 "capstone>=5,<6" fonttools nsz zbic
+          python -m pip install google-api-python-client google-auth regex lz4 "capstone>=5,<6" fonttools nsz zbic burmese-tools==0.1.2 "backports.zstd; python_version < '3.14'"
+          export PKG_CONFIG_PATH="$CM_BUILD_DIR/.raqm/lib/pkgconfig"
+          export DYLD_LIBRARY_PATH="$CM_BUILD_DIR/.raqm/lib:${DYLD_LIBRARY_PATH:-}"
+          python -m pip install --no-binary=Pillow pillow
+          python - <<'PY'
+          from PIL import features
+          if not features.check_feature("raqm") or not features.check_module("freetype2"):
+              raise SystemExit("Pillow RAQM/FreeType support is required for Myanmar glyph rasterization")
+          print("Pillow RAQM + FreeType capability check: PASS")
+          PY
           python3 -m py_compile \
             scripts/build_ipa_from_nsp.py \
             dm/tools/skyward_myanmar_apply_romfs.py \
