@@ -36,9 +36,9 @@ jobs:
               exit 1
             fi
           done
-          echo "GITHUB_PRIVATE_SECRETS_PREFLIGHT=PASS"
+          echo "CODEMAGIC_TOKEN_PREFLIGHT=PASS"
 
-      - name: Trigger Codemagic workflow with private values
+      - name: Trigger Codemagic workflow
         shell: bash
         env:
           CODEMAGIC_APP_ID: "6b208c47bf0f982dbffcde09"
