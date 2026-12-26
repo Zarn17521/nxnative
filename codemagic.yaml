@@ -171,22 +171,6 @@ workflows:
 
           echo "SKYWARD_XCODE_METAL_PREFLIGHT=PASS"
 
-      - name: Verify private build secrets are configured
-        script: |
-          #!/usr/bin/env bash
-          set -euo pipefail
-          missing=0
-          for name in SSHD_BASE_URL SSHD_KEYS_URL GDRIVE_SERVICE_ACCOUNT_JSON; do
-            if [ -z "${!name:-}" ]; then
-              echo "BLOCKED: missing Codemagic secret $name in group skyward_private_build"
-              missing=1
-            else
-              echo "$name=CONFIGURED"
-            fi
-          done
-          test "$missing" -eq 0
-          echo "SKYWARD_PRIVATE_SECRET_PREFLIGHT=PASS"
-
       - name: Install native tools and Myanmar shaping libraries
         script: |
           #!/usr/bin/env bash
@@ -213,7 +197,7 @@ workflows:
           "$PYTHON_BIN" -m venv "$CM_BUILD_DIR/.cm-preflight-venv"
           source "$CM_BUILD_DIR/.cm-preflight-venv/bin/activate"
           python -m pip install --upgrade pip
-          python -m pip install google-api-python-client google-auth regex lz4 "capstone>=5,<6" fonttools nsz zbic burmese-tools==0.1.2 "backports.zstd; python_version < '3.14'"
+          python -m pip install gdown>=5,<6 regex lz4 "capstone>=5,<6" fonttools nsz zbic burmese-tools==0.1.2 "backports.zstd; python_version < '3.14'"
           export PKG_CONFIG_PATH="$CM_BUILD_DIR/.raqm/lib/pkgconfig"
           export DYLD_LIBRARY_PATH="$CM_BUILD_DIR/.raqm/lib:${DYLD_LIBRARY_PATH:-}"
           python -m pip install --no-binary=Pillow pillow
@@ -254,8 +238,6 @@ workflows:
     instance_type: mac_mini_m2
     environment:
       xcode: 27.2
-      groups:
-      - skyward_private_build
     scripts:
     - name: Select Xcode and install required native tools
       script: |
@@ -267,7 +249,6 @@ workflows:
         touch "$GITHUB_ENV" "$GITHUB_OUTPUT"
         set -a; source "$GITHUB_ENV"; set +a
         export GAME="01002DA013484000" DIAGNOSTIC_IPA="true"
-        export BASE_URL="${SSHD_BASE_URL:-}" KEYS_URL="${SSHD_KEYS_URL:-}"
         export DYLD_LIBRARY_PATH="$RUNNER_TEMP/raqm/lib"
         xcodebuild -version
         echo "Selected developer directory: $(xcode-select -p)"
@@ -280,16 +261,7 @@ workflows:
           exit 1
         fi
         echo "Required Metal compiler version check: PASS"
-        missing=0
-        for name in SSHD_BASE_URL SSHD_KEYS_URL GDRIVE_SERVICE_ACCOUNT_JSON; do
-          if [ -z "${!name:-}" ]; then
-            echo "MISSING variable: $name (Codemagic group skyward_private_build)"
-            missing=1
-          else
-            echo "$name is set"
-          fi
-        done
-        test "$missing" -eq 0
+        echo "Public Google Drive links are used; no private Drive credentials are required."
         # Keep Homebrew away from the RAQM dependency chain on the Xcode 27 ARM64 runner.
         # Its source build pulls Python 3.15 / GObject Introspection and can
         # conflict with the runner's preinstalled Python links.
@@ -330,14 +302,13 @@ workflows:
         touch "$GITHUB_ENV" "$GITHUB_OUTPUT"
         set -a; source "$GITHUB_ENV"; set +a
         export GAME="01002DA013484000" DIAGNOSTIC_IPA="true"
-        export BASE_URL="${SSHD_BASE_URL:-}" KEYS_URL="${SSHD_KEYS_URL:-}"
         export DYLD_LIBRARY_PATH="$RUNNER_TEMP/raqm/lib"
         PYTHON_BIN="$(brew --prefix python@3.13)/bin/python3.13"
         test -x "$PYTHON_BIN"
         "$PYTHON_BIN" -m venv "$RUNNER_TEMP/venv"
         source "$RUNNER_TEMP/venv/bin/activate"
         python -m pip install \
-          google-api-python-client google-auth regex lz4 \
+          gdown>=5,<6 regex lz4 \
           "capstone>=5,<6" fonttools nsz zbic burmese-tools==0.1.2 \
           "backports.zstd; python_version < '3.14'"
     - name: Build Pillow with Myanmar shaping support and verify
@@ -350,7 +321,6 @@ workflows:
         touch "$GITHUB_ENV" "$GITHUB_OUTPUT"
         set -a; source "$GITHUB_ENV"; set +a
         export GAME="01002DA013484000" DIAGNOSTIC_IPA="true"
-        export BASE_URL="${SSHD_BASE_URL:-}" KEYS_URL="${SSHD_KEYS_URL:-}"
         export DYLD_LIBRARY_PATH="$RUNNER_TEMP/raqm/lib"
         source "$RUNNER_TEMP/venv/bin/activate"
         export PKG_CONFIG_PATH="$RUNNER_TEMP/raqm/lib/pkgconfig"
@@ -363,63 +333,38 @@ workflows:
             raise SystemExit("Pillow RAQM/FreeType support is required for Myanmar glyph rasterization")
         print("Pillow RAQM + FreeType capability check: PASS")
         PY
-    - name: Download private NSP and keys from Drive
+    - name: Download Base NSP and prod.keys from public Google Drive links
       script: |
         #!/usr/bin/env bash
         set -euo pipefail
         export RUNNER_TEMP="$CM_BUILD_DIR/_sshd_private"
-        mkdir -p "$RUNNER_TEMP"
-        export GITHUB_ENV="$RUNNER_TEMP/step.env" GITHUB_OUTPUT="$RUNNER_TEMP/step.out"
-        touch "$GITHUB_ENV" "$GITHUB_OUTPUT"
-        set -a; source "$GITHUB_ENV"; set +a
-        export GAME="01002DA013484000" DIAGNOSTIC_IPA="true"
-        export BASE_URL="${SSHD_BASE_URL:-}" KEYS_URL="${SSHD_KEYS_URL:-}"
-        export DYLD_LIBRARY_PATH="$RUNNER_TEMP/raqm/lib"
         mkdir -p "$RUNNER_TEMP/input" "$RUNNER_TEMP/keys"
-        export GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/drive.json"
-        printf '%s' "$GDRIVE_SERVICE_ACCOUNT_JSON" > "$GOOGLE_APPLICATION_CREDENTIALS"
-        chmod 600 "$GOOGLE_APPLICATION_CREDENTIALS"
+        BASE_DRIVE_URL="https://drive.google.com/file/d/1i6Yk3UVE59uqhZgAFSBZwte6fakC9cgl/view?usp=drivesdk"
+        KEYS_DRIVE_URL="https://drive.google.com/file/d/1GS873X74-d__0JdCdIC3Nt0Lf1t1yeQr/view?usp=drivesdk"
         source "$RUNNER_TEMP/venv/bin/activate"
+        python -m pip install --disable-pip-version-check "gdown>=5,<6"
+        gdown --fuzzy "$BASE_DRIVE_URL" --output "$RUNNER_TEMP/input/base.nsp"
+        gdown --fuzzy "$KEYS_DRIVE_URL" --output "$RUNNER_TEMP/keys/prod.keys"
+        test -s "$RUNNER_TEMP/input/base.nsp"
+        test -s "$RUNNER_TEMP/keys/prod.keys"
         python3 - <<'PY'
-        import os, re
         from pathlib import Path
-        from urllib.parse import urlparse, parse_qs
-        from google.oauth2 import service_account
-        from googleapiclient.discovery import build
-        from googleapiclient.http import MediaIoBaseDownload
-
-        creds = service_account.Credentials.from_service_account_file(
-            os.environ["GOOGLE_APPLICATION_CREDENTIALS"],
-            scopes=["https://www.googleapis.com/auth/drive.readonly"])
-        drive = build("drive", "v3", credentials=creds, cache_discovery=False)
-
-        def file_id(value):
-            value = value.strip()
-            q = parse_qs(urlparse(value).query)
-            if q.get("id"): return q["id"][0]
-            m = re.search(r"/file/d/([A-Za-z0-9_-]+)", value)
-            if m: return m.group(1)
-            if re.fullmatch(r"[A-Za-z0-9_-]{10,}", value): return value
-            raise ValueError("Invalid Drive file URL or ID")
-
-        def download(url, dest):
-            fid = file_id(url)
-            meta = drive.files().get(fileId=fid, fields="id,name,size,mimeType,capabilities(canDownload)", supportsAllDrives=True).execute()
-            if meta.get("capabilities", {}).get("canDownload") is False:
-                raise RuntimeError("Drive file is not downloadable by the configured service account")
-            print("Downloading:", meta.get("name", "file"))
-            req = drive.files().get_media(fileId=fid, supportsAllDrives=True)
-            with open(dest, "wb") as out:
-                dl = MediaIoBaseDownload(out, req, chunksize=64 * 1024 * 1024)
-                done = False
-                while not done:
-                    status, done = dl.next_chunk(num_retries=5)
-                    if status: print(f"{dest.name}: {status.progress():.0%}")
-            if not dest.is_file() or dest.stat().st_size == 0: raise RuntimeError("Empty download")
-
+        import hashlib
+        import os
         root = Path(os.environ["RUNNER_TEMP"])
-        download(os.environ["BASE_URL"], root / "input" / "base.nsp")
-        download(os.environ["KEYS_URL"], root / "keys" / "prod.keys")
+        nsp = root / "input" / "base.nsp"
+        keys = root / "keys" / "prod.keys"
+        with nsp.open("rb") as f:
+            magic = f.read(4)
+        if magic != b"PFS0":
+            raise SystemExit("Downloaded Base NSP is not a valid PFS0 NSP; check Drive sharing and file selection")
+        for label, path in (("Base NSP", nsp), ("prod.keys", keys)):
+            digest = hashlib.sha256()
+            with path.open("rb") as f:
+                for chunk in iter(lambda: f.read(8 * 1024 * 1024), b""):
+                    digest.update(chunk)
+            print(f"{label}: bytes={path.stat().st_size} sha256={digest.hexdigest()}")
+        print("PUBLIC_GOOGLE_DRIVE_DOWNLOAD=PASS")
         PY
     - name: Verify game identity and extract RomFS image
       script: |
@@ -431,7 +376,6 @@ workflows:
         touch "$GITHUB_ENV" "$GITHUB_OUTPUT"
         set -a; source "$GITHUB_ENV"; set +a
         export GAME="01002DA013484000" DIAGNOSTIC_IPA="true"
-        export BASE_URL="${SSHD_BASE_URL:-}" KEYS_URL="${SSHD_KEYS_URL:-}"
         export DYLD_LIBRARY_PATH="$RUNNER_TEMP/raqm/lib"
         test -x dm/tools/nx_extract_bin/nx_extract
         mkdir -p "$RUNNER_TEMP/extracted"
@@ -456,7 +400,6 @@ workflows:
         touch "$GITHUB_ENV" "$GITHUB_OUTPUT"
         set -a; source "$GITHUB_ENV"; set +a
         export GAME="01002DA013484000" DIAGNOSTIC_IPA="true"
-        export BASE_URL="${SSHD_BASE_URL:-}" KEYS_URL="${SSHD_KEYS_URL:-}"
         export DYLD_LIBRARY_PATH="$RUNNER_TEMP/raqm/lib"
         python3 - <<'PY'
         import json, os, sys
@@ -507,7 +450,6 @@ workflows:
         touch "$GITHUB_ENV" "$GITHUB_OUTPUT"
         set -a; source "$GITHUB_ENV"; set +a
         export GAME="01002DA013484000" DIAGNOSTIC_IPA="true"
-        export BASE_URL="${SSHD_BASE_URL:-}" KEYS_URL="${SSHD_KEYS_URL:-}"
         export DYLD_LIBRARY_PATH="$RUNNER_TEMP/raqm/lib"
         python3 -m py_compile dm/tools/skyward_rfnt_real_expander.py
         python3 dm/tools/skyward_rfnt_real_expander.py --self-test
@@ -558,7 +500,6 @@ workflows:
         touch "$GITHUB_ENV" "$GITHUB_OUTPUT"
         set -a; source "$GITHUB_ENV"; set +a
         export GAME="01002DA013484000" DIAGNOSTIC_IPA="true"
-        export BASE_URL="${SSHD_BASE_URL:-}" KEYS_URL="${SSHD_KEYS_URL:-}"
         export DYLD_LIBRARY_PATH="$RUNNER_TEMP/raqm/lib"
         python3 -m py_compile dm/tools/skyward_rfnt_pointer_audit.py
         python3 dm/tools/skyward_rfnt_pointer_audit.py --self-test
@@ -584,7 +525,6 @@ workflows:
         touch "$GITHUB_ENV" "$GITHUB_OUTPUT"
         set -a; source "$GITHUB_ENV"; set +a
         export GAME="01002DA013484000" DIAGNOSTIC_IPA="true"
-        export BASE_URL="${SSHD_BASE_URL:-}" KEYS_URL="${SSHD_KEYS_URL:-}"
         export DYLD_LIBRARY_PATH="$RUNNER_TEMP/raqm/lib"
         python3 -m py_compile dm/tools/skyward_rfnt_myanmar_coverage.py
         python3 dm/tools/skyward_rfnt_myanmar_coverage.py --self-test
@@ -602,7 +542,6 @@ workflows:
         touch "$GITHUB_ENV" "$GITHUB_OUTPUT"
         set -a; source "$GITHUB_ENV"; set +a
         export GAME="01002DA013484000" DIAGNOSTIC_IPA="true"
-        export BASE_URL="${SSHD_BASE_URL:-}" KEYS_URL="${SSHD_KEYS_URL:-}"
         export DYLD_LIBRARY_PATH="$RUNNER_TEMP/raqm/lib"
         python3 -m py_compile dm/tools/skyward_arc_scan.py dm/tools/skyward_msbt_probe.py dm/tools/skyward_msbt_extract.py dm/tools/skyward_myanmar_rebuild_batch.py
         python3 dm/tools/skyward_msbt_probe.py --self-test
@@ -652,7 +591,6 @@ workflows:
         touch "$GITHUB_ENV" "$GITHUB_OUTPUT"
         set -a; source "$GITHUB_ENV"; set +a
         export GAME="01002DA013484000" DIAGNOSTIC_IPA="true"
-        export BASE_URL="${SSHD_BASE_URL:-}" KEYS_URL="${SSHD_KEYS_URL:-}"
         export DYLD_LIBRARY_PATH="$RUNNER_TEMP/raqm/lib"
         python3 -m py_compile dm/tools/skyward_message_window_probe.py dm/tools/skyward_u8_rebuild.py
         python3 dm/tools/skyward_message_window_probe.py --self-test
@@ -709,7 +647,6 @@ workflows:
         touch "$GITHUB_ENV" "$GITHUB_OUTPUT"
         set -a; source "$GITHUB_ENV"; set +a
         export GAME="01002DA013484000" DIAGNOSTIC_IPA="true"
-        export BASE_URL="${SSHD_BASE_URL:-}" KEYS_URL="${SSHD_KEYS_URL:-}"
         export DYLD_LIBRARY_PATH="$RUNNER_TEMP/raqm/lib"
         mkdir -p "$RUNNER_TEMP/noto-myanmar"
         curl --fail --location --retry 3 \
@@ -734,7 +671,6 @@ workflows:
         touch "$GITHUB_ENV" "$GITHUB_OUTPUT"
         set -a; source "$GITHUB_ENV"; set +a
         export GAME="01002DA013484000" DIAGNOSTIC_IPA="true"
-        export BASE_URL="${SSHD_BASE_URL:-}" KEYS_URL="${SSHD_KEYS_URL:-}"
         export DYLD_LIBRARY_PATH="$RUNNER_TEMP/raqm/lib"
         curl --fail --location --retry 3 \
           "https://raw.githubusercontent.com/yathit/waitzar/master/release_1.5/Zawgyi-One.ttf" \
@@ -753,7 +689,6 @@ workflows:
         touch "$GITHUB_ENV" "$GITHUB_OUTPUT"
         set -a; source "$GITHUB_ENV"; set +a
         export GAME="01002DA013484000" DIAGNOSTIC_IPA="true"
-        export BASE_URL="${SSHD_BASE_URL:-}" KEYS_URL="${SSHD_KEYS_URL:-}"
         export DYLD_LIBRARY_PATH="$RUNNER_TEMP/raqm/lib"
         source "$RUNNER_TEMP/venv/bin/activate"
         # DYLD_LIBRARY_PATH is step-local unless exported through GITHUB_ENV.
@@ -981,7 +916,6 @@ workflows:
         touch "$GITHUB_ENV" "$GITHUB_OUTPUT"
         set -a; source "$GITHUB_ENV"; set +a
         export GAME="01002DA013484000" DIAGNOSTIC_IPA="true"
-        export BASE_URL="${SSHD_BASE_URL:-}" KEYS_URL="${SSHD_KEYS_URL:-}"
         export DYLD_LIBRARY_PATH="$RUNNER_TEMP/raqm/lib"
         source "$RUNNER_TEMP/venv/bin/activate"
         python3 -m py_compile dm/tools/skyward_message_window_probe.py dm/tools/skyward_message_window_builder.py dm/tools/skyward_message_window_apply.py dm/tools/skyward_u8_rebuild.py
@@ -1085,7 +1019,6 @@ workflows:
         touch "$GITHUB_ENV" "$GITHUB_OUTPUT"
         set -a; source "$GITHUB_ENV"; set +a
         export GAME="01002DA013484000" DIAGNOSTIC_IPA="true"
-        export BASE_URL="${SSHD_BASE_URL:-}" KEYS_URL="${SSHD_KEYS_URL:-}"
         export DYLD_LIBRARY_PATH="$RUNNER_TEMP/raqm/lib"
         source "$RUNNER_TEMP/venv/bin/activate"
         python3 -m py_compile dm/tools/skyward_rfnt_offline_probe.py
@@ -1103,7 +1036,6 @@ workflows:
         touch "$GITHUB_ENV" "$GITHUB_OUTPUT"
         set -a; source "$GITHUB_ENV"; set +a
         export GAME="01002DA013484000" DIAGNOSTIC_IPA="true"
-        export BASE_URL="${SSHD_BASE_URL:-}" KEYS_URL="${SSHD_KEYS_URL:-}"
         export DYLD_LIBRARY_PATH="$RUNNER_TEMP/raqm/lib"
         source "$RUNNER_TEMP/venv/bin/activate"
         python3 - <<'PY'
@@ -1135,7 +1067,6 @@ workflows:
         touch "$GITHUB_ENV" "$GITHUB_OUTPUT"
         set -a; source "$GITHUB_ENV"; set +a
         export GAME="01002DA013484000" DIAGNOSTIC_IPA="true"
-        export BASE_URL="${SSHD_BASE_URL:-}" KEYS_URL="${SSHD_KEYS_URL:-}"
         export DYLD_LIBRARY_PATH="$RUNNER_TEMP/raqm/lib"
         test -s "$RUNNER_TEMP/private-phase4/RomFS.img"
         echo "Disk space before cleanup:"
@@ -1167,7 +1098,6 @@ workflows:
         touch "$GITHUB_ENV" "$GITHUB_OUTPUT"
         set -a; source "$GITHUB_ENV"; set +a
         export GAME="01002DA013484000" DIAGNOSTIC_IPA="true"
-        export BASE_URL="${SSHD_BASE_URL:-}" KEYS_URL="${SSHD_KEYS_URL:-}"
         export DYLD_LIBRARY_PATH="$RUNNER_TEMP/raqm/lib"
         echo "built=false" >> "$GITHUB_OUTPUT"
         echo "diagnostic=false" >> "$GITHUB_OUTPUT"
@@ -1338,4 +1268,4 @@ workflows:
       scripts:
       - name: Remove private keys
         script: |-
-          rm -rf "$CM_BUILD_DIR/_sshd_private/keys" "$CM_BUILD_DIR/_sshd_private/drive.json"
+          rm -rf "$CM_BUILD_DIR/_sshd_private/keys"
