@@ -109,8 +109,6 @@ workflows:
 
     environment:
       xcode: 27.2
-      groups:
-        - skyward_private_build
 
     scripts:
       - name: Diagnose Xcode and Metal compiler compatibility
