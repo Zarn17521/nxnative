@@ -113,22 +113,47 @@ workflows:
         - skyward_private_build
 
     scripts:
-      - name: Verify Xcode and Metal compiler compatibility
+      - name: Diagnose Xcode and Metal compiler compatibility
         script: |
           #!/usr/bin/env bash
-          set -euo pipefail
+          set -uo pipefail
+
+          echo "=== Xcode ==="
           xcodebuild -version
-          XCODE_VERSION="$(xcodebuild -version | awk '/Xcode / {print $2; exit}')"
+          XCODE_VERSION="$(xcodebuild -version 2>&1 | awk '/^Xcode / {print $2; exit}')"
           if [ "$XCODE_VERSION" != "27.2" ]; then
-            echo "BLOCKED: expected Xcode 27.2, got $XCODE_VERSION"
+            echo "BLOCKED: expected Xcode 27.2, got ${XCODE_VERSION:-unknown}"
             exit 1
           fi
-          METAL_VERSION="$(xcrun -sdk macosx metal --version 2>&1)"
-          printf '%s\n' "$METAL_VERSION"
+
+          echo "=== Active developer directory ==="
+          xcode-select -p || true
+
+          echo "=== Metal Toolchain component ==="
+          xcodebuild -showComponent MetalToolchain 2>&1 || true
+
+          echo "=== Locate Metal compiler ==="
+          if ! METAL_BIN="$(xcrun --sdk macosx --find metal 2>&1)"; then
+            echo "FAIL: xcrun could not locate the Metal compiler"
+            printf '%s\\n' "$METAL_BIN"
+            exit 1
+          fi
+          echo "Metal compiler path: $METAL_BIN"
+
+          echo "=== Metal compiler version ==="
+          if ! METAL_VERSION="$("$METAL_BIN" --version 2>&1)"; then
+            echo "FAIL: Metal compiler exists but --version failed"
+            printf '%s\\n' "$METAL_VERSION"
+            exit 1
+          fi
+          printf '%s\\n' "$METAL_VERSION"
+
           if ! printf '%s' "$METAL_VERSION" | grep -Fq '32023.922'; then
-            echo "BLOCKED: required Metal compiler 32023.922 is not available."
+            echo "BLOCKED: expected Metal compiler build 32023.922"
+            echo "Actual compiler output is shown above; inspect before changing the pin."
             exit 1
           fi
+
           echo "SKYWARD_XCODE_METAL_PREFLIGHT=PASS"
 
       - name: Verify private build secrets are configured
