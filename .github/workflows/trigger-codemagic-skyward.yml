@@ -1,0 +1,95 @@
+name: Trigger Skyward Codemagic IPA Preflight
+
+on:
+  workflow_dispatch:
+    inputs:
+      codemagic_app_id:
+        description: "Codemagic application ID (from the app URL)"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: skyward-codemagic-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  trigger-codemagic:
+    name: Pass GitHub private secrets to Codemagic
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Validate required GitHub secrets
+        shell: bash
+        env:
+          SSHD_BASE_URL: ${{ secrets.SSHD_BASE_URL }}
+          SSHD_KEYS_URL: ${{ secrets.SSHD_KEYS_URL }}
+          GDRIVE_SERVICE_ACCOUNT_JSON: ${{ secrets.GDRIVE_SERVICE_ACCOUNT_JSON }}
+          CODEMAGIC_API_TOKEN: ${{ secrets.CODEMAGIC_API_TOKEN }}
+        run: |
+          set -euo pipefail
+          for name in SSHD_BASE_URL SSHD_KEYS_URL GDRIVE_SERVICE_ACCOUNT_JSON CODEMAGIC_API_TOKEN; do
+            if [ -z "${!name:-}" ]; then
+              echo "::error::Missing GitHub Actions secret: $name"
+              exit 1
+            fi
+          done
+          echo "GITHUB_PRIVATE_SECRETS_PREFLIGHT=PASS"
+
+      - name: Trigger Codemagic workflow with private values
+        shell: bash
+        env:
+          CODEMAGIC_APP_ID: ${{ inputs.codemagic_app_id }}
+          CODEMAGIC_API_TOKEN: ${{ secrets.CODEMAGIC_API_TOKEN }}
+          SSHD_BASE_URL: ${{ secrets.SSHD_BASE_URL }}
+          SSHD_KEYS_URL: ${{ secrets.SSHD_KEYS_URL }}
+          GDRIVE_SERVICE_ACCOUNT_JSON: ${{ secrets.GDRIVE_SERVICE_ACCOUNT_JSON }}
+          SOURCE_BRANCH: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          umask 077
+          payload="$(mktemp)"
+          response="$(mktemp)"
+          trap 'rm -f "$payload" "$response"' EXIT
+
+          jq -n \
+            --arg workflowId "skyward-myanmar-ipa-toolchain-preflight" \
+            --arg branch "$SOURCE_BRANCH" \
+            --arg baseUrl "$SSHD_BASE_URL" \
+            --arg keysUrl "$SSHD_KEYS_URL" \
+            --arg driveJson "$GDRIVE_SERVICE_ACCOUNT_JSON" \
+            '{
+              workflowId: $workflowId,
+              branch: $branch,
+              environment: {
+                variables: {
+                  SSHD_BASE_URL: $baseUrl,
+                  SSHD_KEYS_URL: $keysUrl,
+                  GDRIVE_SERVICE_ACCOUNT_JSON: $driveJson
+                }
+              }
+            }' > "$payload"
+
+          http_code="$(curl --silent --show-error \
+            --output "$response" \
+            --write-out '%{http_code}' \
+            --request POST \
+            --url "https://api.codemagic.io/api/v3/apps/$CODEMAGIC_APP_ID/builds" \
+            --header "x-auth-token: $CODEMAGIC_API_TOKEN" \
+            --header "Content-Type: application/json" \
+            --data-binary "@$payload")"
+
+          if [ "$http_code" -lt 200 ] || [ "$http_code" -ge 300 ]; then
+            echo "::error::Codemagic API rejected the build trigger (HTTP $http_code). Response body is intentionally not printed because it may contain sensitive data."
+            exit 1
+          fi
+
+          build_id="$(jq -r '.data.id // .buildId // .id // empty' "$response")"
+          if [ -z "$build_id" ]; then
+            echo "::error::Codemagic accepted the request but no build ID was returned."
+            exit 1
+          fi
+          echo "CODEMAGIC_BUILD_TRIGGER=PASS"
+          echo "Codemagic build ID: $build_id"
