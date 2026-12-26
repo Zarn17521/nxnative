@@ -2,11 +2,6 @@ name: Trigger Skyward Codemagic IPA Preflight
 
 on:
   workflow_dispatch:
-    inputs:
-      codemagic_app_id:
-        description: "Codemagic application ID (from the app URL)"
-        required: true
-        type: string
 
 permissions:
   contents: read
@@ -41,7 +36,7 @@ jobs:
       - name: Trigger Codemagic workflow with private values
         shell: bash
         env:
-          CODEMAGIC_APP_ID: ${{ inputs.codemagic_app_id }}
+          CODEMAGIC_APP_ID: "6b208c47bf0f982dbffcde09"
           CODEMAGIC_API_TOKEN: ${{ secrets.CODEMAGIC_API_TOKEN }}
           SSHD_BASE_URL: ${{ secrets.SSHD_BASE_URL }}
           SSHD_KEYS_URL: ${{ secrets.SSHD_KEYS_URL }}
