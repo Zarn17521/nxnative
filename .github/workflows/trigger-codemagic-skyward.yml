@@ -1,7 +1,15 @@
-name: Trigger Skyward Codemagic IPA Preflight
+name: Trigger Skyward Codemagic Build
 
 on:
   workflow_dispatch:
+    inputs:
+      codemagic_workflow:
+        description: "Codemagic workflow to start"
+        type: choice
+        default: skyward-myanmar-zawgyi-ipa
+        options:
+          - skyward-myanmar-zawgyi-ipa
+          - skyward-myanmar-ipa-toolchain-preflight
 
 permissions:
   contents: read
@@ -42,6 +50,7 @@ jobs:
           SSHD_KEYS_URL: ${{ secrets.SSHD_KEYS_URL }}
           GDRIVE_SERVICE_ACCOUNT_JSON: ${{ secrets.GDRIVE_SERVICE_ACCOUNT_JSON }}
           SOURCE_BRANCH: "SSHD_MMSub_Translation"
+          CODEMAGIC_WORKFLOW: ${{ inputs.codemagic_workflow }}
         run: |
           set -euo pipefail
           umask 077
@@ -50,7 +59,7 @@ jobs:
           trap 'rm -f "$payload" "$response"' EXIT
 
           jq -n \
-            --arg workflow_id "skyward-myanmar-ipa-toolchain-preflight" \
+            --arg workflow_id "$CODEMAGIC_WORKFLOW" \
             --arg branch "$SOURCE_BRANCH" \
             --arg baseUrl "$SSHD_BASE_URL" \
             --arg keysUrl "$SSHD_KEYS_URL" \
