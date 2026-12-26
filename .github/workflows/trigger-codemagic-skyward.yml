@@ -41,7 +41,7 @@ jobs:
           SSHD_BASE_URL: ${{ secrets.SSHD_BASE_URL }}
           SSHD_KEYS_URL: ${{ secrets.SSHD_KEYS_URL }}
           GDRIVE_SERVICE_ACCOUNT_JSON: ${{ secrets.GDRIVE_SERVICE_ACCOUNT_JSON }}
-          SOURCE_BRANCH: ${{ github.ref_name }}
+          SOURCE_BRANCH: "SSHD_MMSub_Translation"
         run: |
           set -euo pipefail
           umask 077
@@ -50,13 +50,13 @@ jobs:
           trap 'rm -f "$payload" "$response"' EXIT
 
           jq -n \
-            --arg workflowId "skyward-myanmar-ipa-toolchain-preflight" \
+            --arg workflow_id "skyward-myanmar-ipa-toolchain-preflight" \
             --arg branch "$SOURCE_BRANCH" \
             --arg baseUrl "$SSHD_BASE_URL" \
             --arg keysUrl "$SSHD_KEYS_URL" \
             --arg driveJson "$GDRIVE_SERVICE_ACCOUNT_JSON" \
             '{
-              workflowId: $workflowId,
+              workflow_id: $workflow_id,
               branch: $branch,
               environment: {
                 variables: {
@@ -71,7 +71,7 @@ jobs:
             --output "$response" \
             --write-out '%{http_code}' \
             --request POST \
-            --url "https://api.codemagic.io/api/v3/apps/$CODEMAGIC_APP_ID/builds" \
+            --url "https://codemagic.io/api/v3/apps/$CODEMAGIC_APP_ID/builds" \
             --header "x-auth-token: $CODEMAGIC_API_TOKEN" \
             --header "Content-Type: application/json" \
             --data-binary "@$payload")"
