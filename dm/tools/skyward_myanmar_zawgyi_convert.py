@@ -21,7 +21,8 @@ PROTECTED_RE = re.compile(
 
 # CLDR's Unicode -> Zawgyi transform maps Myanmar U+103F to Zawgyi U+1086.
 # burmese-tools 0.1.2 can leave U+103F unchanged, but Zawgyi-One fonts expect U+1086.
-ZAWGYI_CODEPOINT_REMAP = {0x103F: 0x1086}
+# The pinned Zawgyi-One font has no U+1093 (alternate stacked BHA, e.g. in ကမ္ဘာ); U+107B is the same letter.
+ZAWGYI_CODEPOINT_REMAP = {0x103F: 0x1086, 0x1093: 0x107B}
 
 
 def _convert_span(value: str) -> str:
@@ -99,6 +100,7 @@ def self_test() -> None:
     assert PROTECTED_RE.findall(sample) == PROTECTED_RE.findall(converted)
     assert tools.zaw2uni(tools.uni2zaw("ကန္တာရ")) == "ကန္တာရ"
     assert unicode_to_zawgyi("\u103F") == "\u1086"
+    assert "\u1093" not in unicode_to_zawgyi("ကမ္ဘာ")
     protected_rare = "⟦CTRL:\u103F⟧"
     assert unicode_to_zawgyi(protected_rare) == protected_rare
     print("ZAWGYI_U103F_TO_U1086_CLDR_REMAP=PASS")

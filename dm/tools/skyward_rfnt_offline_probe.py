@@ -8,6 +8,7 @@ from PIL import Image
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from skyward_rfnt_myanmar_coverage import inspect_font
+from skyward_myanmar_zawgyi_glyph_builder import cell_origin
 from skyward_rfnt_synthetic_writer_probe import decode_i4_tiles
 
 EXPECTED_FONTS = 8
@@ -76,7 +77,7 @@ def probe(path, romfs_path, preview_dir, pua_start, pua_end, zero_advance):
                 metric_ok=metric["glyph_width"]>0 and (metric["char_width"]==0 if cp in zero_advance else metric["char_width"]>0)
             except Exception as exc: metric={"error":f"{type(exc).__name__}: {exc}"}
             si,local=divmod(glyph,per_sheet); row,col=divmod(local,cpr)
-            x0,y0=col*cw,row*ch; x1,y1=x0+cw,y0+ch
+            x0,y0=cell_origin(col,row,cw,ch,cpr,cpc,a["sheet_width"],a["sheet_height"]); x1,y1=x0+cw,y0+ch
             bounds_ok=si<len(sheets) and row<cpc and col<cpr and x1<=a["sheet_width"] and y1<=a["sheet_height"]
             if bounds_ok:
                 vals=[sheets[si][y][x] for y in range(y0,y1) for x in range(x0,x1)]

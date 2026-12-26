@@ -18,6 +18,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 PUA_START = 0xE000
 PUA_END = 0xF8FF
+# Unicode mark set, used only by dm/prototypes; the game path reads advances from the font.
 ZERO_ADVANCE = {
     0x102D, 0x102E, 0x102F, 0x1030, 0x1032, 0x1036, 0x1037,
     0x1039, 0x103A, 0x103B, 0x103C, 0x103D, 0x103E,
@@ -37,6 +38,22 @@ def read_texts(paths: list[Path]) -> list[str]:
                 raise ValueError(f"{path}:{line_no}: translation_text missing")
             texts.append(value)
     return texts
+
+
+def _advance(cp: int, font, fallback) -> int:
+    for f in (font, fallback):
+        name = (f.getBestCmap() or {}).get(cp) if f else None
+        if name:
+            return f["hmtx"][name][0]
+    return 1
+
+
+def cell_origin(col: int, row: int, cell_w: int, cell_h: int, cols: int, rows: int,
+                sheet_w: int, sheet_h: int) -> tuple[int, int]:
+    """NW4R RFNT sheets keep a 1 px gutter before every cell; fall back to packed cells if it cannot fit."""
+    if (cell_w + 1) * cols <= sheet_w and (cell_h + 1) * rows <= sheet_h:
+        return col * (cell_w + 1) + 1, row * (cell_h + 1) + 1
+    return col * cell_w, row * cell_h
 
 
 def build_mapping(texts: list[str], font_path: Path, fallback_font_path: Path | None = None) -> dict:
@@ -67,7 +84,7 @@ def build_mapping(texts: list[str], font_path: Path, fallback_font_path: Path | 
         entries.append({
             "source_codepoint": cp, "source": f"U+{cp:04X}",
             "pua_codepoint": PUA_START + i, "pua": f"U+{PUA_START + i:04X}",
-            "glyph_name": glyph_name, "font_source": source_font, "zero_advance": cp in ZERO_ADVANCE,
+            "glyph_name": glyph_name, "font_source": source_font, "zero_advance": _advance(cp, font, fallback) == 0,
             "source_advance_units": advance, "source_lsb_units": lsb,
         })
     return {
@@ -148,6 +165,12 @@ def render(mapping: dict, font_path: Path, out_dir: Path, metrics_path: Path,
     sheets_needed = (len(entries) + cells_per_sheet - 1) // cells_per_sheet
     out_dir.mkdir(parents=True, exist_ok=True)
     metric_rows, empty, clipped, hashes, clipped_details = [], 0, 0, [], []
+    paths = {"primary": font_path, "fallback": fallback_font_path}
+    common_size = min(
+        _fit_glyph_font(paths[e.get("font_source") or "primary"] or font_path, chr(e["source_codepoint"]),
+                        font_size, supersample, cell_w, cell_h, baseline)[2]
+        for e in entries
+    )
     for si in range(sheets_needed):
         sheet = Image.new("L", (sheet_w, sheet_h), 0)
         for idx in range(si * cells_per_sheet, min(len(entries), (si + 1) * cells_per_sheet)):
@@ -156,11 +179,11 @@ def render(mapping: dict, font_path: Path, out_dir: Path, metrics_path: Path,
             active_path = fallback_font_path if entry.get("font_source") == "fallback" else font_path
             if active_path is None:
                 raise ValueError(f"fallback font required for {entry['source']}")
-            font, (left, top, right, bottom), raster_size = _fit_glyph_font(
-                active_path, ch, font_size, supersample, cell_w, cell_h, baseline
-            )
+            raster_size = common_size
+            font = ImageFont.truetype(str(active_path), raster_size, layout_engine=ImageFont.Layout.BASIC)
+            left, top, right, bottom = font.getbbox(ch, anchor="ls")
             ink_w = max(0, right - left)
-            x = max(0, -left)
+            x = -left
             y_top, y_bottom = baseline * supersample + top, baseline * supersample + bottom
             if x + right > cell_w * supersample or y_top < 0 or y_bottom > cell_h * supersample:
                 clipped += 1
@@ -186,9 +209,9 @@ def render(mapping: dict, font_path: Path, out_dir: Path, metrics_path: Path,
                 empty += 1
             local = idx - si * cells_per_sheet
             rr, cc = divmod(local, cols)
-            sheet.paste(cell, (cc * cell_w, rr * cell_h))
+            sheet.paste(cell, cell_origin(cc, rr, cell_w, cell_h, cols, rows, sheet_w, sheet_h))
             advance = 0 if entry["zero_advance"] else max(1, round(font.getlength(ch) / supersample))
-            left_px, width_px = round(left / supersample), round(ink_w / supersample)
+            left_px, width_px = round(left / supersample), (cell.getbbox() or (0, 0, 0, 0))[2]
             if not -128 <= left_px <= 127 or not 0 <= width_px <= 255 or not 0 <= advance <= 255:
                 raise ValueError(f"CWDH metric overflow for {entry['source']}")
             metric_rows.append({
@@ -233,7 +256,8 @@ def self_test() -> None:
     output = "".join(table.get(ord(ch), ch) if MYANMAR(ord(ch)) else ch for ch in sample)
     assert not any(MYANMAR(ord(ch)) for ch in output)
     assert len(set(table.values())) == len(used)
-    assert ZERO_ADVANCE.issuperset({0x102D, 0x102E, 0x102F, 0x1030})
+    assert cell_origin(1, 1, 30, 40, 4, 4, 128, 256) == (32, 42)
+    assert cell_origin(1, 1, 32, 32, 4, 4, 128, 128) == (32, 32)
     print("ZAWGYI_GLYPH_BY_GLYPH_SELF_TEST=PASS")
 
 

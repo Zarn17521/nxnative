@@ -952,6 +952,18 @@ workflows:
         print(json.dumps(report, ensure_ascii=False))
         PY
         echo "PRIVATE_LOCALIZED_ROMFS_READBACK=PASS"
+    - name: Draw Myanmar preview from the rebuilt game fonts
+      script: |
+        #!/usr/bin/env bash
+        set -euo pipefail
+        export RUNNER_TEMP="$CM_BUILD_DIR/_sshd_private"
+        source "$RUNNER_TEMP/venv/bin/activate"
+        SAMPLE="$(python3 -c 'import sys; sys.path.insert(0, "dm/tools"); from skyward_myanmar_zawgyi_convert import unicode_to_zawgyi as z; print(z("Link ကမ္ဘာ မြန်မာ ကျေးဇူးပြုပါ amiibo"))')"
+        python3 dm/tools/skyward_rfnt_preview.py \
+          --replacements "$RUNNER_TEMP/private-myanmar-font-set/font-replacements.json" \
+          --mapping "$RUNNER_TEMP/private-myanmar-pua-map.json" \
+          --zawgyi-text "$SAMPLE" \
+          --output-dir "$RUNNER_TEMP/font-preview"
     - name: Apply Phase 4 Myanmar message-window geometry to localized RomFS
       script: |
         #!/usr/bin/env bash
@@ -1309,6 +1321,7 @@ workflows:
         echo "built=true" >> "$GITHUB_OUTPUT"
     artifacts:
     - _sshd_private/private-ipa/*.ipa
+    - _sshd_private/font-preview/*.png
     - _sshd_private/skyward-myanmar-*report.json
     - _sshd_private/skyward-myanmar-*validation.json
     - _sshd_private/rfnt-offline-probe/**
