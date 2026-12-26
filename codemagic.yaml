@@ -101,8 +101,6 @@ workflows:
           print(json.dumps(summary, indent=2))
           PY
 
-    artifacts:
-      - skyward-myanmar-zawgyi-ci-summary.json
 
   skyward-myanmar-ipa-toolchain-preflight:
     name: Skyward Sword HD - IPA Toolchain Preflight
@@ -126,7 +124,7 @@ workflows:
             exit 1
           fi
           METAL_VERSION="$(xcrun -sdk macosx metal --version 2>&1)"
-          printf '%s\\n' "$METAL_VERSION"
+          printf '%s\n' "$METAL_VERSION"
           if ! printf '%s' "$METAL_VERSION" | grep -Fq '32023.922'; then
             echo "BLOCKED: required Metal compiler 32023.922 is not available."
             exit 1
