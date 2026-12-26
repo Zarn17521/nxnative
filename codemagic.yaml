@@ -280,9 +280,16 @@ workflows:
           exit 1
         fi
         echo "Required Metal compiler version check: PASS"
-        test -n "$BASE_URL"
-        test -n "$KEYS_URL"
-        test -n "$GDRIVE_SERVICE_ACCOUNT_JSON"
+        missing=0
+        for name in SSHD_BASE_URL SSHD_KEYS_URL GDRIVE_SERVICE_ACCOUNT_JSON; do
+          if [ -z "${!name:-}" ]; then
+            echo "MISSING variable: $name (Codemagic group skyward_private_build)"
+            missing=1
+          else
+            echo "$name is set"
+          fi
+        done
+        test "$missing" -eq 0
         # Keep Homebrew away from the RAQM dependency chain on the Xcode 27 ARM64 runner.
         # Its source build pulls Python 3.15 / GObject Introspection and can
         # conflict with the runner's preinstalled Python links.
