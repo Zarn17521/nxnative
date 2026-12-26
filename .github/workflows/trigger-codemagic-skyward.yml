@@ -20,20 +20,17 @@ concurrency:
 
 jobs:
   trigger-codemagic:
-    name: Pass GitHub private secrets to Codemagic
+    name: Trigger Codemagic without private Drive credentials
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - name: Validate required GitHub secrets
         shell: bash
         env:
-          SSHD_BASE_URL: ${{ secrets.SSHD_BASE_URL }}
-          SSHD_KEYS_URL: ${{ secrets.SSHD_KEYS_URL }}
-          GDRIVE_SERVICE_ACCOUNT_JSON: ${{ secrets.GDRIVE_SERVICE_ACCOUNT_JSON }}
           CODEMAGIC_API_TOKEN: ${{ secrets.CODEMAGIC_API_TOKEN }}
         run: |
           set -euo pipefail
-          for name in SSHD_BASE_URL SSHD_KEYS_URL GDRIVE_SERVICE_ACCOUNT_JSON CODEMAGIC_API_TOKEN; do
+          for name in CODEMAGIC_API_TOKEN; do
             if [ -z "${!name:-}" ]; then
               echo "::error::Missing GitHub Actions secret: $name"
               exit 1
@@ -46,9 +43,6 @@ jobs:
         env:
           CODEMAGIC_APP_ID: "6b208c47bf0f982dbffcde09"
           CODEMAGIC_API_TOKEN: ${{ secrets.CODEMAGIC_API_TOKEN }}
-          SSHD_BASE_URL: ${{ secrets.SSHD_BASE_URL }}
-          SSHD_KEYS_URL: ${{ secrets.SSHD_KEYS_URL }}
-          GDRIVE_SERVICE_ACCOUNT_JSON: ${{ secrets.GDRIVE_SERVICE_ACCOUNT_JSON }}
           SOURCE_BRANCH: "SSHD_MMSub_Translation"
           CODEMAGIC_WORKFLOW: ${{ inputs.codemagic_workflow }}
         run: |
@@ -59,30 +53,18 @@ jobs:
           trap 'rm -f "$payload" "$response"' EXIT
 
           jq -n \
-            --arg app_id "$CODEMAGIC_APP_ID" \
             --arg workflow_id "$CODEMAGIC_WORKFLOW" \
             --arg branch "$SOURCE_BRANCH" \
-            --arg baseUrl "$SSHD_BASE_URL" \
-            --arg keysUrl "$SSHD_KEYS_URL" \
-            --arg driveJson "$GDRIVE_SERVICE_ACCOUNT_JSON" \
             '{
-              appId: $app_id,
-              workflowId: $workflow_id,
-              branch: $branch,
-              environment: {
-                variables: {
-                  SSHD_BASE_URL: $baseUrl,
-                  SSHD_KEYS_URL: $keysUrl,
-                  GDRIVE_SERVICE_ACCOUNT_JSON: $driveJson
-                }
-              }
+              workflow_id: $workflow_id,
+              branch: $branch
             }' > "$payload"
 
           http_code="$(curl --silent --show-error \
             --output "$response" \
             --write-out '%{http_code}' \
             --request POST \
-            --url "https://api.codemagic.io/builds" \
+            --url "https://api.codemagic.io/api/v3/apps/${CODEMAGIC_APP_ID}/builds" \
             --header "x-auth-token: $CODEMAGIC_API_TOKEN" \
             --header "Content-Type: application/json" \
             --data-binary "@$payload")"
