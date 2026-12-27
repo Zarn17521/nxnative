@@ -197,7 +197,7 @@ workflows:
           "$PYTHON_BIN" -m venv "$CM_BUILD_DIR/.cm-preflight-venv"
           source "$CM_BUILD_DIR/.cm-preflight-venv/bin/activate"
           python -m pip install --upgrade pip
-          python -m pip install gdown>=5,<6 regex lz4 "capstone>=5,<6" fonttools nsz zbic burmese-tools==0.1.2 "backports.zstd; python_version < '3.14'"
+          python -m pip install "gdown>=5,<6" regex lz4 "capstone>=5,<6" fonttools nsz zbic burmese-tools==0.1.2 "backports.zstd; python_version < '3.14'"
           export PKG_CONFIG_PATH="$CM_BUILD_DIR/.raqm/lib/pkgconfig"
           export DYLD_LIBRARY_PATH="$CM_BUILD_DIR/.raqm/lib:${DYLD_LIBRARY_PATH:-}"
           python -m pip install --no-binary=Pillow pillow
@@ -308,7 +308,7 @@ workflows:
         "$PYTHON_BIN" -m venv "$RUNNER_TEMP/venv"
         source "$RUNNER_TEMP/venv/bin/activate"
         python -m pip install \
-          gdown>=5,<6 regex lz4 \
+          "gdown>=5,<6" regex lz4 \
           "capstone>=5,<6" fonttools nsz zbic burmese-tools==0.1.2 \
           "backports.zstd; python_version < '3.14'"
     - name: Build Pillow with Myanmar shaping support and verify
