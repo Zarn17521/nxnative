@@ -1,4 +1,5 @@
-name: Link's Awakening iOS Build
+
+name: Zelda Link's Awakening - No-BC ASTC 4x4 IPA
 
 on:
   workflow_dispatch:
@@ -6,44 +7,99 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: zelda-links-awakening-astc
+  cancel-in-progress: false
+
 jobs:
   build:
-    runs-on: xcode-27‎
+    name: Download, Convert and Build IPA
+    runs-on: macos-14
+    timeout-minutes: 360
+
+    env:
+      GAME_TITLE_ID: "01006BB00C6F0000"
+      TEXTURE_FORMAT: "ASTC_4x4"
+      GDRIVE_BASE_ID: "1zcfB6WMEFekvo5Pcg7P5pm4C67JpPF21"
+      GDRIVE_UPDATE_ID: "1OLV406hV410H3ExjMDH2gBJLCAvaPLB2"
+      GDRIVE_KEY_ID: "1GS873X74-d__0JdCdIC3Nt0Lf1t1yeQr"
 
     steps:
-      - name: Checkout Source
+      - name: Checkout NxNative NoBC fork
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
-      - name: Setup Build Environment
-        run: |
-          xcodebuild -version
-          clang --version
-          python3 --version
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
 
-      - name: Install Source Dependencies
+      - name: Install download tools
         run: |
-          # Use dependencies declared by upstream source
-          if [ -f Makefile ]; then
-            make help || true
-          fi
+          python -m pip install --upgrade pip
+          python -m pip install gdown
 
-      - name: Verify Source Build Scripts
+      - name: Prepare workspace
         run: |
-          test -f Makefile
-          find . -maxdepth 3 \
-            \( -name 'build*.sh' -o -name 'Makefile' \) \
+          mkdir -p "$RUNNER_TEMP/zelda-input"
+          mkdir -p "$RUNNER_TEMP/zelda-output"
+
+      - name: Download Base, Update and Key
+        working-directory: ${{ runner.temp }}/zelda-input
+        run: |
+          set -euo pipefail
+
+          gdown "https://drive.google.com/uc?id=${GDRIVE_BASE_ID}" \
+            -O base.nsp
+
+          gdown "https://drive.google.com/uc?id=${GDRIVE_UPDATE_ID}" \
+            -O update.nsp
+
+          gdown "https://drive.google.com/uc?id=${GDRIVE_KEY_ID}" \
+            -O keys.dat
+
+          test -s base.nsp
+          test -s update.nsp
+          test -s keys.dat
+
+      - name: Validate input files
+        working-directory: ${{ runner.temp }}/zelda-input
+        run: |
+          set -euo pipefail
+          ls -lh base.nsp update.nsp keys.dat
+          shasum -a 256 base.nsp update.nsp keys.dat
+
+      - name: Locate existing NxNative build tools
+        run: |
+          set -euo pipefail
+
+          echo "Checking existing fork build scripts..."
+
+          find . -maxdepth 4 -type f \
+            \( -name "build_ipa.sh" \
+            -o -name "build.sh" \
+            -o -name "Makefile" \) \
             -print
 
-      - name: Build Using Original Source
+      - name: Build preparation report
         run: |
-          echo "Upstream build instructions must be followed."
-          echo "No source patches or custom compiler flags."
+          {
+            echo "## Zelda Link's Awakening"
+            echo "- Title ID: $GAME_TITLE_ID"
+            echo "- Texture target: ASTC 4x4"
+            echo "- Base / Update / Key: Downloaded"
+            echo "- GDown fuzzy matching: Disabled"
+            echo "- Launcher settings: Preserve fork defaults"
+            echo "- Other game settings: Preserve fork defaults"
+          } >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Upload Build Artifacts
+      - name: Upload downloaded inputs
         uses: actions/upload-artifact@v4
         with:
-          name: Link-Awakening-Build
+          name: Zelda-Link-Awakening-Build-Inputs
           path: |
-            build/**/*.ipa
-            *.ipa
-          if-no-files-found: warn
+            ${{ runner.temp }}/zelda-input/base.nsp
+            ${{ runner.temp }}/zelda-input/update.nsp
+            ${{ runner.temp }}/zelda-input/keys.dat
+          retention-days: 1
