@@ -14,32 +14,17 @@ sys.path.insert(0, str(HERE))
 from skyward_rfnt_myanmar_coverage import inspect_font
 from skyward_rfnt_offline_probe import sections, cwdh_metric, decode_sheet
 from skyward_myanmar_zawgyi_glyph_builder import cell_origin
+from skyward_rfnt_real_expander import game_glyph_index
 
 
-def cmap(data: bytes) -> dict[int, int]:
+def cmap_blocks(data: bytes) -> str:
+    """Ranges and methods of the CMAP sections, for the CI log."""
     endian, rows = sections(data)
-    found: dict[int, int] = {}
-    for tag, pos, _ in rows:
-        if tag != "CMAP":
-            continue
-        begin, end, method = struct.unpack_from(endian + "HHH", data, pos + 8)
-        info = pos + 0x14
-        if method == 0:
-            base = struct.unpack_from(endian + "H", data, info)[0]
-            pairs = [(c, base + c - begin) for c in range(begin, end + 1)]
-        elif method == 1:
-            pairs = list(enumerate(struct.unpack_from(f"{endian}{end - begin + 1}H", data, info), begin))
-        else:
-            n = struct.unpack_from(endian + "H", data, info)[0]
-            flat = struct.unpack_from(f"{endian}{n * 2}H", data, info + 2)
-            pairs = list(zip(flat[::2], flat[1::2]))
-        for c, glyph in pairs:
-            if glyph != 0xFFFF:
-                found.setdefault(c, glyph)
-    return found
+    blocks = [struct.unpack_from(endian + "HHH", data, pos + 8) for tag, pos, _ in rows if tag == "CMAP"]
+    return " ".join(f"{begin:04X}-{end:04X}/m{method}" for begin, end, method in blocks)
 
 
-def draw(data: bytes, text: str, out_dir: Path, stem: str) -> None:
+def draw(data: bytes, text: str, out_dir: Path, stem: str) -> int:
     a = inspect_font(data, stem)["glyph_atlas"]
     cw, ch = a["cell_width"], a["cell_height"]
     cols, rows = a["cells_per_row"], a["cells_per_column"]
@@ -54,11 +39,10 @@ def draw(data: bytes, text: str, out_dir: Path, stem: str) -> None:
             cache[i].putdata([v * 17 for row in pixels for v in row])
         return cache[i]
 
-    table = cmap(data)
     line = Image.new("L", (max(1, len(text)) * cw + 2 * cw, ch + 16), 0)
     x, missing = cw, 0
     for char in text:
-        glyph = table.get(ord(char))
+        glyph = game_glyph_index(data, ord(char))
         if glyph is None:
             missing += 1
             continue
@@ -74,6 +58,8 @@ def draw(data: bytes, text: str, out_dir: Path, stem: str) -> None:
     line.crop((0, 0, x + cw, ch + 16)).save(out_dir / f"{stem}-line.png")
     sheet(0).save(out_dir / f"{stem}-original-sheet0.png")
     print(f"{stem}: cell={cw}x{ch} grid={cols}x{rows} sheet={sw}x{sh} characters_without_glyph={missing}")
+    print(f"{stem}: cmap {cmap_blocks(data)}")
+    return missing
 
 
 def main() -> int:
@@ -87,9 +73,15 @@ def main() -> int:
              for e in json.loads(args.mapping.read_text(encoding="utf-8"))["entries"]}
     text = "".join(table.get(ord(c), c) for c in args.zawgyi_text)
     args.output_dir.mkdir(parents=True, exist_ok=True)
-    for i, entry in enumerate(json.loads(args.replacements.read_text(encoding="utf-8"))["fonts"]):
-        draw(Path(entry["replacement_path"]).read_bytes(), text, args.output_dir, f"font-{i:02d}")
-    return 0
+    unreachable = 0
+    fonts = json.loads(args.replacements.read_text(encoding="utf-8"))["fonts"]
+    for i, entry in enumerate(fonts):
+        data = Path(entry["replacement_path"]).read_bytes()
+        draw(data, text, args.output_dir, f"font-{i:02d}")
+        # Every Myanmar glyph, not only the sample's, has to be reachable by the game's own lookup.
+        unreachable += sum(game_glyph_index(data, ord(c)) is None for c in table.values())
+    print(f"MYANMAR_GLYPHS_UNREACHABLE_BY_GAME_LOOKUP={unreachable}")
+    return 1 if unreachable else 0
 
 
 if __name__ == "__main__":

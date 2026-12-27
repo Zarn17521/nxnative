@@ -102,6 +102,36 @@ def serialize_rfnt(endian: str, bom: int, version: int, header: bytearray,
     return bytes(out_header) + body
 
 
+def game_glyph_index(data: bytes, codepoint: int) -> int | None:
+    """Look a character up the way NW4R ResFontBase::FindGlyphIndex does.
+
+    Only the first CMAP block in the FINF chain whose range covers the character is
+    searched; a miss there is final, and the game draws its substitute glyph.
+    """
+    endian = parse_rfnt(data)[0]
+    header_size = struct.unpack_from(endian + "H", data, 12)[0]
+    pointer = struct.unpack_from(endian + "I", data, header_size + 0x18)[0]
+    seen = set()
+    while pointer:
+        if pointer in seen or pointer + 12 > len(data):
+            raise ValueError("broken CMAP chain")
+        seen.add(pointer)
+        begin, end, method, _, following = struct.unpack_from(endian + "HHHHI", data, pointer)
+        info = pointer + 12
+        if begin <= codepoint <= end:
+            if method == 0:
+                glyph = struct.unpack_from(endian + "H", data, info)[0] + codepoint - begin
+            elif method == 1:
+                glyph = struct.unpack_from(endian + "H", data, info + 2 * (codepoint - begin))[0]
+            else:
+                count = struct.unpack_from(endian + "H", data, info)[0]
+                flat = struct.unpack_from(f"{endian}{count * 2}H", data, info + 2)
+                glyph = dict(zip(flat[::2], flat[1::2])).get(codepoint, 0xFFFF)
+            return None if glyph == 0xFFFF else glyph
+        pointer = following
+    return None
+
+
 def expand_font(data: bytes, new_sheets: list[bytes], metrics: list[dict],
                 pua_start: int = 0xE000) -> tuple[bytes, dict]:
     if not new_sheets or not metrics:
@@ -203,7 +233,9 @@ def expand_font(data: bytes, new_sheets: list[bytes], metrics: list[dict],
     new_cmap = struct.pack(endian + "HHHHIH", pua_start, pua_end, 0, 0, 0,
                            expected_base)
     sections.append({"tag": b"CWDH", "payload": bytearray(new_cwdh)})
-    sections.append({"tag": b"CMAP", "payload": bytearray(new_cmap)})
+    # Head of the chain: the game stops at the first block whose range covers a character.
+    first_cmap = next((i for i, item in enumerate(sections) if item["tag"] == b"CMAP"), len(sections))
+    sections.insert(first_cmap, {"tag": b"CMAP", "payload": bytearray(new_cmap)})
 
     rebuilt = serialize_rfnt(endian, bom, version, header, sections, sheet_rel)
     after = inspect_font(rebuilt, "expanded-rfnt")
@@ -278,6 +310,24 @@ def self_test():
             pass
         else:
             raise AssertionError("invalid RFNT expansion request accepted")
+    # Retail fonts can end in a scan block spanning every codepoint; the new block must still be reached.
+    endian, bom, version, header, sections = parse_rfnt(base)
+    scan = struct.pack(">HHHHIHHH", 0, 0xFFFF, 2, 0, 0, 1, 0x41, 1)
+    sections.append({"tag": b"CMAP", "payload": bytearray(scan)})
+    tglp = next(item["payload"] for item in sections if item["tag"] == b"TGLP")
+    pos = len(header)
+    for item in parse_rfnt(base)[4]:
+        if item["tag"] == b"TGLP":
+            break
+        pos += 8 + len(item["payload"])
+    sheet_rel = struct.unpack_from(">I", tglp, 20)[0] - pos - 8
+    catch_all = serialize_rfnt(endian, bom, version, header, sections, sheet_rel)
+    before = game_glyph_index(catch_all, 0x41)
+    expanded, report = expand_font(catch_all, new_sheets, metrics)
+    assert game_glyph_index(expanded, 0xE000) == report["glyph_base"], "game cannot reach the new glyphs"
+    assert game_glyph_index(expanded, 0xE009) == report["glyph_base"] + 9
+    assert game_glyph_index(expanded, 0x41) == before == 1
+    assert game_glyph_index(expanded, 0x1000) == game_glyph_index(base, 0x1000)
     print("RFNT_REAL_EXPANDER_SYNTHETIC_SELF_TEST=PASS")
 
 
