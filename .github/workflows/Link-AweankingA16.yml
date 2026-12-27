@@ -1,5 +1,4 @@
-
-name: Zelda Link's Awakening - No-BC ASTC 4x4 IPA
+name: Zelda Link's Awakening - No-BC ASTC 4x4 iPhone IPA
 
 on:
   workflow_dispatch:
@@ -13,93 +12,173 @@ concurrency:
 
 jobs:
   build:
-    name: Download, Convert and Build IPA
-    runs-on: macos-14
+    name: Download, build and verify IPA
+    runs-on: xcode-27
     timeout-minutes: 360
-
     env:
-      GAME_TITLE_ID: "01006BB00C6F0000"
-      TEXTURE_FORMAT: "ASTC_4x4"
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+      GAME: "01006BB00C6F0000"
       GDRIVE_BASE_ID: "1zcfB6WMEFekvo5Pcg7P5pm4C67JpPF21"
       GDRIVE_UPDATE_ID: "1OLV406hV410H3ExjMDH2gBJLCAvaPLB2"
       GDRIVE_KEY_ID: "1GS873X74-d__0JdCdIC3Nt0Lf1t1yeQr"
 
     steps:
-      - name: Checkout NxNative NoBC fork
+      - name: Checkout NxNative No-BC branch
         uses: actions/checkout@v4
         with:
+          ref: no-bc
           fetch-depth: 0
+          submodules: recursive
+          persist-credentials: false
 
-      - name: Setup Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: "3.11"
-
-      - name: Install download tools
+      - name: Verify Link's Awakening No-BC profile
+        shell: bash
         run: |
+          set -euo pipefail
+          test "$GITHUB_REF_NAME" = "no-bc"
+          test -f "dm/games/$GAME/game.tsv"
+          test -f "dm/games/$GAME/patches.py"
+          grep -q '^title_id[[:space:]]*01006BB00C6F0000$' "dm/games/$GAME/game.tsv"
+          grep -q '^package[[:space:]]*v131072$' "dm/games/$GAME/game.tsv"
+          grep -q '^ipa[[:space:]]*ZeldaLinksAwakening.ipa$' "dm/games/$GAME/game.tsv"
+          echo "Link's Awakening v1.1.0 profile verified."
+
+      - name: Select Xcode 27.2 and install Metal Toolchain
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo xcode-select -s "$DEVELOPER_DIR"
+          xcodebuild -version
+          xcodebuild -downloadComponent MetalToolchain
+
+      - name: Install build dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          brew install xcodegen zstd glslang
+          python3 -m venv "$RUNNER_TEMP/nx-venv"
+          source "$RUNNER_TEMP/nx-venv/bin/activate"
           python -m pip install --upgrade pip
-          python -m pip install gdown
+          python -m pip install \
+            lz4 \
+            "capstone>=5,<6" \
+            fonttools \
+            nsz \
+            zbic \
+            gdown \
+            "backports.zstd; python_version < '3.14'"
 
-      - name: Prepare workspace
-        run: |
-          mkdir -p "$RUNNER_TEMP/zelda-input"
-          mkdir -p "$RUNNER_TEMP/zelda-output"
-
-      - name: Download Base, Update and Key
-        working-directory: ${{ runner.temp }}/zelda-input
-        run: |
-          set -euo pipefail
-
-          gdown "https://drive.google.com/uc?id=${GDRIVE_BASE_ID}" \
-            -O base.nsp
-
-          gdown "https://drive.google.com/uc?id=${GDRIVE_UPDATE_ID}" \
-            -O update.nsp
-
-          gdown "https://drive.google.com/uc?id=${GDRIVE_KEY_ID}" \
-            -O keys.dat
-
-          test -s base.nsp
-          test -s update.nsp
-          test -s keys.dat
-
-      - name: Validate input files
-        working-directory: ${{ runner.temp }}/zelda-input
+      - name: Download Base, Update and prod.keys from Google Drive
+        shell: bash
         run: |
           set -euo pipefail
-          ls -lh base.nsp update.nsp keys.dat
-          shasum -a 256 base.nsp update.nsp keys.dat
+          source "$RUNNER_TEMP/nx-venv/bin/activate"
+          INPUT="$RUNNER_TEMP/zelda-input"
+          mkdir -p "$INPUT"
 
-      - name: Locate existing NxNative build tools
+          # Direct file-ID downloads; deliberately do not use gdown --fuzzy.
+          gdown "https://drive.google.com/uc?id=$GDRIVE_BASE_ID" -O "$INPUT/base.nsp"
+          gdown "https://drive.google.com/uc?id=$GDRIVE_UPDATE_ID" -O "$INPUT/update.nsp"
+          gdown "https://drive.google.com/uc?id=$GDRIVE_KEY_ID" -O "$INPUT/prod.keys"
+
+          test -s "$INPUT/base.nsp"
+          test -s "$INPUT/update.nsp"
+          test -s "$INPUT/prod.keys"
+          test "$(wc -c < "$INPUT/prod.keys" | tr -d ' ')" -ge 1024
+
+          echo "Downloaded input sizes:"
+          ls -lh "$INPUT/base.nsp" "$INPUT/update.nsp" "$INPUT/prod.keys"
+          shasum -a 256 "$INPUT/base.nsp" "$INPUT/update.nsp" "$INPUT/prod.keys"
+
+      - name: Configure No-BC ASTC 4x4 runtime path
+        shell: bash
         run: |
           set -euo pipefail
+          cat > "$RUNNER_TEMP/zelda-env.txt" <<'EOF'
+          DM_NO_BC_ASTC=all
+          EOF
+          grep -qx 'DM_NO_BC_ASTC=all' "$RUNNER_TEMP/zelda-env.txt"
+          echo "No-BC ASTC runtime setting configured."
 
-          echo "Checking existing fork build scripts..."
-
-          find . -maxdepth 4 -type f \
-            \( -name "build_ipa.sh" \
-            -o -name "build.sh" \
-            -o -name "Makefile" \) \
-            -print
-
-      - name: Build preparation report
+      - name: Build Link's Awakening iOS IPA
+        shell: bash
         run: |
-          {
-            echo "## Zelda Link's Awakening"
-            echo "- Title ID: $GAME_TITLE_ID"
-            echo "- Texture target: ASTC 4x4"
-            echo "- Base / Update / Key: Downloaded"
-            echo "- GDown fuzzy matching: Disabled"
-            echo "- Launcher settings: Preserve fork defaults"
-            echo "- Other game settings: Preserve fork defaults"
-          } >> "$GITHUB_STEP_SUMMARY"
+          set -euo pipefail
+          source "$RUNNER_TEMP/nx-venv/bin/activate"
+          python3 scripts/build_ipa_from_nsp.py \
+            "$RUNNER_TEMP/zelda-input" \
+            -k "$RUNNER_TEMP/zelda-input/prod.keys" \
+            --title-id "$GAME" \
+            --package v131072 \
+            --platform ios \
+            --gpu none \
+            --env-file "$RUNNER_TEMP/zelda-env.txt"
 
-      - name: Upload downloaded inputs
+      - name: Verify IPA and embedded No-BC settings
+        shell: bash
+        run: |
+          set -euo pipefail
+          IPA="$RUNNER_TEMP/zelda-input/ZeldaLinksAwakening.ipa"
+          test -s "$IPA"
+
+          python3 - "$IPA" <<'PY'
+          import sys
+          import zipfile
+
+          ipa = sys.argv[1]
+          with zipfile.ZipFile(ipa) as archive:
+              candidates = [
+                  name for name in archive.namelist()
+                  if name.startswith("Payload/") and name.endswith("/dm/env.txt")
+              ]
+              if len(candidates) != 1:
+                  raise SystemExit(
+                      f"Expected one embedded Payload/*/dm/env.txt, found {len(candidates)}."
+                  )
+              with archive.open(candidates[0]) as stream:
+                  env_text = stream.read().decode("utf-8")
+
+          lines = [line.strip() for line in env_text.splitlines() if line.strip()]
+          if "DM_NO_BC_ASTC=all" not in lines:
+              raise SystemExit("Required DM_NO_BC_ASTC=all setting is missing.")
+
+          forbidden = ("DM_OPMODE", "DM_RENDER_SCALE", "DM_FPS_TARGET", "DM_SHOW_FPS", "DM_HDR")
+          for setting in forbidden:
+              if any(line.startswith(setting + "=") for line in lines):
+                  raise SystemExit(f"Unexpected forced launcher setting: {setting}")
+
+          print(f"Verified embedded settings: {candidates[0]}")
+          print("DM_NO_BC_ASTC=all is present.")
+          print("FPS, render scale, HDR and other launcher settings are not forced.")
+          PY
+
+          echo "IPA size:"
+          ls -lh "$IPA"
+          shasum -a 256 "$IPA"
+
+      - name: Upload verified Link's Awakening IPA
         uses: actions/upload-artifact@v4
         with:
-          name: Zelda-Link-Awakening-Build-Inputs
-          path: |
-            ${{ runner.temp }}/zelda-input/base.nsp
-            ${{ runner.temp }}/zelda-input/update.nsp
-            ${{ runner.temp }}/zelda-input/keys.dat
-          retention-days: 1
+          name: Zelda-Links-Awakening-NoBC-ASTC4x4-IPA
+          path: ${{ runner.temp }}/zelda-input/ZeldaLinksAwakening.ipa
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+
+      - name: Build summary
+        if: always()
+        shell: bash
+        run: |
+          {
+            echo "## Zelda: Link's Awakening — No-BC ASTC 4x4"
+            echo "- Title ID: $GAME"
+            echo "- Package: v131072 (1.1.0)"
+            echo "- GDown fuzzy matching: disabled (direct Drive file IDs)"
+            echo "- No-BC runtime setting: DM_NO_BC_ASTC=all"
+            echo "- Launcher FPS / render scale / HDR settings: not forced"
+            if [ -s "$RUNNER_TEMP/zelda-input/ZeldaLinksAwakening.ipa" ]; then
+              echo "- IPA: built and verified"
+            else
+              echo "- IPA: not produced; inspect failed step logs"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
