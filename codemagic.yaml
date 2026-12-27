@@ -404,3 +404,228 @@ workflows:
       - build/ios/AOC-NoBC-ASTC4x4.zip-SHA256SUMS.txt
       - build/ios/AOC-NoBC-ASTC4x4.zip-REASSEMBLE.txt
       - /tmp/xcodebuild_logs/*.log
+
+  zelda-links-awakening-no-bc-astc4x4-ios:
+    name: Zelda Link's Awakening iOS IPA (No-BC ASTC 4x4)
+    max_build_duration: 120
+    instance_type: mac_mini_m2
+
+    environment:
+      xcode: 27.2
+      vars:
+        GAME_TITLE_ID: "01006BB00C6F0000"
+        GAME_PACKAGE: "v131072"
+        ZELDA_BASE_FILE_ID: "1zcfB6WMEFekvo5Pcg7P5pm4C67JpPF21"
+        ZELDA_UPDATE_FILE_ID: "1OLV406hV410H3ExjMDH2gBJLCAvaPLB2"
+        ZELDA_PROD_KEYS_FILE_ID: "1GS873X74-d__0JdCdIC3Nt0Lf1t1yeQr"
+        DM_NO_BC_ASTC: "all"
+        DM_CLEAN_INPUT_PACKAGES: "1"
+        PYTHONUNBUFFERED: "1"
+
+    scripts:
+      - name: Select and verify NxNative no-bc source and Link's Awakening profile
+        script: |
+          set -euo pipefail
+          git fetch origin no-bc
+          git checkout -B no-bc origin/no-bc
+          test "$(git branch --show-current)" = "no-bc"
+          test -f scripts/build_ipa_from_nsp.py
+          PROFILE="dm/games/$GAME_TITLE_ID"
+          test -f "$PROFILE/game.tsv"
+          test -f "$PROFILE/patches.py"
+          grep -q '^title_id[[:space:]]*01006BB00C6F0000$' "$PROFILE/game.tsv"
+          grep -q '^package[[:space:]]*v131072$' "$PROFILE/game.tsv"
+          grep -q '^shader_versions[[:space:]]*v131072$' "$PROFILE/game.tsv"
+          grep -q '^ipa[[:space:]]*ZeldaLinksAwakening.ipa$' "$PROFILE/game.tsv"
+          echo "Verified Link's Awakening 1.1.0 (v131072) profile."
+          git log -1 --oneline
+
+      - name: Prepare Xcode 27.2, Metal Toolchain and runner storage
+        script: |
+          set -euo pipefail
+          xcodebuild -version
+          xcodebuild -downloadComponent MetalToolchain
+          mkdir -p "$CM_BUILD_DIR/zelda-input" "$CM_BUILD_DIR/zelda-keys" "$CM_BUILD_DIR/build/ios"
+          brew cleanup -s || true
+          rm -rf "$HOME/Library/Developer/Xcode/DerivedData" "$HOME/Library/Caches/org.swift.swiftpm"
+          echo "Runner disk before downloads:"
+          df -h "$CM_BUILD_DIR"
+
+      - name: Install NxNative build dependencies
+        script: |
+          set -euo pipefail
+          brew install xcodegen zstd glslang
+          python3 -c 'import sys; assert sys.version_info >= (3, 12), sys'
+          python3 -m pip install --upgrade pip
+          python3 -m pip install lz4 "capstone>=5,<6" fonttools nsz zbic "gdown>=5.2.0" "backports.zstd; python_version < '3.14'"
+          python3 -c 'import lz4, capstone, fontTools, zbic, gdown; print("Required Python modules OK")'
+          gdown --version
+
+      - name: Download exact Base and Update NSP file IDs (no fuzzy matching)
+        script: |
+          set -euo pipefail
+          mkdir -p "$CM_BUILD_DIR/zelda-input"
+          gdown "$ZELDA_BASE_FILE_ID" --output "$CM_BUILD_DIR/zelda-input/base.nsp"
+          gdown "$ZELDA_UPDATE_FILE_ID" --output "$CM_BUILD_DIR/zelda-input/update.nsp"
+          test -s "$CM_BUILD_DIR/zelda-input/base.nsp"
+          test -s "$CM_BUILD_DIR/zelda-input/update.nsp"
+          file "$CM_BUILD_DIR/zelda-input/base.nsp" "$CM_BUILD_DIR/zelda-input/update.nsp"
+          ls -lh "$CM_BUILD_DIR/zelda-input"
+          echo "Runner disk after NSP downloads:"
+          df -h "$CM_BUILD_DIR"
+
+      - name: Build Link's Awakening v1.1.0 IPA with No-BC ASTC 4x4
+        script: |
+          set -euo pipefail
+          KEY_FILE="$CM_BUILD_DIR/zelda-keys/prod.keys"
+          IPA="$CM_BUILD_DIR/build/ios/ZeldaLinksAwakening.ipa"
+          cleanup_keys() {
+            rm -f "$KEY_FILE"
+          }
+          trap cleanup_keys EXIT
+
+          gdown "$ZELDA_PROD_KEYS_FILE_ID" --output "$KEY_FILE"
+          test -s "$KEY_FILE"
+          test "$(stat -f%z "$KEY_FILE")" -ge 1024
+          chmod 600 "$KEY_FILE"
+
+          BASE_BYTES=$(stat -f%z "$CM_BUILD_DIR/zelda-input/base.nsp")
+          UPDATE_BYTES=$(stat -f%z "$CM_BUILD_DIR/zelda-input/update.nsp")
+          INPUT_BYTES=$((BASE_BYTES + UPDATE_BYTES))
+          FREE_BYTES=$(df -Pk "$CM_BUILD_DIR" | awk 'NR==2 {print $4 * 1024}')
+          REQUIRED_BYTES=$((2 * INPUT_BYTES + 10 * 1024 * 1024 * 1024))
+          echo "Input package bytes: $INPUT_BYTES"
+          echo "Free bytes before extraction: $FREE_BYTES"
+          echo "Conservative free-space target (2x inputs + 10 GiB): $REQUIRED_BYTES"
+          if [ "$FREE_BYTES" -lt "$REQUIRED_BYTES" ]; then
+            echo "Insufficient runner storage; stopping safely before extraction."
+            df -h "$CM_BUILD_DIR"
+            exit 1
+          fi
+
+          export DM_NO_BC_ASTC=all
+          export DM_CLEAN_INPUT_PACKAGES=1
+          cat > "$CM_BUILD_DIR/zelda-env.txt" <<'EOF'
+          DM_NO_BC_ASTC=all
+          EOF
+          grep -qx 'DM_NO_BC_ASTC=all' "$CM_BUILD_DIR/zelda-env.txt"
+
+          python3 scripts/build_ipa_from_nsp.py "$CM_BUILD_DIR/zelda-input" \
+            --keys "$KEY_FILE" \
+            --title-id "$GAME_TITLE_ID" \
+            --package "$GAME_PACKAGE" \
+            --platform ios \
+            --gpu none \
+            --env-file "$CM_BUILD_DIR/zelda-env.txt" \
+            --out "$IPA"
+
+          test -s "$IPA"
+          echo "IPA produced:"
+          ls -lh "$IPA"
+          echo "Runner disk after build:"
+          df -h "$CM_BUILD_DIR"
+
+      - name: Verify IPA and embedded No-BC ASTC setting
+        script: |
+          set -euo pipefail
+          IPA="$CM_BUILD_DIR/build/ios/ZeldaLinksAwakening.ipa"
+          test -s "$IPA"
+          python3 - "$IPA" <<'PY'
+          import sys, zipfile
+          ipa = sys.argv[1]
+          with zipfile.ZipFile(ipa) as z:
+              bad = z.testzip()
+              if bad:
+                  raise SystemExit(f"IPA archive integrity failed: {bad}")
+              apps = [n for n in z.namelist()
+                      if n.startswith("Payload/") and n.endswith(".app/Info.plist")]
+              if len(apps) != 1:
+                  raise SystemExit(f"Expected one Payload app Info.plist, found {len(apps)}")
+              envs = [n for n in z.namelist()
+                      if n.startswith("Payload/") and n.endswith("/dm/env.txt")]
+              if len(envs) != 1:
+                  raise SystemExit(f"Expected one embedded dm/env.txt, found {len(envs)}")
+              env = z.read(envs[0]).decode("utf-8")
+              lines = [line.strip() for line in env.splitlines() if line.strip()]
+              if "DM_NO_BC_ASTC=all" not in lines:
+                  raise SystemExit("DM_NO_BC_ASTC=all is missing from the built IPA")
+              forbidden = ("DM_OPMODE", "DM_RENDER_SCALE", "DM_FPS_TARGET", "DM_SHOW_FPS", "DM_HDR")
+              for key in forbidden:
+                  if any(line.startswith(key + "=") for line in lines):
+                      raise SystemExit(f"Unexpected forced launcher setting: {key}")
+          print("PASS: IPA ZIP integrity and single Payload app")
+          print("PASS: embedded DM_NO_BC_ASTC=all")
+          print("PASS: FPS, render scale and HDR were not forced")
+          PY
+
+      - name: Split large verified IPA into four downloadable parts
+        script: |
+          set -euo pipefail
+          IPA="$CM_BUILD_DIR/build/ios/ZeldaLinksAwakening.ipa"
+          PREFIX="$CM_BUILD_DIR/build/ios/Zelda-Links-Awakening-NoBC-ASTC4x4"
+          test -s "$IPA"
+          python3 - "$IPA" "$PREFIX" <<'PY'
+          import hashlib, sys
+          from pathlib import Path
+
+          ipa = Path(sys.argv[1])
+          prefix = Path(sys.argv[2])
+          total = ipa.stat().st_size
+          chunk = (total + 3) // 4
+          whole = hashlib.sha256()
+          parts = []
+          remaining = total
+
+          with ipa.open("rb") as src:
+              for index in range(1, 5):
+                  part = prefix.with_name(f"{prefix.name}-part{index:02d}.zip")
+                  limit = min(chunk, remaining)
+                  written = 0
+                  with part.open("wb") as dst:
+                      while written < limit:
+                          block = src.read(min(8 * 1024 * 1024, limit - written))
+                          if not block:
+                              raise SystemExit("Unexpected EOF while splitting IPA")
+                          dst.write(block)
+                          whole.update(block)
+                          written += len(block)
+                  if written == 0:
+                      raise SystemExit(f"Empty split part: {part.name}")
+                  parts.append(part)
+                  remaining -= written
+
+          if remaining or sum(p.stat().st_size for p in parts) != total:
+              raise SystemExit("Split parts do not account for the complete IPA")
+
+          with prefix.with_name(prefix.name + "-SHA256SUMS.txt").open("w") as out:
+              out.write(f"{whole.hexdigest()}  ZeldaLinksAwakening.ipa (reassembled)\n")
+              for part in parts:
+                  digest = hashlib.sha256()
+                  with part.open("rb") as src:
+                      for block in iter(lambda: src.read(8 * 1024 * 1024), b""):
+                          digest.update(block)
+                  out.write(f"{digest.hexdigest()}  {part.name}\n")
+
+          prefix.with_name(prefix.name + "-REASSEMBLE.txt").write_text(
+              "Download all four parts into the same folder, then run:\n\n"
+              "cat Zelda-Links-Awakening-NoBC-ASTC4x4-part01.zip "
+              "Zelda-Links-Awakening-NoBC-ASTC4x4-part02.zip "
+              "Zelda-Links-Awakening-NoBC-ASTC4x4-part03.zip "
+              "Zelda-Links-Awakening-NoBC-ASTC4x4-part04.zip "
+              "> ZeldaLinksAwakening.ipa\n\n"
+              "Verify with: shasum -a 256 ZeldaLinksAwakening.ipa\n"
+              "The reassembled IPA is the installable file; do not unzip it before sideloading.\n"
+          )
+          print(f"PASS: split {total} bytes into four non-empty parts")
+          print(f"Reassembled IPA SHA-256: {whole.hexdigest()}")
+          for part in parts:
+              print(f"{part.name}: {part.stat().st_size} bytes")
+          PY
+          test "$(find "$CM_BUILD_DIR/build/ios" -maxdepth 1 -name 'Zelda-Links-Awakening-NoBC-ASTC4x4-part0*.zip' | wc -l | tr -d ' ')" = "4"
+          ls -lh "$CM_BUILD_DIR/build/ios"
+
+    artifacts:
+      - build/ios/Zelda-Links-Awakening-NoBC-ASTC4x4-part*.zip
+      - build/ios/Zelda-Links-Awakening-NoBC-ASTC4x4-SHA256SUMS.txt
+      - build/ios/Zelda-Links-Awakening-NoBC-ASTC4x4-REASSEMBLE.txt
+
