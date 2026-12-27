@@ -558,74 +558,40 @@ workflows:
           print("PASS: FPS, render scale and HDR were not forced")
           PY
 
-      - name: Split large verified IPA into four downloadable parts
+      - name: Package verified IPA into one ZIP (no splitting)
         script: |
           set -euo pipefail
           IPA="$CM_BUILD_DIR/build/ios/ZeldaLinksAwakening.ipa"
-          PREFIX="$CM_BUILD_DIR/build/ios/Zelda-Links-Awakening-NoBC-ASTC4x4"
+          OUT="$CM_BUILD_DIR/build/ios/Zelda-Links-Awakening-NoBC-ASTC4x4.zip"
           test -s "$IPA"
-          python3 - "$IPA" "$PREFIX" <<'PY'
-          import hashlib, sys
+          python3 - "$IPA" "$OUT" <<'PY'
+          import hashlib, sys, zipfile
           from pathlib import Path
 
-          ipa = Path(sys.argv[1])
-          prefix = Path(sys.argv[2])
-          total = ipa.stat().st_size
-          chunk = (total + 3) // 4
-          whole = hashlib.sha256()
-          parts = []
-          remaining = total
-
+          ipa, out = map(Path, sys.argv[1:])
+          digest = hashlib.sha256()
           with ipa.open("rb") as src:
-              for index in range(1, 5):
-                  part = prefix.with_name(f"{prefix.name}-part{index:02d}.zip")
-                  limit = min(chunk, remaining)
-                  written = 0
-                  with part.open("wb") as dst:
-                      while written < limit:
-                          block = src.read(min(8 * 1024 * 1024, limit - written))
-                          if not block:
-                              raise SystemExit("Unexpected EOF while splitting IPA")
-                          dst.write(block)
-                          whole.update(block)
-                          written += len(block)
-                  if written == 0:
-                      raise SystemExit(f"Empty split part: {part.name}")
-                  parts.append(part)
-                  remaining -= written
-
-          if remaining or sum(p.stat().st_size for p in parts) != total:
-              raise SystemExit("Split parts do not account for the complete IPA")
-
-          with prefix.with_name(prefix.name + "-SHA256SUMS.txt").open("w") as out:
-              out.write(f"{whole.hexdigest()}  ZeldaLinksAwakening.ipa (reassembled)\n")
-              for part in parts:
-                  digest = hashlib.sha256()
-                  with part.open("rb") as src:
-                      for block in iter(lambda: src.read(8 * 1024 * 1024), b""):
-                          digest.update(block)
-                  out.write(f"{digest.hexdigest()}  {part.name}\n")
-
-          prefix.with_name(prefix.name + "-REASSEMBLE.txt").write_text(
-              "Download all four parts into the same folder, then run:\n\n"
-              "cat Zelda-Links-Awakening-NoBC-ASTC4x4-part01.zip "
-              "Zelda-Links-Awakening-NoBC-ASTC4x4-part02.zip "
-              "Zelda-Links-Awakening-NoBC-ASTC4x4-part03.zip "
-              "Zelda-Links-Awakening-NoBC-ASTC4x4-part04.zip "
-              "> ZeldaLinksAwakening.ipa\n\n"
-              "Verify with: shasum -a 256 ZeldaLinksAwakening.ipa\n"
-              "The reassembled IPA is the installable file; do not unzip it before sideloading.\n"
-          )
-          print(f"PASS: split {total} bytes into four non-empty parts")
-          print(f"Reassembled IPA SHA-256: {whole.hexdigest()}")
-          for part in parts:
-              print(f"{part.name}: {part.stat().st_size} bytes")
+              for block in iter(lambda: src.read(8 * 1024 * 1024), b""):
+                  digest.update(block)
+          with zipfile.ZipFile(out, "w", compression=zipfile.ZIP_STORED, allowZip64=True) as z:
+              z.write(ipa, arcname="ZeldaLinksAwakening.ipa")
+              z.writestr("SHA256SUMS.txt", f"{digest.hexdigest()}  ZeldaLinksAwakening.ipa\\n")
+          with zipfile.ZipFile(out) as z:
+              bad = z.testzip()
+              if bad:
+                  raise SystemExit(f"ZIP integrity failed: {bad}")
+              names = z.namelist()
+              if names != ["ZeldaLinksAwakening.ipa", "SHA256SUMS.txt"]:
+                  raise SystemExit(f"Unexpected ZIP contents: {names}")
+              if z.getinfo("ZeldaLinksAwakening.ipa").file_size != ipa.stat().st_size:
+                  raise SystemExit("ZIP IPA size mismatch")
+          print(f"PASS: one ZIP created, containing the complete unsplit IPA ({ipa.stat().st_size} bytes)")
+          print(f"IPA SHA-256: {digest.hexdigest()}")
           PY
-          test "$(find "$CM_BUILD_DIR/build/ios" -maxdepth 1 -name 'Zelda-Links-Awakening-NoBC-ASTC4x4-part0*.zip' | wc -l | tr -d ' ')" = "4"
-          ls -lh "$CM_BUILD_DIR/build/ios"
+          test -s "$OUT"
+          ls -lh "$IPA" "$OUT"
+
 
     artifacts:
-      - build/ios/Zelda-Links-Awakening-NoBC-ASTC4x4-part*.zip
-      - build/ios/Zelda-Links-Awakening-NoBC-ASTC4x4-SHA256SUMS.txt
-      - build/ios/Zelda-Links-Awakening-NoBC-ASTC4x4-REASSEMBLE.txt
+      - build/ios/Zelda-Links-Awakening-NoBC-ASTC4x4.zip
 
