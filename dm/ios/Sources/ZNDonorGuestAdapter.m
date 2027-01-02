@@ -78,6 +78,8 @@ static void ZNStartDonorTelemetryWriter(NSString *groupID, NSString *guestBundle
                 int valid = dm_guest_donor_telemetry(&mappedBytes, &dirtyBytes);
                 dm_guest_heap_range(&heapBase, &heapOpenBytes);
                 BOOL readWriteProbePassed = atomic_load(&gZNDonorReadWriteProbePassed) == 1;
+                // Conservatively exclude the one page used by the attach probe from guest dirty-page usage.
+                if (readWriteProbePassed && dirtyBytes >= (uint64_t)getpagesize()) dirtyBytes -= (uint64_t)getpagesize();
                 NSURL *root = [NSFileManager.defaultManager
                     containerURLForSecurityApplicationGroupIdentifier:groupID];
                 if (!root) return;
@@ -96,8 +98,9 @@ static void ZNStartDonorTelemetryWriter(NSString *groupID, NSString *guestBundle
                     @"mappedBytes": @(mappedBytes),
                     @"heapOpenBytes": @(heapOpenBytes),
                     @"dirtyBytes": @(dirtyBytes),
+                    @"probePageExcludedFromDirtyBytes": @(readWriteProbePassed),
                     @"allocatorLiveBytesAvailable": @NO,
-                    @"measurement": @"heapOpenBytes is the real guest SetHeapSize range; dirtyBytes is mincore modified pages in the Donor window, not allocator live-bytes"
+                    @"measurement": @"heapOpenBytes is the real guest SetHeapSize range; dirtyBytes is mincore modified pages in the Donor window minus the bounded read/write probe page, not allocator live-bytes"
                 };
                 NSData *data = [NSJSONSerialization dataWithJSONObject:report
                                                                options:NSJSONWritingPrettyPrinted error:nil];
