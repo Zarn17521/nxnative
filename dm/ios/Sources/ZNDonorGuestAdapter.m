@@ -2,6 +2,9 @@
 #import <CoreFoundation/CoreFoundation.h>
 #import <dlfcn.h>
 #import <sys/stat.h>
+#import <sys/mman.h>
+#import <string.h>
+#import <stdatomic.h>
 #import <fcntl.h>
 #import <unistd.h>
 #import <errno.h>
@@ -10,6 +13,7 @@
 extern void *dm_guest_donor_attach(int fd, size_t size);
 extern int dm_guest_donor_detach(void);
 extern int dm_guest_donor_telemetry(uint64_t *mappedBytes, uint64_t *dirtyBytes);
+extern void dm_guest_heap_range(uint64_t *baseAddress, size_t *openBytes);
 
 @protocol ZNNxDonorGuestBridge
 - (void)openDonorSessionForGuestBundleID:(NSString *)guestBundleID
@@ -40,8 +44,26 @@ static size_t gZNDonorMappingSize;
 static NSString *gZNDonorSessionToken;
 static NSString *gZNDonorRegionID;
 static dispatch_source_t gZNDonorTelemetryTimer;
+static NSString *gZNDonorGuestBundleID;
+static _Atomic int gZNDonorReadWriteProbePassed;
 
-static void ZNStartDonorTelemetryWriter(NSString *groupID) {
+static BOOL ZNDonorHeapReadWriteProbe(void *mapping, size_t size) {
+    size_t page = (size_t)getpagesize();
+    if (!mapping || page == 0 || size < page) return NO;
+    uint8_t *probePage = (uint8_t *)mapping + size - page;
+    if (mprotect(probePage, page, PROT_READ | PROT_WRITE) != 0) return NO;
+    static const uint8_t pattern[] = {'Z','N','D','O','N','O','R','-','H','E','A','P','-','R','W','1'};
+    volatile uint8_t *bytes = probePage;
+    BOOL matched = YES;
+    for (size_t i = 0; i < sizeof(pattern); i++) bytes[i] = pattern[i];
+    for (size_t i = 0; i < sizeof(pattern); i++) if (bytes[i] != pattern[i]) matched = NO;
+    for (size_t i = 0; i < sizeof(pattern); i++) bytes[i] = 0;
+    BOOL synced = msync(probePage, page, MS_SYNC) == 0;
+    BOOL protectedAgain = mprotect(probePage, page, PROT_NONE) == 0;
+    return matched && synced && protectedAgain;
+}
+
+static void ZNStartDonorTelemetryWriter(NSString *groupID, NSString *guestBundleID) {
     if (!groupID.length) return;
     @synchronized ([NSProcessInfo processInfo]) {
         if (gZNDonorTelemetryTimer) return;
@@ -52,8 +74,10 @@ static void ZNStartDonorTelemetryWriter(NSString *groupID) {
                                   10 * NSEC_PER_SEC, NSEC_PER_SEC);
         dispatch_source_set_event_handler(timer, ^{
             @autoreleasepool {
-                uint64_t mappedBytes = 0, dirtyBytes = 0;
+                uint64_t mappedBytes = 0, dirtyBytes = 0, heapBase = 0, heapOpenBytes = 0;
                 int valid = dm_guest_donor_telemetry(&mappedBytes, &dirtyBytes);
+                dm_guest_heap_range(&heapBase, &heapOpenBytes);
+                BOOL readWriteProbePassed = atomic_load(&gZNDonorReadWriteProbePassed) == 1;
                 NSURL *root = [NSFileManager.defaultManager
                     containerURLForSecurityApplicationGroupIdentifier:groupID];
                 if (!root) return;
@@ -62,12 +86,18 @@ static void ZNStartDonorTelemetryWriter(NSString *groupID) {
                 if (![NSFileManager.defaultManager createDirectoryAtURL:directory
                                              withIntermediateDirectories:YES attributes:nil error:nil]) return;
                 NSDictionary *report = @{
-                    @"schemaVersion": @1,
+                    @"schemaVersion": @2,
                     @"sampledAt": @(NSDate.date.timeIntervalSince1970),
+                    @"guestPID": @(getpid()),
+                    @"guestBundleID": guestBundleID ?: @"",
+                    @"heapBackingAttached": @(valid == 1 && mappedBytes > 0 && heapOpenBytes > 0),
+                    @"readWriteProbePassed": @(readWriteProbePassed),
                     @"telemetryValid": @(valid == 1),
                     @"mappedBytes": @(mappedBytes),
+                    @"heapOpenBytes": @(heapOpenBytes),
                     @"dirtyBytes": @(dirtyBytes),
-                    @"measurement": @"mincore modified pages within the Donor-backed guest heap window; not allocator live-bytes"
+                    @"allocatorLiveBytesAvailable": @NO,
+                    @"measurement": @"heapOpenBytes is the real guest SetHeapSize range; dirtyBytes is mincore modified pages in the Donor window, not allocator live-bytes"
                 };
                 NSData *data = [NSJSONSerialization dataWithJSONObject:report
                                                                options:NSJSONWritingPrettyPrinted error:nil];
@@ -202,6 +232,7 @@ void ZNNxDonorGuestAdapterStart(void) {
                 gZNDonorSessionToken = sessionToken;
                 gZNDonorMaximumBytes = maximumBytes;
                 gZNDonorGroupID = [groupID copy];
+                gZNDonorGuestBundleID = [guestBundleID copy];
             }
             NSLog(@"[ZN Donor] Provider session ready; capacity %@ bytes. Region request is deferred until the guest first grows its heap.",
                   @(maximumBytes));
@@ -221,6 +252,7 @@ int ZNNxDonorGuestAdapterRequestBacking(size_t requestedHeapBytes) {
     NSString *sessionToken = nil;
     uint64_t maximumBytes = 0;
     NSString *groupID = nil;
+    NSString *guestBundleID = nil;
     @synchronized ([NSProcessInfo processInfo]) {
         if (gZNDonorMapping) return 1;
         if (gZNDonorRequestInFlight) return 0;
@@ -229,6 +261,7 @@ int ZNNxDonorGuestAdapterRequestBacking(size_t requestedHeapBytes) {
         sessionToken = gZNDonorSessionToken;
         maximumBytes = gZNDonorMaximumBytes;
         groupID = gZNDonorGroupID;
+        guestBundleID = [gZNDonorGuestBundleID copy];
     }
 
     const uint64_t MiB = 1024ull * 1024ull;
@@ -318,6 +351,11 @@ int ZNNxDonorGuestAdapterRequestBacking(size_t requestedHeapBytes) {
                      S_ISREG(st.st_mode) && (uint64_t)st.st_size == regionBytes;
     void *mapping = validFile ? dm_guest_donor_attach(fd, (size_t)regionBytes) : NULL;
     if (fd >= 0) close(fd);
+    BOOL readWriteProbePassed = mapping && ZNDonorHeapReadWriteProbe(mapping, (size_t)regionBytes);
+    atomic_store(&gZNDonorReadWriteProbePassed, readWriteProbePassed ? 1 : 0);
+    if (mapping && !readWriteProbePassed) {
+        NSLog(@"[ZN Donor] Heap backing attached, but the bounded read/write probe did not pass.");
+    }
 
     if (!mapping) {
         NSLog(@"[ZN Donor] On-demand heap backing attach failed: %@",
@@ -395,7 +433,7 @@ int ZNNxDonorGuestAdapterRequestBacking(size_t requestedHeapBytes) {
     }
     NSLog(@"[ZN Donor] On-demand heap backing attached: %@ MiB for first SetHeapSize request %@ bytes at %p.",
           @(regionBytes / MiB), @(requestedHeapBytes), mapping);
-    ZNStartDonorTelemetryWriter(groupID);
+    ZNStartDonorTelemetryWriter(groupID, guestBundleID);
     ZNDonorRequestFinished();
     return 1;
     }
